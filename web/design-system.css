@@ -1776,6 +1776,11 @@ body.sx-shell-2 #fun-stats-content span {
   box-shadow: none !important;
 }
 
+/* Airport Info inside 420px inspector: clean 2x2 grid so INTERNATIONAL never clips */
+#sx-airport-inspector .sx-insp-card > .grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
 #sx-airport-inspector #radial-sceneries-extension-body {
   padding: 0 !important;
   background-color: transparent !important;

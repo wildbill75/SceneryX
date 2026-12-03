@@ -863,16 +863,61 @@
         }
     };
 
-    window.sxShell2DispatchFromInspector = function () {
-        const ap = (typeof currentClassicAirport !== 'undefined' && currentClassicAirport)
+    window.sxShell2LaunchDispatchWithAirport = function (role, explicitAp) {
+        const ap = explicitAp
+            || (typeof currentClassicAirport !== 'undefined' && currentClassicAirport)
             || (typeof currentRadialAirport !== 'undefined' && currentRadialAirport);
-        const ic = ap && ap.icao ? ap.icao : '';
-        if (typeof window.openDispatchForOriginIcao === 'function' && ic) {
-            window.openDispatchForOriginIcao(ic);
-        } else if (typeof window.openFloatingWindow === 'function') {
-            window.openFloatingWindow('dispatch', ap || null);
+        const ic = ap && ap.icao ? String(ap.icao).trim().toUpperCase() : '';
+        if (!ic) return;
+
+        // Close the Airport Inspector cleanly so Smart Dispatch & map take center stage
+        window.sxShell2CloseAirportInspector(true);
+        const mode = String(role || 'DEP').trim().toUpperCase();
+
+        if (mode === 'ARR') {
+            window.dispatchActiveRotation = null;
+            window.dispatchFocusedLegIdx = 0;
+            window.dispatchAddingNextLeg = false;
+            window._previewedDispatchLegs = null;
+            if (window.globalDispatchFilters && typeof window.globalDispatchFilters === 'object') {
+                window.globalDispatchFilters.dep_icao = '';
+                window.globalDispatchFilters.arr_icao = ic;
+            }
+            const depInp = document.getElementById('dispatch-dep-icao-input');
+            const arrInp = document.getElementById('dispatch-arr-icao-input');
+            if (depInp) depInp.value = '';
+            if (arrInp) arrInp.value = ic;
+
+            if (typeof window.openFloatingWindow === 'function') {
+                window.openFloatingWindow('dispatch', null);
+            }
+            setTimeout(function () {
+                if (window.globalDispatchFilters && typeof window.globalDispatchFilters === 'object') {
+                    window.globalDispatchFilters.dep_icao = '';
+                    window.globalDispatchFilters.arr_icao = ic;
+                }
+                const dEl = document.getElementById('dispatch-dep-icao-input');
+                const aEl = document.getElementById('dispatch-arr-icao-input');
+                if (dEl) dEl.value = '';
+                if (aEl) aEl.value = ic;
+                if (typeof window.syncDispatchFilterButtonsUI === 'function') window.syncDispatchFilterButtonsUI();
+                if (typeof window.runGlobalDispatchSearch === 'function') window.runGlobalDispatchSearch(false);
+                window.sxShell2SyncRailAndStatus();
+            }, 60);
+        } else {
+            if (typeof window.openDispatchForOriginIcao === 'function') {
+                window.openDispatchForOriginIcao(ic);
+            } else if (typeof window.openFloatingWindow === 'function') {
+                const depInp = document.getElementById('dispatch-dep-icao-input');
+                if (depInp) depInp.value = ic;
+                window.openFloatingWindow('dispatch', ap);
+            }
         }
         window.sxShell2SyncRailAndStatus();
+    };
+
+    window.sxShell2DispatchFromInspector = function () {
+        window.sxShell2LaunchDispatchWithAirport('DEP');
     };
 
     // Right-Click Tactical Context Menu
@@ -930,21 +975,11 @@
             return;
         }
         if (action === 'dep' || action === 'arr') {
-            if (typeof showClassicAirportView === 'function') {
-                showClassicAirportView(ap);
-            }
-            if (typeof setClassicAirportFlightPlan === 'function') {
-                setClassicAirportFlightPlan(action === 'dep' ? 'origin' : 'dest');
-            }
+            window.sxShell2LaunchDispatchWithAirport(action === 'dep' ? 'DEP' : 'ARR', ap);
             return;
         }
         if (action === 'dispatch') {
-            if (typeof window.openDispatchForOriginIcao === 'function') {
-                window.openDispatchForOriginIcao(ap.icao);
-            } else if (typeof window.openFloatingWindow === 'function') {
-                window.openFloatingWindow('dispatch', ap);
-            }
-            window.sxShell2SyncRailAndStatus();
+            window.sxShell2LaunchDispatchWithAirport('DEP', ap);
             return;
         }
         if (action === 'visited') {
