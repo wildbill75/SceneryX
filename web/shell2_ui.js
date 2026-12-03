@@ -1532,13 +1532,645 @@
     };
 
     // -------------------------------------------------------------------------
-    // 9. BOOTSTRAP & LIGHTWEIGHT PERIODIC SYNC
+    // 9. WHAT'S NEW IN SCENERYX 2.0.0 SHOWCASE CAROUSEL MODAL
+    // -------------------------------------------------------------------------
+    const WHATS_NEW_TARGET_VER = '2.0.0';
+    const WHATS_NEW_SLIDES = [
+        {
+            category: 'NEW INTERFACE',
+            title: 'Avionics Flat Matte 2.0 & Smart Map Filters',
+            desc: 'A distraction-free full-bleed map shell with a slim left navigation rail, 1-click Payware / Freeware / Asobo filter pills (Shift+Click to combine), multi-select Regions checkboxes, and a top-right floating Insights & Fun Stats ticker.',
+            img: 'assets/onboarding_20/wn_01_cockpit_filters.png',
+            highlights: ['Payware + Freeware + Asobo Default', 'Shift+Click Multi-Select', 'Checkable Regions Dropdown']
+        },
+        {
+            category: 'AIRPORT WORKFLOW',
+            title: '1-Click Floating Airport Inspector & Direct Dispatch',
+            desc: 'Click any airport to inspect Overview, installed Addon variants, live ATIS Runways, and GSX profiles without leaving the map. Set Departure and Set Arrival launch Smart Dispatch pre-filled in one click.',
+            img: 'assets/onboarding_20/wn_02_airport_inspector.png',
+            highlights: ['Draggable & H+V Resizable', 'Live ATIS Runways & GSX', 'Direct Dispatch Shortcuts']
+        },
+        {
+            category: 'FLIGHT OPERATIONS',
+            title: 'Smart Dispatch, Multi-Leg Rotations & Route Isolation',
+            desc: 'Build realistic multi-leg airline rotations synced with SimBrief OFP and GateFinder auto-gate assignment. Activate Route Scenery Isolation to keep only your route airports loaded for maximum VRAM headroom.',
+            img: 'assets/onboarding_20/wn_03_smart_dispatch.png',
+            highlights: ['Multi-Leg Airline Rotations', 'SimBrief OFP & GateFinder', '1-Click Route Isolation']
+        },
+        {
+            category: 'PILOT CAREER',
+            title: 'SimConnect Auto-Logbook & FOQA Flight Debriefs',
+            desc: 'Every MSFS flight is automatically logged via SimConnect with full FOQA flight debriefs: touchdown rate (fpm & G-force), centerline precision, stabilized approach scoring, punctuality, and Career Points.',
+            img: 'assets/onboarding_20/wn_04_pilot_logbook_foqa.png',
+            highlights: ['SimConnect Auto-Logging', 'Detailed FOQA Grading', 'Career Points & Analytics']
+        },
+        {
+            category: 'COMMUNITY & PASSPORT',
+            title: 'Global Pilot Leaderboard & Scenery Passport',
+            desc: 'Compare your career score and landing averages on the live Global Leaderboard, unlock career badges, and stamp every visited addon airport across your personal Scenery Passport and world route map.',
+            img: 'assets/onboarding_20/wn_05_leaderboard_passport.png',
+            highlights: ['Season Career Rankings', 'Regional Passport Progress', 'Unlockable Pilot Badges']
+        },
+        {
+            category: 'PERFORMANCE SUITE',
+            title: '4-in-1 Performance Hub & HTML Telemetry Reports',
+            desc: 'Smart LOD dynamic FPS governor, MSFS Graphics presets, My Rig hardware & cache cleaner, and interactive HTML FPS / 1% Low / VRAM benchmark reports unified inside a single tabbed cockpit window.',
+            img: 'assets/onboarding_20/wn_06_perf_telemetry.png',
+            highlights: ['Smart LOD & Cloud Recovery', 'My Rig & Cache Maintenance', 'Per-Flight HTML Reports']
+        },
+        {
+            category: 'HANGAR & IN-GAME EFB',
+            title: 'My Hangar, 4-in-1 Library Hub & MSFS 2024 In-Game Panel',
+            desc: 'Manage your aircraft fleet and liveries with SimBrief airframes, audit scenery conflicts in the 4-in-1 Library Hub, and control Dispatch, Smart LOD, Graphics, and Telemetry right inside your 2D or VR cockpit EFB.',
+            img: 'assets/onboarding_20/wn_07_hangar_efb.png',
+            highlights: ['Fleet & Livery Sync', '4-in-1 Library Maintenance', '2D & VR Cockpit EFB Panel']
+        }
+    ];
+
+    let _whatsNewIndex = 0;
+    let _whatsNewOpen = false;
+    let _whatsNewIsFirstLaunch = false;
+
+    async function isWhatsNewSeen() {
+        try {
+            if (localStorage.getItem('sceneryx_whats_new_seen_version') === WHATS_NEW_TARGET_VER) {
+                return true;
+            }
+        } catch (e) {}
+        if (typeof currentSettings !== 'undefined' && currentSettings && String(currentSettings.whats_new_seen_version || '') === WHATS_NEW_TARGET_VER) {
+            try { localStorage.setItem('sceneryx_whats_new_seen_version', WHATS_NEW_TARGET_VER); } catch (e) {}
+            return true;
+        }
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_settings) {
+            try {
+                const rawCfg = await window.pywebview.api.get_settings();
+                const cfg = (typeof rawCfg === 'string') ? JSON.parse(rawCfg) : rawCfg;
+                if (cfg && String(cfg.whats_new_seen_version || '') === WHATS_NEW_TARGET_VER) {
+                    try { localStorage.setItem('sceneryx_whats_new_seen_version', WHATS_NEW_TARGET_VER); } catch (e) {}
+                    return true;
+                }
+            } catch (e) {
+                console.warn('[Shell2] What\'s New backend check warning:', e);
+            }
+        }
+        return false;
+    }
+
+    async function markWhatsNewSeen() {
+        try {
+            localStorage.setItem('sceneryx_whats_new_seen_version', WHATS_NEW_TARGET_VER);
+            if (typeof currentSettings !== 'undefined' && currentSettings) {
+                currentSettings.whats_new_seen_version = WHATS_NEW_TARGET_VER;
+            }
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.get_settings && window.pywebview.api.save_settings) {
+                const rawCfg = await window.pywebview.api.get_settings();
+                const cfg = (typeof rawCfg === 'string') ? JSON.parse(rawCfg) : rawCfg;
+                if (cfg && typeof cfg === 'object') {
+                    cfg.whats_new_seen_version = WHATS_NEW_TARGET_VER;
+                    await window.pywebview.api.save_settings(JSON.stringify(cfg));
+                }
+            }
+        } catch (e) {
+            console.warn('[Shell2] Could not persist What\'s New seen state:', e);
+        }
+    }
+
+    function renderWhatsNewSlide() {
+        const total = WHATS_NEW_SLIDES.length;
+        const idx = Math.max(0, Math.min(total - 1, _whatsNewIndex));
+        _whatsNewIndex = idx;
+        const slide = WHATS_NEW_SLIDES[idx];
+
+        const imgEl = document.getElementById('sx-wn-img');
+        const catEl = document.getElementById('sx-wn-category');
+        const titleEl = document.getElementById('sx-wn-title');
+        const descEl = document.getElementById('sx-wn-desc');
+        const hlEl = document.getElementById('sx-wn-highlights');
+        const dotsEl = document.getElementById('sx-wn-dots');
+        const counterEl = document.getElementById('sx-wn-counter');
+        const prevBtn = document.getElementById('sx-wn-prev');
+        const nextArrow = document.getElementById('sx-wn-next-arrow');
+        const nextCta = document.getElementById('sx-wn-next-btn');
+
+        if (imgEl) {
+            imgEl.src = slide.img;
+            imgEl.alt = slide.title;
+        }
+        if (catEl) catEl.textContent = slide.category;
+        if (titleEl) titleEl.textContent = slide.title;
+        if (descEl) descEl.textContent = slide.desc;
+
+        if (hlEl) {
+            hlEl.innerHTML = '';
+            (slide.highlights || []).forEach(function (label) {
+                const chip = document.createElement('span');
+                chip.className = 'sx-wn-chip';
+                const dot = document.createElement('span');
+                dot.className = 'sx-wn-chip-dot';
+                chip.appendChild(dot);
+                chip.appendChild(document.createTextNode(label));
+                hlEl.appendChild(chip);
+            });
+        }
+
+        if (dotsEl) {
+            dotsEl.innerHTML = '';
+            for (let i = 0; i < total; i++) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'sx-wn-dot' + (i === idx ? ' is-active' : '');
+                btn.setAttribute('aria-label', `Slide ${i + 1} of ${total}`);
+                btn.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+                btn.onclick = function () {
+                    window.sxWhatsNewGoTo(i);
+                };
+                dotsEl.appendChild(btn);
+            }
+        }
+
+        if (counterEl) counterEl.textContent = `${idx + 1} / ${total}`;
+        if (prevBtn) prevBtn.disabled = (idx === 0);
+        if (nextArrow) nextArrow.disabled = (idx === total - 1);
+
+        if (nextCta) {
+            if (idx === total - 1) {
+                nextCta.textContent = 'Get Started';
+                nextCta.style.backgroundColor = '#059669';
+                nextCta.style.borderColor = '#059669';
+            } else {
+                nextCta.innerHTML = 'Next &rarr;';
+                nextCta.style.backgroundColor = '#0284C7';
+                nextCta.style.borderColor = '#0284C7';
+            }
+        }
+    }
+
+    function positionWhatsNewModal(modalEl) {
+        if (!modalEl) return;
+        const vpW = window.innerWidth || 1280;
+        const vpH = window.innerHeight || 800;
+        const targetW = Math.min(860, Math.max(560, vpW - 64));
+        if (!modalEl._hasBeenDragged) {
+            modalEl.style.width = `${targetW}px`;
+            modalEl.style.height = 'auto';
+            modalEl.style.maxHeight = `${Math.max(460, vpH - 48)}px`;
+            const leftPos = Math.max(16, Math.round((vpW - targetW) / 2));
+            modalEl.style.left = `${leftPos}px`;
+            modalEl.style.right = 'auto';
+            modalEl.style.bottom = 'auto';
+            modalEl.style.transform = 'none';
+            // Center vertically after layout paints
+            requestAnimationFrame(function () {
+                const h = modalEl.getBoundingClientRect().height || 620;
+                const topPos = Math.max(24, Math.round((vpH - h) / 2));
+                modalEl.style.top = `${topPos}px`;
+            });
+        }
+    }
+
+    window.sxOpenWhatsNewModal = function (startIndex, opts) {
+        const backdrop = document.getElementById('sx-whats-new-backdrop');
+        const modal = document.getElementById('sx-whats-new-modal');
+        if (!modal) return;
+        _whatsNewIndex = (typeof startIndex === 'number') ? startIndex : 0;
+        _whatsNewOpen = true;
+        _whatsNewIsFirstLaunch = !!(opts && opts.isFirstLaunch);
+
+        renderWhatsNewSlide();
+        if (backdrop) backdrop.classList.remove('hidden');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+        modal.style.zIndex = '9945';
+        positionWhatsNewModal(modal);
+        if (window.windowManager) {
+            window.windowManager.register(modal);
+            if (typeof window.windowManager.bringToFront === 'function') {
+                window.windowManager.bringToFront(modal);
+                modal.style.zIndex = '9945';
+            }
+        }
+    };
+
+    window.sxCloseWhatsNewModal = function (markSeen) {
+        const backdrop = document.getElementById('sx-whats-new-backdrop');
+        const modal = document.getElementById('sx-whats-new-modal');
+        const wasFirstLaunch = _whatsNewIsFirstLaunch;
+        _whatsNewOpen = false;
+        _whatsNewIsFirstLaunch = false;
+        if (backdrop) backdrop.classList.add('hidden');
+        if (modal) {
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+        if (markSeen !== false) {
+            markWhatsNewSeen();
+            if (wasFirstLaunch && window.onboardingTour && typeof window.onboardingTour.dismissPrompt === 'function') {
+                window.onboardingTour.dismissPrompt(true);
+            }
+        }
+    };
+
+    window.sxWhatsNewGoTo = function (index) {
+        if (typeof index !== 'number') return;
+        _whatsNewIndex = Math.max(0, Math.min(WHATS_NEW_SLIDES.length - 1, index));
+        renderWhatsNewSlide();
+    };
+
+    window.sxWhatsNewStep = function (delta) {
+        const nextIdx = _whatsNewIndex + (delta || 0);
+        if (nextIdx < 0 || nextIdx >= WHATS_NEW_SLIDES.length) return;
+        _whatsNewIndex = nextIdx;
+        renderWhatsNewSlide();
+    };
+
+    window.sxWhatsNewPrimaryAction = function () {
+        if (_whatsNewIndex < WHATS_NEW_SLIDES.length - 1) {
+            window.sxWhatsNewStep(1);
+        } else {
+            window.sxCloseWhatsNewModal(true);
+        }
+    };
+
+    window.sxLaunchTourFromWhatsNew = function () {
+        _whatsNewIsFirstLaunch = false;
+        markWhatsNewSeen();
+        window.sxCloseWhatsNewModal(false);
+        if (window.onboardingTour && typeof window.onboardingTour.start === 'function') {
+            setTimeout(function () {
+                window.onboardingTour.start(0);
+            }, 120);
+        }
+    };
+
+    window.sxOpenWhatsNewFromSettings = function () {
+        if (typeof window.closeSettingsModal === 'function') {
+            window.closeSettingsModal();
+        }
+        setTimeout(function () {
+            window.sxOpenWhatsNewModal(0, { isFirstLaunch: false });
+        }, 120);
+    };
+
+    window.addEventListener('keydown', function (e) {
+        if (_whatsNewOpen) {
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                window.sxWhatsNewStep(1);
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                window.sxWhatsNewStep(-1);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                window.sxCloseWhatsNewModal(true);
+            }
+            return;
+        }
+        if (window.onboardingTour && window.onboardingTour.isOpen && !window.onboardingTour._isContextualMode) {
+            if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                window.onboardingTour.next();
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                window.onboardingTour.prev();
+            }
+        }
+    });
+
+    // -------------------------------------------------------------------------
+    // 10. SHELL 2.0 INTERACTIVE ONBOARDING TOUR (14 STEPS + POPULATED VISUALS)
+    // -------------------------------------------------------------------------
+    let _shell2TourInstalled = false;
+    let _tourTempFunStatsShown = false;
+    let _tourSavedFunStatsHtml = null;
+
+    function cleanupShell2TourOverlays() {
+        const pop = document.getElementById('sx-map-filter-popover');
+        if (pop) pop.classList.add('hidden');
+        const regMenu = document.getElementById('sx-region-dropdown-menu');
+        if (regMenu) regMenu.classList.add('hidden');
+        const ctx = document.getElementById('sx-airport-context-menu');
+        if (ctx) ctx.classList.add('hidden');
+
+        if (typeof window.sxShell2CloseAirportInspector === 'function') {
+            window.sxShell2CloseAirportInspector(true);
+        }
+        if (typeof window.closeUnifiedPerfHub === 'function') {
+            const ph = document.getElementById('sx-perf-hub-modal');
+            if (ph && !ph.classList.contains('hidden')) window.closeUnifiedPerfHub();
+        }
+        if (typeof window.closeUnifiedLibraryHub === 'function') {
+            const lh = document.getElementById('sx-library-hub-modal');
+            if (lh && !lh.classList.contains('hidden')) window.closeUnifiedLibraryHub();
+        }
+
+        if (_tourTempFunStatsShown) {
+            const banner = document.getElementById('fun-stats-banner');
+            const content = document.getElementById('fun-stats-content');
+            if (banner) banner.classList.add('hidden');
+            if (content && _tourSavedFunStatsHtml !== null) {
+                content.innerHTML = _tourSavedFunStatsHtml;
+            }
+            _tourTempFunStatsShown = false;
+            _tourSavedFunStatsHtml = null;
+        }
+    }
+
+    function buildShell2TourSteps(tour) {
+        return [
+            {
+                id: 's2_welcome',
+                isNew: true,
+                targetSelector: '#sx-left-rail',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_welcome_title',
+                defaultTitle: 'Welcome to SceneryX 2.0 Cockpit Shell',
+                bodyKey: 'onboarding20.step_welcome_body',
+                defaultBody: 'Your workspace is now a full-bleed interactive map paired with this slim navigation rail. Jump between Map, Smart Dispatch, Pilot Hub, My Hangar, Performance Suite, Library Hub, and Settings in one click.',
+                mediaImage: 'assets/onboarding_20/wn_01_cockpit_filters.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    window.sxShell2SyncRailAndStatus();
+                }
+            },
+            {
+                id: 's2_search',
+                targetSelector: '#search-input',
+                preferredPlacement: 'bottom',
+                titleKey: 'onboarding20.step_search_title',
+                defaultTitle: 'Universal Airport Search (Ctrl+K)',
+                bodyKey: 'onboarding20.step_search_body',
+                defaultBody: 'Press Ctrl+K from anywhere or type an ICAO code, airport name, city, or country to jump straight to any airport on the globe and open its Airport Inspector.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_filters_bar',
+                isNew: true,
+                targetSelector: '#sx-map-filter-bar',
+                preferredPlacement: 'bottom',
+                titleKey: 'onboarding20.step_filters_title',
+                defaultTitle: '1-Click Map Filters & Shift+Click Combining',
+                bodyKey: 'onboarding20.step_filters_body',
+                defaultBody: 'Payware, Freeware, and Asobo sceneries are highlighted in active blue by default. Click any pill to isolate a category, or hold Shift+Click to combine multiple categories effortlessly.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    window.sxShell2SyncFilterChips();
+                }
+            },
+            {
+                id: 's2_filters_regions',
+                isNew: true,
+                targetSelector: '#sx-map-filter-popover',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_regions_title',
+                defaultTitle: 'Multi-Select Regions & Advanced Filters',
+                bodyKey: 'onboarding20.step_regions_body',
+                defaultBody: 'Click + More to check and combine multiple world Regions, filter by airport category (International, Regional, GA, Heli), filter by Community/Official source or rating, or hit Reset All in one click.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    const pop = document.getElementById('sx-map-filter-popover');
+                    if (pop) pop.classList.remove('hidden');
+                    const regMenu = document.getElementById('sx-region-dropdown-menu');
+                    if (regMenu) regMenu.classList.remove('hidden');
+                    window.sxShell2SyncFilterChips();
+                    await new Promise(r => setTimeout(r, 50));
+                },
+                beforeExit: async () => {
+                    const pop = document.getElementById('sx-map-filter-popover');
+                    if (pop) pop.classList.add('hidden');
+                    const regMenu = document.getElementById('sx-region-dropdown-menu');
+                    if (regMenu) regMenu.classList.add('hidden');
+                }
+            },
+            {
+                id: 's2_fun_stats',
+                isNew: true,
+                targetSelector: '#fun-stats-banner',
+                preferredPlacement: 'bottom',
+                titleKey: 'onboarding20.step_fun_stats_title',
+                defaultTitle: 'Floating Insights & Fun Stats Ticker',
+                bodyKey: 'onboarding20.step_fun_stats_body',
+                defaultBody: 'Discover aviation records across your installed sceneries (longest runway, highest elevation, furthest polar outpost) and click any stat to fly straight there. Toggle it anytime in Settings > Map & Display.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    const banner = document.getElementById('fun-stats-banner');
+                    const content = document.getElementById('fun-stats-content');
+                    if (banner && banner.classList.contains('hidden')) {
+                        _tourTempFunStatsShown = true;
+                        _tourSavedFunStatsHtml = content ? content.innerHTML : null;
+                        banner.classList.remove('hidden');
+                    }
+                    if (content && !content.textContent.trim()) {
+                        if (_tourSavedFunStatsHtml === null) _tourSavedFunStatsHtml = content.innerHTML;
+                        content.innerHTML = 'LONGEST RUNWAY: <span class="font-mono font-bold text-[#F59E0B] ml-1">KDEN (16,000 FT)</span>';
+                    }
+                    await new Promise(r => setTimeout(r, 40));
+                }
+            },
+            {
+                id: 's2_map_switcher',
+                targetSelector: '#map-projection-switcher',
+                preferredPlacement: 'top',
+                titleKey: 'onboarding20.step_map_switcher_title',
+                defaultTitle: '2D Planisphere, 3D Globe, Themes & Solar Terminator',
+                bodyKey: 'onboarding20.step_map_switcher_body',
+                defaultBody: 'Switch between crisp 2D Map and interactive 3D Terrestrial Globe, choose your favorite chart theme (Avionics Blue, Satellite, Dark Aviation, VFR), and preview live Day/Night solar illumination.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_airport_inspector',
+                isNew: true,
+                targetSelector: '#sx-airport-inspector',
+                preferredPlacement: 'left',
+                titleKey: 'onboarding20.step_inspector_title',
+                defaultTitle: '1-Click Floating Airport Inspector & Direct Dispatch',
+                bodyKey: 'onboarding20.step_inspector_body',
+                defaultBody: 'Left-click any airport to inspect Overview, installed Addons, active ATIS Runways, and GSX profiles without blocking the map. Click Set Departure or Set Arrival to launch Smart Dispatch pre-filled immediately.',
+                mediaImage: 'assets/onboarding_20/wn_02_airport_inspector.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    const lfpg = (typeof tour._getLfpgTourAirport === 'function')
+                        ? tour._getLfpgTourAirport()
+                        : { icao: 'LFPG', iata: 'CDG', name: 'Paris Charles de Gaulle', city: 'Paris', country: 'France', lat: 49.0097, lon: 2.5479, type: 'International', pricing: 'Payware', elevation: 392 };
+                    if (typeof window.showClassicAirportView === 'function') {
+                        window.showClassicAirportView(lfpg);
+                    } else if (typeof window.sxShell2OpenAirportInspector === 'function') {
+                        window.sxShell2OpenAirportInspector(lfpg, 'overview');
+                    }
+                    if (typeof window.sxShell2SetInspectorTab === 'function') {
+                        window.sxShell2SetInspectorTab('overview');
+                    }
+                    await new Promise(r => setTimeout(r, 80));
+                }
+            },
+            {
+                id: 's2_smart_dispatch',
+                isNew: true,
+                targetSelector: '#sx-rail-dispatch',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_dispatch_title',
+                defaultTitle: 'Smart Dispatch, Multi-Leg Rotations & Route Isolation',
+                bodyKey: 'onboarding20.step_dispatch_body',
+                defaultBody: 'Plan single flights or chain multi-leg airline rotations synced with SimBrief OFP and GateFinder auto-gates. Activate Route Isolation so MSFS loads only your active route airports for smoother performance.',
+                mediaImage: 'assets/onboarding_20/wn_03_smart_dispatch.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_pilot_logbook',
+                isNew: true,
+                targetSelector: '#btn-pilot-hub',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_logbook_title',
+                defaultTitle: 'Pilot Hub: SimConnect Auto-Logbook & FOQA Debriefs',
+                bodyKey: 'onboarding20.step_logbook_body',
+                defaultBody: 'Your flights are tracked automatically from takeoff to shutdown via SimConnect. Review every landing with FOQA debriefs covering touchdown rate (fpm & G-force), centerline precision, stabilized approach, and Career Points.',
+                mediaImage: 'assets/onboarding_20/wn_04_pilot_logbook_foqa.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_leaderboard_passport',
+                isNew: true,
+                targetSelector: '#btn-pilot-hub',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_leaderboard_title',
+                defaultTitle: 'Global Pilot Leaderboard & Scenery Passport',
+                bodyKey: 'onboarding20.step_leaderboard_body',
+                defaultBody: 'Climb seasonal career rankings against fellow pilots, unlock achievement badges, and stamp every visited addon airport on your Scenery Passport to track regional exploration across your collection.',
+                mediaImage: 'assets/onboarding_20/wn_05_leaderboard_passport.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_my_hangar',
+                isNew: true,
+                targetSelector: '#sx-rail-hangar',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_hangar_title',
+                defaultTitle: 'My Hangar: Fleet, Liveries & SimBrief Airframes',
+                bodyKey: 'onboarding20.step_hangar_body',
+                defaultBody: 'Browse all installed MSFS aircraft and liveries automatically scanned from your Community and Official folders, match custom SimBrief airframes, and assign your active aircraft directly into Smart Dispatch.',
+                mediaImage: 'assets/onboarding_20/wn_07_hangar_efb.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_perf_suite',
+                isNew: true,
+                targetSelector: '#sx-rail-perf',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_perf_title',
+                defaultTitle: '4-in-1 Performance Suite & HTML Telemetry Reports',
+                bodyKey: 'onboarding20.step_perf_body',
+                defaultBody: 'Open the unified Performance Suite for Smart LOD dynamic scaling, MSFS Graphics presets, My Rig & Cache maintenance, and per-flight HTML benchmark reports tracking FPS, 1% Lows, VRAM, and TLOD.',
+                mediaImage: 'assets/onboarding_20/wn_06_perf_telemetry.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            },
+            {
+                id: 's2_library_hub',
+                isNew: true,
+                targetSelector: '#sx-library-hub-modal',
+                preferredPlacement: 'bottom',
+                titleKey: 'onboarding20.step_library_title',
+                defaultTitle: '4-in-1 Library & Maintenance Hub',
+                bodyKey: 'onboarding20.step_library_body',
+                defaultBody: 'Resolve duplicate airport conflicts, audit addon packages, restore Dormant sceneries stored on disk, or export your entire scenery inventory to CSV / JSON backups from one unified tabbed window.',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                    if (typeof window.openUnifiedLibraryHub === 'function') {
+                        window.openUnifiedLibraryHub('conflicts');
+                    }
+                    const lh = document.getElementById('sx-library-hub-modal');
+                    if (lh) {
+                        lh.style.top = '66px';
+                    }
+                    await new Promise(r => setTimeout(r, 80));
+                }
+            },
+            {
+                id: 's2_settings_efb',
+                isNew: true,
+                targetSelector: '#btn-footer-settings',
+                preferredPlacement: 'right',
+                titleKey: 'onboarding20.step_settings_title',
+                defaultTitle: '2-Column Settings & MSFS 2024 In-Game EFB Panel',
+                bodyKey: 'onboarding20.step_settings_body',
+                defaultBody: 'Configure MSFS paths, SimBrief credentials, map display preferences, and install the synced 2D/VR MSFS In-Game EFB Panel in one click. You can replay What\'s New or this tour anytime under Diagnostics & Data.',
+                mediaImage: 'assets/onboarding_20/wn_07_hangar_efb.png',
+                beforeEnter: async () => {
+                    tour._cleanupOpenedModals();
+                }
+            }
+        ];
+    }
+
+    function installShell2OnboardingTour() {
+        if (_shell2TourInstalled) return;
+        const tour = window.onboardingTour;
+        if (!tour) return;
+
+        const shell2Steps = buildShell2TourSteps(tour);
+        tour.steps = shell2Steps.slice();
+        tour._allSteps = shell2Steps.slice();
+
+        // Extend cleanup to close all Shell 2.0 floating panels and popovers cleanly
+        if (typeof tour._cleanupFloatingWindows === 'function' && !tour._sx2CleanupWrapped) {
+            const origCleanup = tour._cleanupFloatingWindows.bind(tour);
+            tour._cleanupFloatingWindows = function () {
+                cleanupShell2TourOverlays();
+                origCleanup();
+            };
+            tour._sx2CleanupWrapped = true;
+        }
+
+        // First launch of 2.0.0 shows "What's New in 2.0.0" carousel modal instead of bare text welcome prompt
+        if (!tour._sx2AutoPromptWrapped) {
+            tour.checkAutoPrompt = async function () {
+                try {
+                    if (_whatsNewOpen || tour.isOpen) return;
+                    const discModal = document.getElementById('disclaimer-modal');
+                    if (discModal && !discModal.classList.contains('hidden')) return;
+                    const rescanModal = document.getElementById('rescan-modal');
+                    if (rescanModal && !rescanModal.classList.contains('hidden')) return;
+                    const splash = document.getElementById('splash-screen');
+                    if (splash && !splash.classList.contains('hidden') && splash.style.display !== 'none') return;
+
+                    const seenWhatsNew = await isWhatsNewSeen();
+                    if (!seenWhatsNew) {
+                        window.sxOpenWhatsNewModal(0, { isFirstLaunch: true });
+                    }
+                } catch (err) {
+                    console.warn('[Shell2] First-launch What\'s New check warning:', err);
+                }
+            };
+            tour._sx2AutoPromptWrapped = true;
+        }
+
+        _shell2TourInstalled = true;
+    }
+
+    // Install immediately so startup callbacks use Shell 2.0 tour & What's New flow
+    installShell2OnboardingTour();
+
+    // -------------------------------------------------------------------------
+    // 11. BOOTSTRAP & LIGHTWEIGHT PERIODIC SYNC
     // -------------------------------------------------------------------------
     function bootstrapShell2() {
         // Force Classic-compatible data state (no radial wheel popups on click in Shell 2.0)
         if (document.body) {
             document.body.classList.add('sx-shell-2');
         }
+        installShell2OnboardingTour();
         mountAirportInspectorPanes();
         mountUnifiedPerfHub();
         mountUnifiedLibraryHub();

@@ -38086,14 +38086,26 @@ class OnboardingTourController {
         const cardEl = document.getElementById('tour-tooltip-card');
         if (mediaWrap && mediaImg) {
             if (step && step.mediaImage) {
+                mediaImg.onload = () => {
+                    if (this.isOpen && this._activeTargetEl) {
+                        this.updateSpotlight();
+                    }
+                };
                 mediaImg.src = step.mediaImage;
                 mediaImg.alt = step.mediaAlt || rawTitle || 'SceneryX Feature Preview';
                 mediaWrap.classList.remove('hidden');
-                if (cardEl) cardEl.style.width = '412px';
+                if (cardEl) {
+                    cardEl.classList.add('sx-tour-has-media');
+                    cardEl.style.width = document.body.classList.contains('sx-shell-2') ? '472px' : '412px';
+                }
             } else {
                 mediaWrap.classList.add('hidden');
+                mediaImg.onload = null;
                 mediaImg.removeAttribute('src');
-                if (cardEl) cardEl.style.width = '';
+                if (cardEl) {
+                    cardEl.classList.remove('sx-tour-has-media');
+                    cardEl.style.width = '';
+                }
             }
         }
         if (titleEl) {
@@ -38200,8 +38212,11 @@ class OnboardingTourController {
         if (card) {
             const vpW = window.innerWidth;
             const vpH = window.innerHeight;
-            card.style.left = `${Math.round(Math.max(16, (vpW - 360) / 2))}px`;
-            card.style.top = `${Math.round(Math.max(16, (vpH - 200) / 2))}px`;
+            const rect = card.getBoundingClientRect();
+            const cardW = rect.width || 372;
+            const cardH = rect.height || 220;
+            card.style.left = `${Math.round(Math.max(16, (vpW - cardW) / 2))}px`;
+            card.style.top = `${Math.round(Math.max(16, (vpH - cardH) / 2))}px`;
         }
     }
 
@@ -38537,7 +38552,10 @@ class OnboardingTourController {
                 title = (typeof t === 'function') ? t('onboarding.step_my_rig_title', 'Hardware Specs & Tailored Baseline') : 'Hardware Specs & Tailored Baseline';
                 body = (typeof t === 'function') ? t('onboarding.step_my_rig_body', "SceneryX automatically detects your full hardware architecture (CPU cores & threads, GPU architecture & dedicated VRAM, RAM speed & XMP, NVMe storage, and display refresh cadence). All sim LOD profiles, frame rate limiters, and performance recommendations are dynamically tailored to match your specific hardware baseline.") : "SceneryX automatically detects your full hardware architecture (CPU cores & threads, GPU architecture & dedicated VRAM, RAM speed & XMP, NVMe storage, and display refresh cadence). All sim LOD profiles, frame rate limiters, and performance recommendations are dynamically tailored to match your specific hardware baseline.";
             }
-            targetSelector = '#float-win-my-rig';
+            const perfHubEl = document.getElementById('sx-perf-hub-modal');
+            targetSelector = (document.body.classList.contains('sx-shell-2') && perfHubEl && !perfHubEl.classList.contains('hidden'))
+                ? '#sx-perf-hub-modal'
+                : '#float-win-my-rig';
             preferredPlacement = 'right';
         }
 
@@ -38662,7 +38680,10 @@ class OnboardingTourController {
         const mediaWrapHide = document.getElementById('tour-step-media-wrap');
         const cardElHide = document.getElementById('tour-tooltip-card');
         if (mediaWrapHide) mediaWrapHide.classList.add('hidden');
-        if (cardElHide) cardElHide.style.width = '';
+        if (cardElHide) {
+            cardElHide.classList.remove('sx-tour-has-media');
+            cardElHide.style.width = '';
+        }
     }
 }
 
@@ -38692,12 +38713,14 @@ async function resetOnboardingPromptFromSettings() {
         localStorage.removeItem('sceneryx_onboarding_completed');
         localStorage.removeItem('sceneryx_has_seen_onboarding');
         localStorage.removeItem('sceneryx_onboarding_seen_version');
+        localStorage.removeItem('sceneryx_whats_new_seen_version');
         if (window.onboardingTour) {
             window.onboardingTour.hasSeenOnboarding = false;
         }
         if (typeof currentSettings !== 'undefined' && currentSettings) {
             currentSettings.has_seen_onboarding = false;
             currentSettings.onboarding_seen_version = '';
+            currentSettings.whats_new_seen_version = '';
         }
         if (window.pywebview && window.pywebview.api && window.pywebview.api.set_onboarding_completed) {
             try { await window.pywebview.api.set_onboarding_completed(false); } catch (e) {}
@@ -38709,6 +38732,7 @@ async function resetOnboardingPromptFromSettings() {
                 cfg.onboarding_completed = false;
                 cfg.has_seen_onboarding = false;
                 cfg.onboarding_seen_version = '';
+                cfg.whats_new_seen_version = '';
                 await window.pywebview.api.save_settings(JSON.stringify(cfg));
             }
         }

@@ -5978,16 +5978,19 @@
                             <span data-i18n="settings.start_tour">Interactive Guided Tour</span>
                         </label>
                     </div>
-                    <div class="bg-slate-950/80 p-3.5 rounded-lg border border-slate-800/80 flex items-center justify-between gap-4">
-                        <div class="space-y-0.5">
-                            <span data-i18n="settings.tour_card_title" class="text-xs font-bold text-slate-200 block">Guided Walkthrough (32 Steps)</span>
-                            <span data-i18n="settings.tour_card_sub" class="text-[11px] text-slate-400 block">Explore the entire UI, airport cards, Smart LOD, in-game panel, scenery export &amp; tools.</span>
+                    <div class="bg-slate-950/80 p-3.5 rounded-lg border border-slate-800/80 flex items-center justify-between gap-4 flex-wrap">
+                        <div class="space-y-0.5 min-w-0 flex-1">
+                            <span data-i18n="settings.tour_card_title" class="text-xs font-bold text-slate-200 block">Interactive Walkthrough (14 Steps)</span>
+                            <span data-i18n="settings.tour_card_sub" class="text-[11px] text-slate-400 block">Explore the Avionics 2.0 shell, filters, Airport Inspector, Dispatch, Pilot Hub, Performance Suite &amp; In-Game EFB.</span>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                            <button type="button" onclick="resetOnboardingPromptFromSettings()" data-i18n-title="settings.reset_tour_prompt_tooltip" title="Reset welcome prompt so it asks on next application launch" class="sx-btn-caution px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer">
+                        <div class="flex items-center gap-2 shrink-0 flex-wrap">
+                            <button type="button" id="btn-settings-whats-new" onclick="window.sxOpenWhatsNewFromSettings && window.sxOpenWhatsNewFromSettings()" title="Review everything new in SceneryX 2.0.0" class="px-3 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] font-semibold text-xs transition-colors cursor-pointer">
+                                <span>What's New in 2.0.0</span>
+                            </button>
+                            <button type="button" onclick="resetOnboardingPromptFromSettings()" data-i18n-title="settings.reset_tour_prompt_tooltip" title="Reset welcome & What's New prompts so they appear on next launch" class="sx-btn-caution px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer">
                                 <span data-i18n="settings.reset_tour_prompt_btn">Reset Prompt</span>
                             </button>
-                            <button type="button" onclick="restartInteractiveTourFromSettings()" class="px-3.5 py-1.5 rounded-md bg-[#0EA5E9] hover:bg-[#38BDF8] text-[#0B0D11] font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">
+                            <button type="button" onclick="restartInteractiveTourFromSettings()" class="px-3.5 py-1.5 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-[#FFFFFF] font-bold text-xs flex items-center justify-center transition-colors cursor-pointer border-0">
                                 <span data-i18n="settings.start_tour_btn">Launch Tour Now</span>
                             </button>
                         </div>
@@ -11198,6 +11201,78 @@
                     <span data-i18n="onboarding.btn_start">Start Interactive Tour</span>
                 </button>
             </div>
+        </div>
+    </div>
+
+    <!-- WHAT'S NEW IN SCENERYX 2.0.0 CAROUSEL MODAL -->
+    <div id="sx-whats-new-backdrop" onclick="window.sxCloseWhatsNewModal && window.sxCloseWhatsNewModal(true)" class="fixed inset-0 hidden z-[9940]"></div>
+    <div id="sx-whats-new-modal"
+         data-modal-id="sx-whats-new-modal"
+         class="sceneryx-modal fixed hidden flex-col bg-[#0F172A] border border-[#263244] rounded-[6px] overflow-hidden z-[9945] select-none"
+         style="min-width: 560px; min-height: 440px;">
+        <!-- Header -->
+        <div class="modal-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-3 shrink-0 cursor-move">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <svg class="w-4 h-4 text-[#38BDF8] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
+                </svg>
+                <span class="text-xs font-bold uppercase tracking-[0.07em] text-[#F8FAFC] whitespace-nowrap">What's New in SceneryX</span>
+                <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#0284C7] text-[#FFFFFF] tracking-wider">2.0.0</span>
+                <span id="sx-wn-category" class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#131C2B] border border-[#263244] text-[#38BDF8] uppercase tracking-wider truncate">NEW INTERFACE</span>
+            </div>
+            <button type="button" onclick="window.sxCloseWhatsNewModal && window.sxCloseWhatsNewModal(true)" class="w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer bg-transparent border-0 text-sm" title="Close">
+                ✕
+            </button>
+        </div>
+
+        <!-- Body -->
+        <div class="modal-body p-4 flex flex-col gap-3.5 bg-[#0F172A] overflow-y-auto custom-scrollbar" style="flex: 0 1 auto;">
+            <!-- 16:9 Carousel Image Frame flanked by Left/Right Arrows -->
+            <div class="sx-wn-carousel-row">
+                <button type="button" id="sx-wn-prev" onclick="window.sxWhatsNewStep && window.sxWhatsNewStep(-1)" class="sx-wn-arrow" title="Previous slide" aria-label="Previous slide">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <div class="sx-wn-stage">
+                    <img id="sx-wn-img" src="assets/onboarding_20/wn_01_cockpit_filters.png" alt="What's New in SceneryX 2.0.0" />
+                </div>
+                <button type="button" id="sx-wn-next-arrow" onclick="window.sxWhatsNewStep && window.sxWhatsNewStep(1)" class="sx-wn-arrow" title="Next slide" aria-label="Next slide">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>
+                </button>
+            </div>
+
+            <!-- Slide Title, Description & Highlights -->
+            <div class="flex flex-col gap-2 px-0.5">
+                <h3 id="sx-wn-title" class="text-[15px] font-bold text-[#F8FAFC] tracking-tight leading-snug">Avionics Flat Matte 2.0 &amp; Smart Map Filters</h3>
+                <p id="sx-wn-desc" class="text-xs text-[#CBD5E1] leading-relaxed">
+                    Full-bleed interactive map with a slim left navigation rail, 1-click Payware, Freeware &amp; Asobo filters with Shift+Click combining, multi-select Regions dropdown, and a floating Insights &amp; Fun Stats ticker.
+                </p>
+                <div id="sx-wn-highlights" class="flex flex-wrap items-center gap-2 pt-0.5"></div>
+            </div>
+        </div>
+
+        <!-- Footer: Pagination Dots + Counter + Tour / Next CTA -->
+        <div class="px-4 py-3 bg-[#090D16] border-t border-[#1E293B] flex items-center justify-between gap-3 shrink-0 flex-wrap">
+            <div class="flex items-center gap-3">
+                <div id="sx-wn-dots" class="sx-wn-dots" role="tablist" aria-label="What's New slides"></div>
+                <span id="sx-wn-counter" class="font-mono text-[11px] font-bold text-[#94A3B8] tabular-nums select-none">1 / 7</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" id="sx-wn-tour-btn" onclick="window.sxLaunchTourFromWhatsNew && window.sxLaunchTourFromWhatsNew()" class="px-3.5 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] hover:text-[#FFFFFF] font-semibold text-xs transition-colors cursor-pointer">
+                    Start Guided Tour
+                </button>
+                <button type="button" id="sx-wn-next-btn" onclick="window.sxWhatsNewPrimaryAction && window.sxWhatsNewPrimaryAction()" class="px-4 py-1.5 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] border border-[#0284C7] text-[#FFFFFF] font-bold text-xs transition-colors cursor-pointer">
+                    Next &rarr;
+                </button>
+            </div>
+        </div>
+
+        <!-- Resize Handle -->
+        <div class="modal-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize flex items-end justify-end p-1">
+            <svg class="w-2.5 h-2.5 text-[#64748B] pointer-events-none" viewBox="0 0 6 6" fill="currentColor">
+                <circle cx="5" cy="5" r="0.8"/>
+                <circle cx="3" cy="5" r="0.8"/>
+                <circle cx="5" cy="3" r="0.8"/>
+            </svg>
         </div>
     </div>
 
