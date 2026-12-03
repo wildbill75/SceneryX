@@ -59,10 +59,22 @@ let lastFocusedIcao = null;
 let lastFocusedCountryCode = null;
 window.gsxAuditData = null;
 window.IS_LITE = false;
+window.SCENERYX_PRO_GUMROAD_URL = 'https://sidestickpriority.gumroad.com/l/zzlsus';
+
+function openSceneryXProGumroad(ev) {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    const proUrl = window.SCENERYX_PRO_GUMROAD_URL || 'https://sidestickpriority.gumroad.com/l/zzlsus';
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external_url) {
+        window.pywebview.api.open_external_url(proUrl);
+    } else {
+        window.open(proUrl, '_blank');
+    }
+}
+window.openSceneryXProGumroad = openSceneryXProGumroad;
 
 const LITE_PRO_LOCK_SVG = `<svg class="w-3 h-3 text-[#94A3B8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`;
 const LITE_PRO_BADGE_INNER = `${LITE_PRO_LOCK_SVG}<span>PRO</span>`;
-const LITE_PRO_BADGE_CLASS = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-[#0E121A] text-[#94A3B8] border border-[#253046] inline-flex items-center gap-1';
+const LITE_PRO_BADGE_CLASS = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-[4px] bg-[#131C2B] text-[#94A3B8] border border-[#334155] inline-flex items-center gap-1';
 
 function closeUnlockProModal() {
     const modal = document.getElementById('lite-unlock-pro-modal');
@@ -73,59 +85,73 @@ function closeUnlockProModal() {
 }
 window.closeUnlockProModal = closeUnlockProModal;
 
-function showUnlockProModal() {
+function showUnlockProModal(featureContext = '') {
+    const sxT = (k, fb) => (typeof t === 'function') ? t(k, fb) : fb;
+    const ctxKey = String(featureContext || '').trim().toLowerCase();
+    const introKeyMap = {
+        dispatch: 'lite.modal_intro_dispatch',
+        pilot_hub: 'lite.modal_intro_pilot_hub',
+        hangar: 'lite.modal_intro_hangar',
+        perf: 'lite.modal_intro_perf',
+        map_pro: 'lite.modal_intro_map_pro',
+        simbrief: 'lite.modal_intro_simbrief',
+        vr_panel: 'lite.modal_intro_vr_panel'
+    };
+    const introKey = introKeyMap[ctxKey] || 'lite.modal_intro_default';
+    const introText = sxT(introKey, 'This module is part of SceneryX Pro 2.0. Keep using the full Scenery Atlas, GSX Manager & Library Hub free in Lite, or unlock the complete Flight Ops & Performance Suite:');
+
     let modal = document.getElementById('lite-unlock-pro-modal');
     if (!modal) {
         modal = document.createElement('div');
         modal.id = 'lite-unlock-pro-modal';
-        modal.className = 'fixed inset-0 z-[10050] hidden items-center justify-center bg-black/70 select-none';
+        modal.className = 'fixed inset-0 z-[10050] hidden items-center justify-center bg-black/75 select-none p-4';
         modal.addEventListener('click', (e) => {
             if (e.target === modal) closeUnlockProModal();
         });
-        modal.innerHTML = `
-            <div class="w-[440px] max-w-[92vw] rounded-xl bg-[#181E2B] border border-[#253046] shadow-2xl overflow-hidden font-sans">
-                <div class="px-4 py-3 bg-[#0E121A] border-b border-[#253046] flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                        <span class="text-xs font-sans font-bold uppercase tracking-wider text-[#F1F5F9]">SCENERYX PRO 2.0</span>
-                        <span class="${LITE_PRO_BADGE_CLASS}">${LITE_PRO_BADGE_INNER}</span>
-                    </div>
-                    <button type="button" onclick="closeUnlockProModal()" class="text-[#64748B] hover:text-[#F1F5F9] text-xs font-bold px-1.5 py-0.5 transition-colors cursor-pointer border-0 bg-transparent">✕</button>
+        document.body.appendChild(modal);
+    }
+
+    modal.innerHTML = `
+        <div class="w-[500px] max-w-[94vw] rounded-[6px] bg-[#0F172A] border border-[#263244] overflow-hidden font-sans">
+            <div class="h-[42px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xs font-sans font-bold uppercase tracking-wider text-[#F8FAFC] truncate">${escapeHtml(sxT('lite.modal_title', 'SCENERYX PRO 2.0'))}</span>
+                    <span class="${LITE_PRO_BADGE_CLASS}">${LITE_PRO_BADGE_INNER}</span>
                 </div>
-                <div class="p-4 space-y-3 text-left">
-                    <p class="text-xs text-[#CBD5E1] leading-relaxed">
-                        Unlock the complete <strong class="text-[#F1F5F9]">SceneryX Pro 2.0</strong> Flight Discovery, Hangar-Aware Dispatch &amp; Optimization Suite:
-                    </p>
-                    <ul class="text-[11px] text-[#94A3B8] space-y-1.5 list-disc pl-4">
-                        <li><strong class="text-[#F1F5F9]">My Hangar &amp; Livery Scanner</strong> (MSFS 2020 &amp; 2024 dual detection)</li>
-                        <li><strong class="text-[#F1F5F9]">Smart Dispatch &amp; Multi-Leg Flight Finder</strong> (1, 2 &amp; 3-Leg rotations)</li>
-                        <li><strong class="text-[#F1F5F9]">Live METAR Weather, Golden Hour &amp; Unvisited Scenery</strong> filters</li>
-                        <li><strong class="text-[#F1F5F9]">1-Click SimBrief &amp; Direct Route Isolation</strong> (RAM/VRAM savings)</li>
-                        <li><strong class="text-[#F1F5F9]">Smart LOD, VFR/IFR Charts, Day/Night Solar &amp; In-Game Panel</strong></li>
+                <button type="button" onclick="closeUnlockProModal()" title="${escapeHtml(sxT('modal.close', 'Close'))}" class="w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer border-0 bg-transparent text-sm leading-none">&times;</button>
+            </div>
+            <div class="p-4 space-y-3.5 text-left">
+                <p class="text-xs text-[#CBD5E1] leading-relaxed">${escapeHtml(introText)}</p>
+
+                <div class="p-3 rounded-[4px] bg-[#131C2B] border border-[#1E293B] space-y-2">
+                    <div class="font-mono text-[10px] font-bold uppercase tracking-wider text-[#38BDF8]">${escapeHtml(sxT('lite.modal_pro_hdr', 'UNLOCKED IN SCENERYX PRO 2.0'))}</div>
+                    <ul class="text-[11.5px] text-[#94A3B8] space-y-1.5 pl-3.5 list-disc">
+                        <li><strong class="text-[#F1F5F9]">${escapeHtml(sxT('lite.modal_b1_t', 'Smart Dispatch & Random Rotations'))}</strong>: ${escapeHtml(sxT('lite.modal_b1_d', '1-4 leg airline rotations, SimBrief OFP, GateFinder & Route Scenery Isolation (RAM/VRAM savings)'))}</li>
+                        <li><strong class="text-[#F1F5F9]">${escapeHtml(sxT('lite.modal_b2_t', 'Pilot Hub & Career Tracking'))}</strong>: ${escapeHtml(sxT('lite.modal_b2_d', 'SimConnect Auto-Logbook, FOQA flight debriefs, 24 pilot badges, Scenery Passport & Global Leaderboard'))}</li>
+                        <li><strong class="text-[#F1F5F9]">${escapeHtml(sxT('lite.modal_b3_t', 'My Hangar & Livery Matching'))}</strong>: ${escapeHtml(sxT('lite.modal_b3_d', 'Automatic MSFS 2020/2024 fleet & livery scanner synced with your SimBrief Saved Airframes'))}</li>
+                        <li><strong class="text-[#F1F5F9]">${escapeHtml(sxT('lite.modal_b4_t', 'Performance Suite & VR EFB Panel'))}</strong>: ${escapeHtml(sxT('lite.modal_b4_d', 'Smart LOD dynamic scaling, MSFS Graphics optimizer, Rig & Cache Cleaner, Telemetry & In-Game Panel'))}</li>
                     </ul>
                 </div>
-                <div class="px-4 py-3 bg-[#0E121A] border-t border-[#253046] flex items-center justify-end gap-2">
-                    <button type="button" onclick="closeUnlockProModal()" class="px-3.5 py-1.5 rounded-md bg-[#181E2B] hover:bg-[#253046] text-[#94A3B8] hover:text-[#F1F5F9] border border-[#253046] font-sans font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer">
-                        Close
-                    </button>
-                    <button type="button" id="lite-unlock-pro-confirm-btn" class="px-4 py-1.5 rounded-md bg-[#00A8FF] hover:bg-[#38BDF8] text-[#0B0D11] font-sans font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer border-0">
-                        Get SceneryX Pro 2.0
-                    </button>
+
+                <div class="p-2.5 rounded-[4px] bg-[#090D16] border border-[#1E293B] space-y-1">
+                    <div class="font-mono text-[10px] font-bold uppercase tracking-wider text-[#10B981]">${escapeHtml(sxT('lite.modal_free_hdr', 'ALWAYS FREE IN SCENERYX LITE'))}</div>
+                    <p class="text-[11px] text-[#94A3B8] leading-snug">${escapeHtml(sxT('lite.modal_free_desc', '2D Map & 3D Globe, unlimited MSFS 2020/2024 scans, Payware/Freeware/Asobo filters, Airport Inspector, GSX Profiles Manager, Conflict Resolver, Audit & Export.'))}</p>
                 </div>
             </div>
-        `;
-        document.body.appendChild(modal);
-        const confirmBtn = document.getElementById('lite-unlock-pro-confirm-btn');
-        if (confirmBtn) {
-            confirmBtn.addEventListener('click', () => {
-                closeUnlockProModal();
-                const proUrl = 'https://sceneryx-flightsim.com';
-                if (window.pywebview && window.pywebview.api && window.pywebview.api.open_external_url) {
-                    window.pywebview.api.open_external_url(proUrl);
-                } else {
-                    window.open(proUrl, '_blank');
-                }
-            });
-        }
+            <div class="px-4 py-3 bg-[#090D16] border-t border-[#1E293B] flex items-center justify-between gap-3">
+                <span class="font-mono text-[10.5px] text-[#64748B]">${escapeHtml(sxT('lite.gumroad_note', 'One-time purchase on Gumroad'))}</span>
+                <button type="button" id="lite-unlock-pro-confirm-btn" class="h-[32px] px-4 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-white border border-[#0284C7] font-sans font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap">
+                    ${escapeHtml(sxT('lite.btn_get_pro', 'Get SceneryX Pro 2.0 ↗'))}
+                </button>
+            </div>
+        </div>
+    `;
+    const confirmBtn = document.getElementById('lite-unlock-pro-confirm-btn');
+    if (confirmBtn) {
+        confirmBtn.addEventListener('click', (ev) => {
+            closeUnlockProModal();
+            openSceneryXProGumroad(ev);
+        });
     }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -201,11 +227,11 @@ function applyLiteEditionLocks() {
             sbInput.addEventListener('click', (e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                showUnlockProModal();
+                showUnlockProModal('simbrief');
             });
             sbInput.addEventListener('focus', (e) => {
                 e.target.blur();
-                showUnlockProModal();
+                showUnlockProModal('simbrief');
             });
         }
     }
@@ -293,7 +319,7 @@ function applyLiteEditionLocks() {
                     e.stopPropagation();
                     themeSelect.value = 'avionics_blue';
                     themeSelect.blur();
-                    showUnlockProModal();
+                    showUnlockProModal('map_pro');
                     return false;
                 }
             };
@@ -302,7 +328,7 @@ function applyLiteEditionLocks() {
             themeSelect.addEventListener('focus', (e) => {
                 if (window.IS_LITE && !isTourDemoAllowingProPreview()) {
                     e.target.blur();
-                    showUnlockProModal();
+                    showUnlockProModal('map_pro');
                 }
             });
         }
@@ -331,12 +357,16 @@ function applyLiteEditionLocks() {
                 e.preventDefault();
                 e.stopPropagation();
                 localTzSelect.blur();
-                showUnlockProModal();
+                showUnlockProModal('map_pro');
                 return false;
             }
         };
         localTzSelect.addEventListener('mousedown', interceptTz, true);
         localTzSelect.addEventListener('click', interceptTz, true);
+    }
+
+    if (typeof window.sxShell2ApplyLiteUI === 'function') {
+        window.sxShell2ApplyLiteUI();
     }
 }
 
@@ -24094,20 +24124,32 @@ const FLOATING_DEFAULT_OFFSETS = {
 };
 
 const LITE_LOCKED_FLOATING_WINDOWS = new Set([
-    'smart_lod', 'graphics', 'my_rig', 'rig', 'telemetry', 'route',
+    'smart_lod', 'graphics', 'my_rig', 'rig', 'telemetry', 'route', 'loadouts',
     'hangar', 'my_hangar',
+    'dispatch', 'flight_finder', 'float-win-dispatch',
+    'pilot_hub', 'pilot-hub', 'pilot-hub-modal', 'logbook', 'float-win-logbook',
     'remote_panel', 'report_viewer', 'report-viewer',
     'float-win-smart-lod', 'float-win-graphics', 'float-win-my-rig',
     'float-win-telemetry', 'float-win-unified-optimizer', 'float-win-route-opt', 'float-win-remote-panel',
     'float-win-report-viewer', 'float-win-hangar'
 ]);
 
+function resolveLiteFeatureContext(winKey, elId) {
+    const k = String(winKey || elId || '').toLowerCase();
+    if (k.includes('dispatch') || k.includes('flight_finder') || k.includes('route') || k.includes('optimizer') || k.includes('loadout')) return 'dispatch';
+    if (k.includes('pilot') || k.includes('logbook')) return 'pilot_hub';
+    if (k.includes('hangar')) return 'hangar';
+    if (k.includes('remote')) return 'vr_panel';
+    if (k.includes('lod') || k.includes('graphic') || k.includes('rig') || k.includes('telemetry') || k.includes('report')) return 'perf';
+    return '';
+}
+
 function toggleFloatingWindow(winKey, event) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const elId = (typeof FLOATING_WINDOW_MAP !== 'undefined' && FLOATING_WINDOW_MAP[winKey]) ? FLOATING_WINDOW_MAP[winKey] : winKey;
     if (window.IS_LITE && (LITE_LOCKED_FLOATING_WINDOWS.has(winKey) || LITE_LOCKED_FLOATING_WINDOWS.has(elId))) {
         if (!(window.onboardingTour && window.onboardingTour.isOpen)) {
-            showUnlockProModal();
+            showUnlockProModal(resolveLiteFeatureContext(winKey, elId));
         }
         return;
     }
@@ -24151,9 +24193,9 @@ function openFloatingWindow(winKey, targetAp = null) {
     const elId = FLOATING_WINDOW_MAP[winKey] || winKey;
     if (window.IS_LITE && (LITE_LOCKED_FLOATING_WINDOWS.has(winKey) || LITE_LOCKED_FLOATING_WINDOWS.has(elId))) {
         if (!(window.onboardingTour && window.onboardingTour.isOpen)) {
-            showUnlockProModal();
-            return;
+            showUnlockProModal(resolveLiteFeatureContext(winKey, elId));
         }
+        return;
     }
     if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2RoutePerfWindow === 'function') {
         if (window.sxShell2RoutePerfWindow('open', winKey, elId, null)) return;
@@ -38065,25 +38107,41 @@ class OnboardingTourController {
         const stepCounterText = `${index + 1}/${totalSteps}`;
 
         const proStepIds = new Set([
-            'map_2d_3d_globe', 'map_display_themes', 'map_day_night_solar',
+            'map_display_themes', 'map_day_night_solar',
             'route_optimization', 'pilot_hub_career', 'foqa_flight_debrief', 'community_leaderboard',
             'loadout_rules_builder', 'smart_lod', 'graphics_settings',
             'bg_tools_ofxr_autofps', 'my_rig_tuning', 'my_rig',
             'my_rig_display', 'my_rig_maintenance', 'ingame_panel_install',
-            'ingame_panel_cockpit', 'ingame_panel_live_graphics', 'flight_report'
+            'ingame_panel_cockpit', 'ingame_panel_live_graphics', 'flight_report',
+            's2_smart_dispatch', 's2_pilot_logbook', 's2_leaderboard_passport', 's2_my_hangar', 's2_perf_suite'
         ]);
-        const isProStepInLite = !!(window.IS_LITE && step && proStepIds.has(step.id));
-        const rawTitle = (typeof t === 'function') ? t(step.titleKey, step.defaultTitle) : step.defaultTitle;
-        const rawBody = (typeof t === 'function') ? t(step.bodyKey, step.defaultBody) : step.defaultBody;
+        const sxT = (k, fb) => (typeof t === 'function') ? t(k, fb) : fb;
+        const stepTier = (step && step.tier) ? step.tier : (step && proStepIds.has(step.id) ? 'pro' : 'free');
+        const isLite = !!window.IS_LITE;
+        const isProStepInLite = isLite && stepTier === 'pro';
+        const isHybridStepInLite = isLite && stepTier === 'hybrid';
+        const isFreeStepInLite = isLite && stepTier === 'free';
+        const rawTitle = (isLite && step && step.liteTitleKey)
+            ? sxT(step.liteTitleKey, step.defaultLiteTitle || step.defaultTitle)
+            : sxT(step.titleKey, step.defaultTitle);
+        const rawBody = (isLite && step && step.liteBodyKey)
+            ? sxT(step.liteBodyKey, step.defaultLiteBody || step.defaultBody)
+            : sxT(step.bodyKey, step.defaultBody);
 
         if (badge) {
-            if (step && step.isNew) {
-                badge.className = 'font-mono text-xs font-semibold text-[#94A3B8] tracking-wider select-none inline-flex items-center gap-2';
-                badge.innerHTML = `<span>${stepCounterText}</span><span class="sx-tour-new-badge" style="background:#0284C7;color:#FFFFFF;border-radius:4px;font-weight:700;font-size:10px;padding:2px 6px;letter-spacing:0.05em;line-height:1.2;text-transform:uppercase;display:inline-flex;align-items:center;">NEW</span>`;
-            } else {
-                badge.className = 'font-mono text-xs font-semibold text-[#94A3B8] tracking-wider select-none';
-                badge.innerText = stepCounterText;
+            badge.className = 'font-mono text-xs font-semibold text-[#94A3B8] tracking-wider select-none inline-flex items-center gap-2 flex-wrap';
+            let badgeHtml = `<span>${stepCounterText}</span>`;
+            if (step && step.isNew && !isLite) {
+                badgeHtml += `<span class="sx-tour-new-badge" style="background:#0284C7;color:#FFFFFF;border-radius:4px;font-weight:700;font-size:10px;padding:2px 6px;letter-spacing:0.05em;line-height:1.2;text-transform:uppercase;display:inline-flex;align-items:center;">NEW</span>`;
             }
+            if (isFreeStepInLite) {
+                badgeHtml += `<span style="background:#064E3B;color:#6EE7B7;border:1px solid #059669;border-radius:4px;font-weight:700;font-size:10px;padding:1px 6px;letter-spacing:0.04em;line-height:1.3;text-transform:uppercase;display:inline-flex;align-items:center;">${escapeHtml(sxT('lite.badge_free', 'FREE IN LITE'))}</span>`;
+            } else if (isHybridStepInLite) {
+                badgeHtml += `<span style="background:#0C4A6E;color:#7DD3FC;border:1px solid #0284C7;border-radius:4px;font-weight:700;font-size:10px;padding:1px 6px;letter-spacing:0.04em;line-height:1.3;text-transform:uppercase;display:inline-flex;align-items:center;">${escapeHtml(sxT('lite.badge_hybrid', 'LITE + PRO'))}</span>`;
+            } else if (isProStepInLite) {
+                badgeHtml += `<span style="background:#1E293B;color:#F59E0B;border:1px solid #D97706;border-radius:4px;font-weight:700;font-size:10px;padding:1px 6px;letter-spacing:0.04em;line-height:1.3;text-transform:uppercase;display:inline-flex;align-items:center;gap:4px;">${LITE_PRO_LOCK_SVG}<span>${escapeHtml(sxT('lite.badge_pro', 'SCENERYX PRO'))}</span></span>`;
+            }
+            badge.innerHTML = badgeHtml;
         }
         const mediaWrap = document.getElementById('tour-step-media-wrap');
         const mediaImg = document.getElementById('tour-step-media-img');
@@ -38113,26 +38171,45 @@ class OnboardingTourController {
             }
         }
         if (titleEl) {
-            if (isProStepInLite) {
-                titleEl.className = 'text-xs font-bold text-[#F1F5F9] uppercase tracking-wide leading-snug flex items-center justify-between gap-2 w-full';
-                titleEl.innerHTML = `<span class="truncate">${rawTitle}</span><span class="${LITE_PRO_BADGE_CLASS}">${LITE_PRO_BADGE_INNER}</span>`;
-            } else {
-                titleEl.className = 'text-xs font-bold text-[#F1F5F9] uppercase tracking-wide leading-snug';
-                titleEl.innerText = rawTitle;
-            }
+            titleEl.className = 'text-xs font-bold text-[#F1F5F9] uppercase tracking-wide leading-snug';
+            titleEl.innerText = rawTitle;
         }
         if (bodyEl) {
-            if (isProStepInLite) {
+            if (isLite) {
                 bodyEl.innerHTML = '';
                 const descSpan = document.createElement('span');
                 descSpan.textContent = rawBody;
-                const proNote = document.createElement('span');
-                proNote.className = 'block mt-2 pt-2 border-t border-[#1E2638] text-[11px] font-semibold text-[#94A3B8]';
-                proNote.textContent = (typeof t === 'function')
-                    ? t('onboarding.pro_only_note', 'Available exclusively in SceneryX Pro.')
-                    : 'Available exclusively in SceneryX Pro.';
                 bodyEl.appendChild(descSpan);
-                bodyEl.appendChild(proNote);
+
+                const noteWrap = document.createElement('div');
+                noteWrap.className = 'mt-2.5 pt-2 border-t border-[#1E293B] flex items-center justify-between gap-2 flex-wrap';
+
+                const noteTxt = document.createElement('span');
+                if (isFreeStepInLite) {
+                    noteTxt.className = 'text-[11px] font-semibold text-[#6EE7B7] leading-snug';
+                    noteTxt.textContent = (step && step.liteNoteKey)
+                        ? sxT(step.liteNoteKey, step.defaultLiteNote || sxT('lite.tour_free_note', 'Included 100% free in SceneryX Lite and SceneryX Pro.'))
+                        : sxT('lite.tour_free_note', 'Included 100% free in SceneryX Lite and SceneryX Pro.');
+                    noteWrap.appendChild(noteTxt);
+                } else if (isHybridStepInLite) {
+                    noteTxt.className = 'text-[11px] font-semibold text-[#7DD3FC] leading-snug';
+                    noteTxt.textContent = (step && step.liteNoteKey)
+                        ? sxT(step.liteNoteKey, step.defaultLiteNote || '')
+                        : sxT('lite.tour_welcome_note', 'Lite includes Map, 3D Globe, Filters, Airport Inspector, GSX Manager & Library Hub free forever.');
+                    noteWrap.appendChild(noteTxt);
+                } else {
+                    noteTxt.className = 'text-[11px] font-semibold text-[#F59E0B] leading-snug';
+                    noteTxt.textContent = sxT('lite.tour_pro_note', 'Available in SceneryX Pro 2.0.');
+                    noteWrap.appendChild(noteTxt);
+
+                    const linkBtn = document.createElement('button');
+                    linkBtn.type = 'button';
+                    linkBtn.className = 'font-mono text-[10.5px] font-bold uppercase tracking-wider text-[#38BDF8] hover:text-white bg-transparent border-0 p-0 cursor-pointer transition-colors whitespace-nowrap';
+                    linkBtn.textContent = sxT('lite.tour_view_gumroad', 'View Pro on Gumroad ↗');
+                    linkBtn.onclick = (ev) => { openSceneryXProGumroad(ev); };
+                    noteWrap.appendChild(linkBtn);
+                }
+                bodyEl.appendChild(noteWrap);
             } else {
                 bodyEl.innerText = rawBody;
             }
@@ -43029,7 +43106,7 @@ function toggleDayNightTerminator(forceState = undefined) {
         isDayNightTerminatorEnabled = false;
         updateDayNightUIAndRender();
         if (forceState === undefined) {
-            showUnlockProModal();
+            showUnlockProModal('map_pro');
         }
         return;
     }
@@ -43082,7 +43159,7 @@ function resetSolarTimeToLive() {
 
 function setLocalTimezoneOffsetSetting(val, persist = true) {
     if (window.IS_LITE && persist && !isTourDemoAllowingProPreview()) {
-        showUnlockProModal();
+        showUnlockProModal('map_pro');
         return;
     }
     const normalized = (val === 'auto' || val === '' || val === null || val === undefined) ? 'auto' : String(val);
@@ -68812,6 +68889,12 @@ function switchPilotHubTab(tabName = 'flights') {
 
 async function openPilotHubModal(event = null, tab = 'flights') {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (window.IS_LITE) {
+        if (!(window.onboardingTour && window.onboardingTour.isOpen)) {
+            showUnlockProModal('pilot_hub');
+        }
+        return;
+    }
     if (typeof closeDispatchPopovers === 'function') closeDispatchPopovers();
 
     const winEl = document.getElementById('pilot-hub-modal');

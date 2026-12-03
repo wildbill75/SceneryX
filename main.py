@@ -9657,6 +9657,8 @@ class Api:
 
     def get_airport_dispatch_routes(self, origin_icao, include_weather=True):
         """Returns enriched airline routes for an origin airport with aircraft compatibility, duration, livery ownership, visit status, and solar/weather badges."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "routes": [], "message": "Smart Dispatch is only available in SceneryX Pro."}, ensure_ascii=False)
         try:
             res = dispatch_engine.get_airport_dispatch_routes(origin_icao, include_weather=bool(include_weather))
             return json.dumps(res, ensure_ascii=False)
@@ -9705,6 +9707,8 @@ class Api:
     # ==========================================================================
     def search_dispatch_flights(self, filters_json="{}"):
         """Searches for real-world airline routes and multi-leg rotations matching user Hangar, Scenery, Duration, Unvisited, and Live Weather filters."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "results": [], "message": "Smart Dispatch is only available in SceneryX Pro."}, ensure_ascii=False)
         try:
             if isinstance(filters_json, str):
                 try:
@@ -9921,6 +9925,8 @@ class Api:
 
     def get_dispatch_rotation_clock_state(self):
         """Returns live rotation clock, 3-mode mismatch status, OOOI timestamps & punctuality delta."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "has_rotation": False}, ensure_ascii=False)
         try:
             import flight_remote_server
             snap = flight_remote_server.get_dispatch_rotation_telemetry_snapshot()
@@ -9930,6 +9936,8 @@ class Api:
 
     def sync_rotation_to_sim_clock(self):
         """1-click Sync Rotation to Sim Clock: re-anchors active rotation on MSFS SimConnect Zulu + 30m."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True}, ensure_ascii=False)
         try:
             import flight_remote_server
             res = flight_remote_server.sync_dispatch_rotation_to_sim_clock()
@@ -9939,6 +9947,8 @@ class Api:
 
     def dispatch_ready_now(self):
         """1-click READY NOW (+5m): snaps current unflown leg STD to active clock + 5 min and cascades subsequent legs."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True}, ensure_ascii=False)
         try:
             import flight_remote_server
             res = flight_remote_server.snap_current_leg_ready_now()
@@ -9948,6 +9958,8 @@ class Api:
 
     def get_restorable_active_rotation(self):
         """Returns any persisted inter-session Crew Break rotation (1 <= completed < total) restored from active_rotation.json."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "restorable": False}, ensure_ascii=False)
         try:
             import flight_remote_server
             res = flight_remote_server.get_restorable_active_rotation_payload()
@@ -10069,6 +10081,8 @@ class Api:
 
     def get_logbook_entries(self, search="", status_filter="ALL", sort="newest", limit=500):
         """Returns completed Dispatched flights + KPIs from %APPDATA%\\SceneryX\\logbook.db (RAM-cached by DB mtime)."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "flights": [], "kpis": {}, "rotations": []}, ensure_ascii=False)
         try:
             Api._ensure_logbook_perf_indexes()
             s_q = str(search or "")
@@ -10101,6 +10115,8 @@ class Api:
 
     def get_pilot_hub_analytics(self, period="ALL"):
         """Returns read-only Pilot Hub analytics, records, scenery library ROI & flown route arcs (RAM-cached + shared AIRPORTS_CACHE)."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True}, ensure_ascii=False)
         try:
             Api._ensure_logbook_perf_indexes()
             p_str = str(period or "ALL").strip().upper()
@@ -10181,6 +10197,8 @@ class Api:
 
     def sync_leaderboard_profile(self):
         """Upserts local pilot aggregate profile (1 row per pilot_id) to Supabase and refreshes local cache."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "synced": False}, ensure_ascii=False)
         try:
             import leaderboard_sync
             res = leaderboard_sync.sync_leaderboard_profile()
@@ -10190,6 +10208,8 @@ class Api:
 
     def get_community_leaderboard(self, category="career_points", limit=50):
         """Fetches top N global pilot standings from Supabase with graceful offline cache fallback."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "entries": []}, ensure_ascii=False)
         try:
             import leaderboard_sync
             res = leaderboard_sync.get_community_leaderboard(category=str(category or "career_points"), limit=int(limit or 50))
@@ -10207,6 +10227,8 @@ class Api:
 
     def get_logbook_count(self):
         """Returns lightweight total flight count for the DISPATCH Logbook (N) header pill (RAM-cached by DB mtime)."""
+        if IS_LITE:
+            return json.dumps({"status": "ok", "is_lite": True, "total_flights": 0, "kpis": {}}, ensure_ascii=False)
         try:
             Api._ensure_logbook_perf_indexes()
             db_mt = Api._get_logbook_db_mtime()
@@ -11138,6 +11160,8 @@ class Api:
         over the main Scenery X window (sharing persistent storage_path cookies so Navigraph
         stays logged in across sessions), without any fullscreen dark takeover.
         """
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "message": "SimBrief Dispatch is only available in SceneryX Pro."}, ensure_ascii=False)
         try:
             target_url = str(url or "").strip()
             if not target_url.startswith(("https://", "http://")):
@@ -11310,6 +11334,8 @@ class Api:
 
     def sync_active_dispatch_rotation(self, payload_json):
         """Synchronizes the active Desktop Dispatch rotation state into the MSFS In-Game Panel HTTP bridge."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True})
         try:
             import flight_remote_server
             data = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
@@ -11320,6 +11346,8 @@ class Api:
 
     def get_last_dispatch_selection(self):
         """Returns persisted Desktop Dispatch rotation from %APPDATA%\\SceneryX\\last_dispatch_selection.json."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "has_selection": False}, ensure_ascii=False)
         try:
             import flight_remote_server
             res = flight_remote_server.load_last_dispatch_selection()
@@ -11329,6 +11357,8 @@ class Api:
 
     def save_last_dispatch_selection(self, payload_json):
         """Atomically saves the user's current Dispatch rotation selection to last_dispatch_selection.json."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "saved": False}, ensure_ascii=False)
         try:
             import flight_remote_server
             data = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
@@ -11339,6 +11369,8 @@ class Api:
 
     def clear_last_dispatch_selection(self):
         """Explicitly wipes last_dispatch_selection.json when the user clicks CLEAR in Dispatch."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "deleted": False}, ensure_ascii=False)
         try:
             import flight_remote_server
             res = flight_remote_server.delete_last_dispatch_selection()
@@ -11348,6 +11380,8 @@ class Api:
 
     def generate_dispatch_leg_ofp(self, leg_idx=0, overrides_json=None, rotation_snapshot_json=None):
         """Triggers background SimBrief OFP generation for a specific rotation leg from Desktop or Remote Bridge."""
+        if IS_LITE:
+            return json.dumps({"success": False, "status": "locked", "is_lite": True, "message": "SimBrief OFP generation is only available in SceneryX Pro."}, ensure_ascii=False)
         try:
             import flight_remote_server
             if rotation_snapshot_json:
@@ -11987,18 +12021,18 @@ def main():
     except Exception as e:
         print(f"[AutoRestore] Startup recovery warning: {e}")
 
-    # Read-only hardware refresh on startup (never overwrites UserCfg.opt automatically)
-    try:
-        flight_rig_optimizer.sync_hardware_profile_on_boot(apply_to_user_cfg=False)
-    except Exception as e:
-        print(f"[Optimizer] Startup hardware/profile sync warning: {e}")
+    # Read-only hardware refresh & orphan benchmark recovery on startup (PRO Edition only)
+    if not IS_LITE:
+        try:
+            flight_rig_optimizer.sync_hardware_profile_on_boot(apply_to_user_cfg=False)
+        except Exception as e:
+            print(f"[Optimizer] Startup hardware/profile sync warning: {e}")
 
-    # Automatically recover orphan benchmarks from abrupt exits or MSFS CTD
-    try:
-        import flight_perf_tracker
-        flight_perf_tracker.recover_orphan_benchmarks()
-    except Exception as e:
-        print(f"[Telemetry] Startup orphan benchmark check warning: {e}")
+        try:
+            import flight_perf_tracker
+            flight_perf_tracker.recover_orphan_benchmarks()
+        except Exception as e:
+            print(f"[Telemetry] Startup orphan benchmark check warning: {e}")
 
     # Automatically refresh installed In-Game Panel in Community folders on Pro startup
     if not IS_LITE:
@@ -12140,6 +12174,11 @@ def main():
             except Exception as e:
                 print(f"[Tray] Hide window error: {e}")
             return False
+
+        if IS_LITE:
+            api._force_closing = True
+            api._shutdown_child_windows_and_services()
+            return True
 
         # Intercept close (X) whenever an uncompleted rotation is in progress -> Flat Matte Exit Guard Modal
         try:

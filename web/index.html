@@ -4170,7 +4170,10 @@
         <div class="flex items-center gap-3 shrink-0 min-w-0">
             <div class="flex items-center gap-2 shrink-0">
                 <img src="header_logo.png?v=4" alt="SceneryX" class="h-6 w-auto object-contain select-none pointer-events-none" />
-                <span class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.0">PRO 2.0</span>
+                <span id="sx-topbar-edition-badge" class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.0">PRO 2.0</span>
+                <button type="button" id="sx-topbar-lite-upgrade-btn" onclick="openSceneryXProGumroad(event)" data-i18n-title="lite.topbar_upgrade_tip" title="Unlock Smart Dispatch, Pilot Hub, My Hangar &amp; Performance Suite on Gumroad" class="hidden items-center gap-1 h-[22px] px-2 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#334155] hover:border-[#0284C7] font-mono text-[10px] font-bold uppercase tracking-wider text-[#38BDF8] hover:text-white leading-none cursor-pointer transition-colors whitespace-nowrap">
+                    <span data-i18n="lite.topbar_upgrade_btn">Pro &#8599;</span>
+                </button>
             </div>
             <div class="w-px h-5 bg-[#263244] shrink-0"></div>
             <div class="relative flex items-center w-[285px] lg:w-[315px] shrink-0">
@@ -5218,8 +5221,8 @@
                     <div id="sx-inspector-pane-gsx" class="hidden flex-col gap-2.5"></div>
                 </div>
 
-                <!-- Pinned Flight Actions Footer (Directly launches Smart Dispatch with DEP or ARR pre-filled; X in header closes) -->
-                <div class="px-3.5 py-2.5 bg-[#090D16] border-t border-[#1E293B] shrink-0 flex items-center gap-2">
+                <!-- Pinned Flight Actions Footer (Directly launches Smart Dispatch with DEP or ARR pre-filled; hidden cleanly in Lite) -->
+                <div id="sx-inspector-dispatch-footer" class="px-3.5 py-2.5 bg-[#090D16] border-t border-[#1E293B] shrink-0 flex items-center gap-2">
                     <button type="button" onclick="sxShell2LaunchDispatchWithAirport('DEP')"
                             data-i18n-title="s2.insp_set_dep_tip" title="Open Smart Dispatch with this airport set as Departure"
                             class="flex-1 h-[34px] px-3 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-white border border-[#0284C7] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
@@ -5255,12 +5258,12 @@
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
                         <span data-i18n="s2.ctx_addons">Manage Sceneries</span>
                     </button>
-                    <div class="h-px bg-[#1E293B] my-0.5"></div>
-                    <button type="button" class="sx-ctx-item is-primary" onclick="sxShell2CtxAction('dep')">
+                    <div class="sx-lite-hide-pro h-px bg-[#1E293B] my-0.5"></div>
+                    <button type="button" class="sx-ctx-item is-primary sx-lite-hide-pro" onclick="sxShell2CtxAction('dep')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M6.36 17.4 4 17l-2-4 1.1-.55a2 2 0 0 1 1.8 0l.17.1a2 2 0 0 0 1.8 0L8 12 5 6l.9-.45a2 2 0 0 1 2.09.2l4.02 3a2 2 0 0 0 2.1.2l4.19-2.06a2.41 2.41 0 0 1 1.73-.17L21 7a1.4 1.4 0 0 1 .87 1.99l-.38.76c-.23.46-.6.84-1.07 1.08L7.58 17.2a2 2 0 0 1-1.22.18Z"/></svg>
                         <span data-i18n="s2.ctx_set_dep">Set Departure (Dispatch)</span>
                     </button>
-                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('arr')">
+                    <button type="button" class="sx-ctx-item sx-lite-hide-pro" onclick="sxShell2CtxAction('arr')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M3.77 10.77 2 9l2-4.5 1.1.55c.55.28.9.84.9 1.45s.35 1.17.9 1.45L8 8.5l3-6 1.05.53a2 2 0 0 1 1.09 1.52l.72 5.4a2 2 0 0 0 1.09 1.52l4.4 2.2c.42.22.78.55 1.01.96l.6 1.03c.49.88-.06 1.98-1.06 2.1l-1.18.15c-.47.06-.95-.02-1.37-.24L4.29 11.15a2 2 0 0 1-.52-.38Z"/></svg>
                         <span data-i18n="s2.ctx_set_arr">Set Arrival (Dispatch)</span>
                     </button>
@@ -6166,7 +6169,7 @@
                 </div>
 
                 <!-- MSFS IN-GAME TOOLBAR PANEL -->
-                <div id="cfg-ingame-panel-section" onclick="if (window.IS_LITE) showUnlockProModal();" data-i18n-title="settings.ingame_panel_tooltip" title="Open or inspect the MSFS In-Game Toolbar Panel (sceneryx-ingame-panel)" class="pt-4 border-t border-slate-800/80 flex items-center justify-between cursor-pointer">
+                <div id="cfg-ingame-panel-section" onclick="if (window.IS_LITE) showUnlockProModal('vr_panel');" data-i18n-title="settings.ingame_panel_tooltip" title="Open or inspect the MSFS In-Game Toolbar Panel (sceneryx-ingame-panel)" class="pt-4 border-t border-slate-800/80 flex items-center justify-between cursor-pointer">
                     <div>
                         <label data-i18n="settings.ingame_panel_title" class="typo-section-title text-slate-300 block cursor-pointer">In-Game Toolbar Panel</label>
                         <span data-i18n="settings.ingame_panel_sub" class="typo-metadata text-slate-500 block">In-flight HUD remote toolbar panel for MSFS (2D &amp; VR)</span>
@@ -11220,6 +11223,7 @@
                 <span data-i18n="wn20.modal_heading" class="text-xs font-bold uppercase tracking-[0.07em] text-[#F8FAFC] whitespace-nowrap">What's New in SceneryX</span>
                 <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#0284C7] text-[#FFFFFF] tracking-wider">2.0.0</span>
                 <span id="sx-wn-category" class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#131C2B] border border-[#263244] text-[#38BDF8] uppercase tracking-wider truncate">NEW INTERFACE</span>
+                <span id="sx-wn-edition-pill" class="hidden font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] uppercase tracking-wider shrink-0"></span>
             </div>
             <button type="button" onclick="window.sxCloseWhatsNewModal && window.sxCloseWhatsNewModal(true)" class="w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer bg-transparent border-0 text-sm" title="Close">
                 ✕
@@ -11258,6 +11262,9 @@
                 <span id="sx-wn-counter" class="font-mono text-[11px] font-bold text-[#94A3B8] tabular-nums select-none">1 / 7</span>
             </div>
             <div class="flex items-center gap-2">
+                <button type="button" id="sx-wn-pro-cta" onclick="openSceneryXProGumroad(event)" data-i18n="lite.btn_get_pro" class="hidden px-3 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#334155] hover:border-[#0284C7] text-[#38BDF8] hover:text-[#FFFFFF] font-mono font-bold text-[11px] uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap">
+                    Get SceneryX Pro 2.0 &#8599;
+                </button>
                 <button type="button" id="sx-wn-tour-btn" onclick="window.sxLaunchTourFromWhatsNew && window.sxLaunchTourFromWhatsNew()" data-i18n="wn20.btn_start_tour" class="px-3.5 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] hover:text-[#FFFFFF] font-semibold text-xs transition-colors cursor-pointer">
                     Start Guided Tour
                 </button>

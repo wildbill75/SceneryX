@@ -110,6 +110,12 @@
 
     window.sxShell2TogglePilotHub = function (event) {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (window.IS_LITE) {
+            if (!(window.onboardingTour && window.onboardingTour.isOpen) && typeof showUnlockProModal === 'function') {
+                showUnlockProModal('pilot_hub');
+            }
+            return;
+        }
         const el = document.getElementById('pilot-hub-modal');
         const isOpen = el && !el.classList.contains('hidden') && el.style.display !== 'none';
         if (isOpen) {
@@ -215,17 +221,75 @@
         const rotWidget = document.getElementById('scx-floating-rotation-widget');
         const rotActive = !!(isoActive || (rotWidget && !rotWidget.classList.contains('hidden')));
 
-        if (dispDot) dispDot.classList.toggle('hidden', !rotActive);
+        if (dispDot) dispDot.classList.toggle('hidden', !!window.IS_LITE || !rotActive);
         if (isoPill && isoText) {
-            isoPill.classList.toggle('hidden', !isoActive);
-            isoPill.classList.toggle('flex', isoActive);
-            if (isoActive) {
+            const showIso = !window.IS_LITE && isoActive;
+            isoPill.classList.toggle('hidden', !showIso);
+            isoPill.classList.toggle('flex', showIso);
+            if (showIso) {
                 const statusEl = document.getElementById('dispatch-isolation-status-text');
                 const txt = statusEl ? (statusEl.textContent || '').trim() : '';
                 const m = txt.match(/(\d+)\s*kept/i);
                 isoText.textContent = m ? `ISOLATED: ${m[1]} KEPT` : 'ISOLATION ACTIVE';
             }
         }
+    };
+
+    window.sxShell2ApplyLiteUI = function () {
+        const isLite = !!window.IS_LITE;
+        const sxT = function (k, fb) { return (typeof t === 'function') ? t(k, fb) : fb; };
+
+        const badge = document.getElementById('sx-topbar-edition-badge');
+        if (badge) {
+            badge.textContent = isLite ? 'LITE 2.0' : 'PRO 2.0';
+            badge.title = isLite ? 'SceneryX LITE_2.0.0' : 'SceneryX PRO_2.0.0';
+        }
+
+        const upgBtn = document.getElementById('sx-topbar-lite-upgrade-btn');
+        if (upgBtn) {
+            upgBtn.classList.toggle('hidden', !isLite);
+            upgBtn.classList.toggle('inline-flex', isLite);
+        }
+
+        // Left rail Pro modules (Dispatch, Pilot Hub, Hangar, Perf): clean muted look + subtle PRO pill
+        const proRailIds = ['sx-rail-dispatch', 'btn-pilot-hub', 'sx-rail-hangar', 'sx-rail-perf'];
+        const availSuffix = sxT('lite.rail_avail_pro', 'Available in SceneryX Pro 2.0');
+        proRailIds.forEach(function (id) {
+            const btn = document.getElementById(id);
+            if (!btn) return;
+            btn.classList.toggle('is-lite-pro', isLite);
+            let pill = btn.querySelector('.sx-rail-pro-pill');
+            if (isLite) {
+                if (!pill) {
+                    pill = document.createElement('span');
+                    pill.className = 'sx-rail-pro-pill';
+                    pill.textContent = 'PRO';
+                    btn.appendChild(pill);
+                }
+                const i18nTipKey = btn.getAttribute('data-i18n-title');
+                const baseTip = i18nTipKey ? sxT(i18nTipKey, btn.dataset.sxBaseTitle || btn.title || '') : (btn.dataset.sxBaseTitle || btn.title || '');
+                if (!btn.dataset.sxBaseTitle && baseTip) btn.dataset.sxBaseTitle = baseTip;
+                btn.title = baseTip ? `${baseTip} | ${availSuffix}` : availSuffix;
+            } else {
+                if (pill) pill.remove();
+                const i18nTipKey = btn.getAttribute('data-i18n-title');
+                if (i18nTipKey) {
+                    btn.title = sxT(i18nTipKey, btn.dataset.sxBaseTitle || btn.title || '');
+                } else if (btn.dataset.sxBaseTitle) {
+                    btn.title = btn.dataset.sxBaseTitle;
+                }
+            }
+        });
+
+        // Hide Dispatch footer in Airport Inspector & Dispatch shortcuts in map right-click menu in Lite (zero dead buttons)
+        const inspFooter = document.getElementById('sx-inspector-dispatch-footer');
+        if (inspFooter) {
+            inspFooter.classList.toggle('hidden', isLite);
+            inspFooter.classList.toggle('flex', !isLite);
+        }
+        document.querySelectorAll('.sx-lite-hide-pro').forEach(function (el) {
+            el.classList.toggle('hidden', isLite);
+        });
     };
 
     // -------------------------------------------------------------------------
@@ -884,6 +948,12 @@
     };
 
     window.sxShell2LaunchDispatchWithAirport = function (role, explicitAp) {
+        if (window.IS_LITE) {
+            if (!(window.onboardingTour && window.onboardingTour.isOpen) && typeof showUnlockProModal === 'function') {
+                showUnlockProModal('dispatch');
+            }
+            return;
+        }
         const ap = explicitAp
             || (typeof currentClassicAirport !== 'undefined' && currentClassicAirport)
             || (typeof currentRadialAirport !== 'undefined' && currentRadialAirport);
@@ -1210,7 +1280,7 @@
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
         if (window.IS_LITE) {
             if (!(window.onboardingTour && window.onboardingTour.isOpen) && typeof showUnlockProModal === 'function') {
-                showUnlockProModal();
+                showUnlockProModal('perf');
             }
             return;
         }
@@ -1559,6 +1629,7 @@
     const WHATS_NEW_TARGET_VER = '2.0.0';
     const WHATS_NEW_SLIDES = [
         {
+            tier: 'free',
             category: 'NEW INTERFACE',
             title: 'Avionics Flat Matte 2.0 & Smart Map Filters',
             desc: 'A distraction-free full-bleed map shell with a slim left navigation rail, 1-click Payware / Freeware / Asobo filter pills (Shift+Click to combine), multi-select Regions checkboxes, and a top-right floating Insights & Fun Stats ticker.',
@@ -1566,6 +1637,7 @@
             highlights: ['Payware + Freeware + Asobo Default', 'Shift+Click Multi-Select', 'Checkable Regions Dropdown']
         },
         {
+            tier: 'free',
             category: 'AIRPORT WORKFLOW',
             title: '1-Click Floating Airport Inspector & Direct Dispatch',
             desc: 'Click any airport to inspect Overview, installed Addon variants, live ATIS Runways, and GSX profiles without leaving the map. Set Departure and Set Arrival launch Smart Dispatch pre-filled in one click.',
@@ -1573,6 +1645,7 @@
             highlights: ['Draggable & H+V Resizable', 'Live ATIS Runways & GSX', 'Direct Dispatch Shortcuts']
         },
         {
+            tier: 'pro',
             category: 'FLIGHT OPERATIONS',
             title: 'Smart Dispatch, Multi-Leg Rotations & Route Isolation',
             desc: 'Build realistic multi-leg airline rotations synced with SimBrief OFP and GateFinder auto-gate assignment. Activate Route Scenery Isolation to keep only your route airports loaded for maximum VRAM headroom.',
@@ -1580,6 +1653,7 @@
             highlights: ['Multi-Leg Airline Rotations', 'SimBrief OFP & GateFinder', '1-Click Route Isolation']
         },
         {
+            tier: 'pro',
             category: 'PILOT CAREER',
             title: 'SimConnect Auto-Logbook & FOQA Flight Debriefs',
             desc: 'Every MSFS flight is automatically logged via SimConnect with full FOQA flight debriefs: touchdown rate (fpm & G-force), centerline precision, stabilized approach scoring, punctuality, and Career Points.',
@@ -1587,6 +1661,7 @@
             highlights: ['SimConnect Auto-Logging', 'Detailed FOQA Grading', 'Career Points & Analytics']
         },
         {
+            tier: 'pro',
             category: 'COMMUNITY & PASSPORT',
             title: 'Global Pilot Leaderboard & Scenery Passport',
             desc: 'Compare your career score and landing averages on the live Global Leaderboard, unlock career badges, and stamp every visited addon airport across your personal Scenery Passport and world route map.',
@@ -1594,6 +1669,7 @@
             highlights: ['Season Career Rankings', 'Regional Passport Progress', 'Unlockable Pilot Badges']
         },
         {
+            tier: 'pro',
             category: 'PERFORMANCE SUITE',
             title: '4-in-1 Performance Hub & HTML Telemetry Reports',
             desc: 'Smart LOD dynamic FPS governor, MSFS Graphics presets, My Rig hardware & cache cleaner, and interactive HTML FPS / 1% Low / VRAM benchmark reports unified inside a single tabbed cockpit window.',
@@ -1601,6 +1677,7 @@
             highlights: ['Smart LOD & Cloud Recovery', 'My Rig & Cache Maintenance', 'Per-Flight HTML Reports']
         },
         {
+            tier: 'hybrid',
             category: 'HANGAR & IN-GAME EFB',
             title: 'My Hangar, 4-in-1 Library Hub & MSFS 2024 In-Game Panel',
             desc: 'Manage your aircraft fleet and liveries with SimBrief airframes, audit scenery conflicts in the 4-in-1 Library Hub, and control Dispatch, Smart LOD, Graphics, and Telemetry right inside your 2D or VR cockpit EFB.',
@@ -1677,8 +1754,16 @@
         const nextCta = document.getElementById('sx-wn-next-btn');
 
         const locCat = sxT(`wn20.s${sNum}_cat`, slide.category);
-        const locTitle = sxT(`wn20.s${sNum}_title`, slide.title);
-        const locDesc = sxT(`wn20.s${sNum}_desc`, slide.desc);
+        const isLite = !!window.IS_LITE;
+        const locTitle = (isLite && sNum === 2)
+            ? sxT('wn20.s2_title_lite', '1-Click Floating Airport Inspector & GSX Manager')
+            : sxT(`wn20.s${sNum}_title`, slide.title);
+        let locDesc = (isLite && sNum === 2)
+            ? sxT('wn20.s2_desc_lite', 'Click any airport to inspect Overview, installed Addon variants, live ATIS Runways, ratings, pricing, and full GSX profile management without leaving the map.')
+            : sxT(`wn20.s${sNum}_desc`, slide.desc);
+        if (isLite && sNum === 7) {
+            locDesc += ' ' + sxT('wn20.s7_note_hybrid', '4-in-1 Library Hub is included free in Lite. My Hangar & MSFS 2024 In-Game EFB Panel are part of SceneryX Pro 2.0.');
+        }
 
         if (imgEl) {
             imgEl.src = slide.img;
@@ -1688,6 +1773,38 @@
         if (titleEl) titleEl.textContent = locTitle;
         if (descEl) descEl.textContent = locDesc;
 
+        // Clear Free vs Pro edition indicator in What's New when running Lite
+        const edPill = document.getElementById('sx-wn-edition-pill');
+        if (edPill) {
+            if (isLite) {
+                edPill.classList.remove('hidden');
+                if (slide.tier === 'free') {
+                    edPill.textContent = sxT('lite.badge_free', 'FREE IN LITE');
+                    edPill.style.backgroundColor = '#064E3B';
+                    edPill.style.border = '1px solid #059669';
+                    edPill.style.color = '#6EE7B7';
+                } else if (slide.tier === 'hybrid') {
+                    edPill.textContent = sxT('lite.badge_hybrid', 'LITE + PRO');
+                    edPill.style.backgroundColor = '#0C4A6E';
+                    edPill.style.border = '1px solid #0284C7';
+                    edPill.style.color = '#7DD3FC';
+                } else {
+                    edPill.textContent = sxT('lite.badge_pro', 'SCENERYX PRO');
+                    edPill.style.backgroundColor = '#1E293B';
+                    edPill.style.border = '1px solid #D97706';
+                    edPill.style.color = '#F59E0B';
+                }
+            } else {
+                edPill.classList.add('hidden');
+            }
+        }
+        const proCta = document.getElementById('sx-wn-pro-cta');
+        if (proCta) {
+            const showCta = isLite && (slide.tier === 'pro' || slide.tier === 'hybrid');
+            proCta.classList.toggle('hidden', !showCta);
+            if (showCta) proCta.textContent = sxT('lite.btn_get_pro', 'Get SceneryX Pro 2.0 ↗');
+        }
+
         if (hlEl) {
             hlEl.innerHTML = '';
             (slide.highlights || []).forEach(function (label, hi) {
@@ -1696,7 +1813,10 @@
                 const dot = document.createElement('span');
                 dot.className = 'sx-wn-chip-dot';
                 chip.appendChild(dot);
-                chip.appendChild(document.createTextNode(sxT(`wn20.s${sNum}_h${hi + 1}`, label)));
+                const hText = (isLite && sNum === 2 && hi === 2)
+                    ? sxT('wn20.s2_h3_lite', 'Full GSX Profiles Manager')
+                    : sxT(`wn20.s${sNum}_h${hi + 1}`, label);
+                chip.appendChild(document.createTextNode(hText));
                 hlEl.appendChild(chip);
             });
         }
@@ -1736,6 +1856,9 @@
     window.sxShell2OnLanguageChange = function () {
         if (typeof window.sxShell2SyncFilterChips === 'function') {
             window.sxShell2SyncFilterChips();
+        }
+        if (typeof window.sxShell2ApplyLiteUI === 'function') {
+            window.sxShell2ApplyLiteUI();
         }
         if (_whatsNewOpen) {
             renderWhatsNewSlide();
@@ -1923,6 +2046,9 @@
             {
                 id: 's2_welcome',
                 isNew: true,
+                tier: 'hybrid',
+                liteNoteKey: 'lite.tour_welcome_note',
+                defaultLiteNote: 'Lite includes Map, 3D Globe, Filters, Airport Inspector, GSX Manager & Library Hub free forever. Dispatch, Pilot Hub, Hangar, Perf Suite & VR Panel are in SceneryX Pro.',
                 targetSelector: '#sx-left-rail',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_welcome_title',
@@ -1937,6 +2063,7 @@
             },
             {
                 id: 's2_search',
+                tier: 'free',
                 targetSelector: '#search-input',
                 preferredPlacement: 'bottom',
                 titleKey: 'onboarding20.step_search_title',
@@ -1950,6 +2077,7 @@
             {
                 id: 's2_filters_bar',
                 isNew: true,
+                tier: 'free',
                 targetSelector: '#sx-map-filter-bar',
                 preferredPlacement: 'bottom',
                 titleKey: 'onboarding20.step_filters_title',
@@ -1964,6 +2092,7 @@
             {
                 id: 's2_filters_regions',
                 isNew: true,
+                tier: 'free',
                 targetSelector: '#sx-map-filter-popover',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_regions_title',
@@ -1989,6 +2118,7 @@
             {
                 id: 's2_fun_stats',
                 isNew: true,
+                tier: 'free',
                 targetSelector: '#fun-stats-banner',
                 preferredPlacement: 'bottom',
                 titleKey: 'onboarding20.step_fun_stats_title',
@@ -2013,6 +2143,9 @@
             },
             {
                 id: 's2_map_switcher',
+                tier: 'hybrid',
+                liteNoteKey: 'lite.tour_map_hybrid_note',
+                defaultLiteNote: 'Free in Lite: 2D Map & 3D Globe. Pro: VFR/IFR Charts & live Day/Night solar overlay.',
                 targetSelector: '#map-projection-switcher',
                 preferredPlacement: 'top',
                 titleKey: 'onboarding20.step_map_switcher_title',
@@ -2026,12 +2159,17 @@
             {
                 id: 's2_airport_inspector',
                 isNew: true,
+                tier: 'free',
                 targetSelector: '#sx-airport-inspector',
                 preferredPlacement: 'left',
                 titleKey: 'onboarding20.step_inspector_title',
                 defaultTitle: '1-Click Floating Airport Inspector & Direct Dispatch',
+                liteTitleKey: 'wn20.s2_title_lite',
+                defaultLiteTitle: '1-Click Floating Airport Inspector & GSX Manager',
                 bodyKey: 'onboarding20.step_inspector_body',
                 defaultBody: 'Left-click any airport to inspect Overview, installed Addons, active ATIS Runways, and GSX profiles without blocking the map. Click Set Departure or Set Arrival to launch Smart Dispatch pre-filled immediately.',
+                liteBodyKey: 'wn20.s2_desc_lite',
+                defaultLiteBody: 'Click any airport to inspect Overview, installed Addon variants, live ATIS Runways, ratings, pricing, and full GSX profile management without leaving the map.',
                 mediaImage: 'assets/onboarding_20/wn_02_airport_inspector.png',
                 beforeEnter: async () => {
                     tour._cleanupOpenedModals();
@@ -2052,6 +2190,7 @@
             {
                 id: 's2_smart_dispatch',
                 isNew: true,
+                tier: 'pro',
                 targetSelector: '#sx-rail-dispatch',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_dispatch_title',
@@ -2066,6 +2205,7 @@
             {
                 id: 's2_pilot_logbook',
                 isNew: true,
+                tier: 'pro',
                 targetSelector: '#btn-pilot-hub',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_logbook_title',
@@ -2080,6 +2220,7 @@
             {
                 id: 's2_leaderboard_passport',
                 isNew: true,
+                tier: 'pro',
                 targetSelector: '#btn-pilot-hub',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_leaderboard_title',
@@ -2094,6 +2235,7 @@
             {
                 id: 's2_my_hangar',
                 isNew: true,
+                tier: 'pro',
                 targetSelector: '#sx-rail-hangar',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_hangar_title',
@@ -2108,6 +2250,7 @@
             {
                 id: 's2_perf_suite',
                 isNew: true,
+                tier: 'pro',
                 targetSelector: '#sx-rail-perf',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_perf_title',
@@ -2122,6 +2265,7 @@
             {
                 id: 's2_library_hub',
                 isNew: true,
+                tier: 'free',
                 targetSelector: '#sx-library-hub-modal',
                 preferredPlacement: 'bottom',
                 titleKey: 'onboarding20.step_library_title',
@@ -2143,6 +2287,9 @@
             {
                 id: 's2_settings_efb',
                 isNew: true,
+                tier: 'hybrid',
+                liteNoteKey: 'lite.tour_settings_hybrid_note',
+                defaultLiteNote: 'Free in Lite: MSFS Paths, Map & Display, Diagnostics. Pro: SimBrief integration & 2D/VR In-Game EFB Panel.',
                 targetSelector: '#btn-footer-settings',
                 preferredPlacement: 'right',
                 titleKey: 'onboarding20.step_settings_title',
@@ -2218,6 +2365,7 @@
         mountUnifiedPerfHub();
         mountUnifiedLibraryHub();
         mountCategorizedSettings();
+        window.sxShell2ApplyLiteUI();
         window.sxShell2SyncRailAndStatus();
         window.sxShell2SyncFilterChips();
 
@@ -2226,6 +2374,7 @@
             if (typeof map !== 'undefined' && map && typeof map.invalidateSize === 'function') {
                 map.invalidateSize(false);
             }
+            window.sxShell2ApplyLiteUI();
             window.sxShell2SyncRailAndStatus();
             window.sxShell2SyncFilterChips();
         }, 350);

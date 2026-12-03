@@ -166,15 +166,21 @@ def sync_ui_versions(version_tag):
             f'<span class="text-[10px] text-[#64748B] font-medium tracking-wide">{version_tag} • &copy; 2026 Sidestick Priority</span>',
             content
         )
-        # Header version badge in index.html
+        # Header version badge in index.html (legacy + Shell 2.0 #sx-topbar-edition-badge)
         content = re.sub(
             r'<span class="typo-metadata text-\[11px\] font-mono font-medium text-\[#64748B\] leading-none mb-1"\s*title="[^"]*">[^<]*</span>',
             f'<span class="typo-metadata text-[11px] font-mono font-medium text-[#64748B] leading-none mb-1" title="SceneryX {version_tag}">{version_tag}</span>',
             content
         )
+        short_badge = f"LITE {semver[:3]}" if is_lite else f"PRO {semver[:3]}"
+        content = re.sub(
+            r'<span id="sx-topbar-edition-badge"([^>]*)title="[^"]*">[^<]*</span>',
+            f'<span id="sx-topbar-edition-badge"\\1title="SceneryX {version_tag}">{short_badge}</span>',
+            content
+        )
         with open(index_file, "w", encoding="utf-8") as f:
             f.write(content)
-        print(f"  [OK] Synchronized version in index.html -> {version_tag}")
+        print(f"  [OK] Synchronized version in index.html -> {version_tag} ({short_badge})")
 
 
 def compute_sha256(filepath):
