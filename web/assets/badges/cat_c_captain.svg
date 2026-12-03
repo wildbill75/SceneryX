@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Winged Special-PIC Crest: Cat C Captain -->
+        <polygon points="32,4 52,14 58,34 44,54 32,60 20,54 6,34 12,14" fill="#331E0E" stroke="#F59E0B" stroke-width="2.3" stroke-linejoin="round"/>
+        <polygon points="32,10 47,18 52,33 41,49 32,54 23,49 12,33 17,18" fill="#1D1108"/>
+        <!-- Steep coastal cliff & curved visual approach arc -->
+        <polygon points="16,44 25,24 33,38 40,29 48,44" fill="#92400E" stroke="#F59E0B" stroke-width="1.6" stroke-linejoin="round"/>
+        <path d="M20,21 Q38,17 44,33" stroke="#FEF3C7" stroke-width="2.4" stroke-linecap="round"/>
+        <polygon points="32,13 34,17 38,17 35,19.5 36,23.5 32,21 28,23.5 29,19.5 26,17 30,17" fill="#FCD34D"/>
+</svg>

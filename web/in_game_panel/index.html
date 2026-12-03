@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=130" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=164" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
     <script type="text/javascript" src="/JS/dataStorage.js"></script>
+    <script type="text/javascript" src="/JS/simvar.js"></script>
     <script type="text/javascript" src="/JS/Services/ToolBarPanels.js"></script>
     <script type="text/javascript" src="/Pages/VCockpit/Instruments/Shared/BaseInstrument.js"></script>
     <link rel="import" href="/templates/NewPushButton/NewPushButton.html" />
@@ -16,42 +17,255 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=130"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=164"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
         <ingame-ui id="SceneryX_Remote" panel-id="PANEL_SCENERYX" title="SCENERY X"
                    class="ingameUiFrame panelInvisible"
                    content-fit="true"
-                   min-width="34"
-                   resize="x">
+                   resize="both"
+                   min-width="28"
+                   min-height="0">
 
             <!-- OFFLINE VIEW -->
             <div id="disconnected-view" class="offline-box">
                 <div class="offline-title" id="offline-title-text">Please launch Scenery X</div>
+                <button type="button" id="scx-retry-conn-btn" class="offline-retry-btn" onclick="window.onScxRetryConnectionClick && window.onScxRetryConnectionClick(event)">Retry Connection</button>
             </div>
 
             <!-- ONLINE VIEW -->
             <div id="connected-view" class="main-content hidden">
-                <!-- ACTIVE SETTINGS HIGHLIGHTS PILL + LIVE GRAPHICS TUNING ACCORDION -->
-                <div class="panel-section highlights-pill" id="active-highlights-section">
-                    <div class="highlights-header-row" onclick="window.onToggleLiveGfxAccordion && window.onToggleLiveGfxAccordion(event)">
-                        <div class="highlights-tags-row" id="pinned-pills-container">
-                            <span class="hl-tag" data-pin-key="max_fps">Max FPS : 36</span>
-                            <span class="hl-tag" data-pin-key="clouds">Clouds : High</span>
-                            <span class="hl-tag" data-pin-key="precaching">Pre-Cache : High</span>
-                            <span class="hl-tag" data-pin-key="buildings">Buildings : High</span>
-                            <span class="hl-tag" data-pin-key="trees">Trees : High</span>
-                        </div>
-                        <button type="button" id="live-gfx-accordion-btn" class="gfx-accordion-btn" title="Expand / Collapse Live Graphics Settings">
-                            <svg id="live-gfx-accordion-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                                <polyline points="6 9 12 15 18 9"></polyline>
-                            </svg>
-                        </button>
+                <!-- FIXED 4-TAB EFB NAVIGATION BAR (LOCKED LUCIDE GEOMETRY, ZERO CSS GAP) -->
+                <nav id="scx-efb-tabbar" class="scx-efb-tabbar" role="tablist" aria-label="Scenery X EFB Modules">
+                    <button type="button" id="scx-tab-flight" class="scx-efb-tab is-active" data-tab="flight" role="tab" aria-selected="true" onclick="window.onSelectEfbTab && window.onSelectEfbTab('flight', event)">
+                        <span id="scx-tab-dot-flight" class="scx-tab-dot hidden"></span>
+                        <svg class="scx-nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+                        <span class="scx-nav-lbl">FLIGHT</span>
+                    </button>
+                    <button type="button" id="scx-tab-graphics" class="scx-efb-tab" data-tab="graphics" role="tab" aria-selected="false" onclick="window.onSelectEfbTab && window.onSelectEfbTab('graphics', event)">
+                        <span id="scx-tab-dot-graphics" class="scx-tab-dot hidden"></span>
+                        <svg class="scx-nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+                        <span class="scx-nav-lbl">GRAPHICS</span>
+                    </button>
+                    <button type="button" id="scx-tab-lod" class="scx-efb-tab" data-tab="lod" role="tab" aria-selected="false" onclick="window.onSelectEfbTab && window.onSelectEfbTab('lod', event)">
+                        <span id="scx-tab-dot-lod" class="scx-tab-dot hidden"></span>
+                        <svg class="scx-nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                        <span class="scx-nav-lbl">SMART LOD</span>
+                    </button>
+                    <button type="button" id="scx-tab-perf" class="scx-efb-tab" data-tab="perf" role="tab" aria-selected="false" onclick="window.onSelectEfbTab && window.onSelectEfbTab('perf', event)">
+                        <span id="scx-tab-dot-perf" class="scx-tab-dot hidden"></span>
+                        <svg class="scx-nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                        <span class="scx-nav-lbl">PERFORMANCE</span>
+                    </button>
+                </nav>
+
+                <!-- FULL-VIEW SINGLE-PANE MODULE CONTAINER -->
+                <div id="scx-tab-views" class="scx-tab-views">
+
+                <!-- TAB PANE 1: FLIGHT -->
+                <div id="tab-pane-flight" class="scx-tab-pane is-active" data-pane="flight" role="tabpanel">
+                    <div id="flight-empty-state" class="flight-empty-state">
+                        <div class="flight-empty-title">NO ACTIVE FLIGHT DISPATCHED</div>
+                        <div class="flight-empty-sub">Select a route or Surprise Me in Scenery X Desktop to sync your flight plan here</div>
                     </div>
 
-                    <!-- EXPANDABLE ACCORDION: 8 LIVE-EDITABLE MSFS GRAPHICS PARAMETERS -->
-                    <div id="live-gfx-accordion-body" class="live-gfx-body hidden">
+                    <div class="dispatch-rotation-pane hidden" id="dispatch-rotation-section">
+                        <!-- TIER 1: FULL-WIDTH COMPACT ROTATION RIBBON (2-4 LEGS, AUTO-HIDDEN FOR 1-LEG FLIGHT) -->
+                        <div class="rot-ribbon-row hidden" id="dispatch-rot-legs-row"></div>
+
+                        <!-- TIER 2: CENTERED HERO ACTIVE / INSPECTED LEG FLIGHT HEADER CARD -->
+                        <div class="active-leg-hero-card is-standby" id="dispatch-vr-punct-strip">
+                            <!-- Row 1: Read-Only Status Indicators (Left, INCLUDING ON TIME) | Tactile Action Buttons ONLY (Right) -->
+                            <div class="active-leg-hero-top">
+                                <div class="active-leg-status-left">
+                                    <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
+                                    <span class="active-leg-phase-text" id="dispatch-hero-countdown">PREFLIGHT</span>
+                                    <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
+                                    <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
+                                    <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
+                                </div>
+                                <div class="active-leg-controls-right">
+                                    <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
+                                    <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
+                                    <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE ROTATION</button>
+                                    <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>
+                                </div>
+                            </div>
+
+                            <!-- Row 2: Centered Hero Airline Logo Pill + Centered Sub-Line + Crisp White Divider -->
+                            <div class="active-leg-hero-identity-stack" id="active-leg-identity-row">
+                                <div class="alh-logo-center-row">
+                                    <span class="active-leg-logo-badge hidden" id="active-leg-airline-logo-wrap">
+                                        <img class="active-leg-logo-img hidden" id="active-leg-airline-logo-img" alt="" />
+                                        <span class="active-leg-logo-fallback hidden" id="active-leg-airline-logo-fallback">---</span>
+                                    </span>
+                                </div>
+                                <div class="alh-identity-subline" id="active-leg-meta-left">
+                                    <span class="alh-flight-callsign" id="active-leg-callsign">--</span>
+                                    <span class="alh-airline-name hidden" id="active-leg-airline-name"></span>
+                                    <span class="alh-aircraft-model hidden" id="active-leg-aircraft-model"></span>
+                                    <span class="alh-reg-pill hidden" id="active-leg-reg-pill"></span>
+                                </div>
+                                <div class="alh-white-divider" id="active-leg-white-divider"></div>
+                            </div>
+
+                            <!-- Row 3: Desktop-Parity 3-Column Route Stage (DEP | Center Track + EST PTS | ARR) + Hover/Click METAR Popover -->
+                            <div class="active-leg-route-stage" id="active-leg-route-stage">
+                                <div class="alh-col-dep">
+                                    <div class="alh-icao-line">
+                                        <span class="alh-icao" id="active-leg-dep-icao">----</span>
+                                    </div>
+                                    <div class="alh-time" id="active-leg-dep-time">--:--Z</div>
+                                    <div class="alh-pills-row is-left hidden" id="active-leg-dep-pills"></div>
+                                </div>
+                                <div class="alh-col-center">
+                                    <div class="alh-center-meta" id="active-leg-center-meta">
+                                        <span class="alh-meta-dur" id="active-leg-dur">--</span>
+                                        <span class="alh-meta-dist hidden" id="active-leg-dist"></span>
+                                    </div>
+                                    <div class="alh-track-wrap" id="active-leg-track-wrap">
+                                        <div class="alh-track-rail">
+                                            <div class="alh-track-left" id="active-leg-track-left"></div>
+                                            <div class="alh-track-right" id="active-leg-track-right"></div>
+                                        </div>
+                                        <span class="alh-track-plane is-predep" id="active-leg-track-plane" aria-hidden="true">
+                                            <svg viewBox="0 0 24 24" width="11" height="11" fill="currentColor"><path transform="rotate(90 12 12)" d="M21 16v-2l-8-5V3.5c0-.83-.67-1.5-1.5-1.5S10 2.67 10 3.5V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z"/></svg>
+                                        </span>
+                                    </div>
+                                    <span class="alh-completed-lbl hidden" id="active-leg-completed-lbl">COMPLETED</span>
+                                    <span class="alh-pts-pill hidden" id="active-leg-pts-pill"></span>
+                                </div>
+                                <div class="alh-col-arr">
+                                    <div class="alh-icao-line is-right">
+                                        <span class="alh-icao" id="active-leg-arr-icao">----</span>
+                                    </div>
+                                    <div class="alh-time is-right" id="active-leg-arr-time">--:--Z</div>
+                                    <div class="alh-pills-row is-right hidden" id="active-leg-arr-pills"></div>
+                                </div>
+                                <!-- CoherentGT-Native Opaque Floating Hover/Click METAR & Approach Briefing Popover (ZERO layout shift) -->
+                                <div class="metar-hover-popover hidden" id="active-leg-metar-popover" onclick="window.onCloseMetarPopover && window.onCloseMetarPopover(event)">
+                                    <div class="metar-pop-hdr">
+                                        <span class="metar-pop-tag" id="active-leg-metar-pop-tag">METAR</span>
+                                        <span class="metar-pop-hint" id="active-leg-metar-pop-hint">LIVE WEATHER</span>
+                                    </div>
+                                    <div class="metar-pop-body" id="active-leg-metar-pop-body"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CONTEXTUAL PAUSE ROTATION MODAL (GROUND 3-OPTION VS AIRBORNE FREEZE, 100% OPAQUE FLAT MATTE, ZERO CSS GAP) -->
+                        <div id="scx-pause-modal" class="scx-pause-modal hidden" role="dialog" aria-modal="true">
+                            <div class="scx-pause-modal-hdr">
+                                <div class="scx-pause-modal-title-wrap">
+                                    <span class="scx-pause-modal-title">PAUSE ROTATION</span>
+                                    <span id="scx-pause-modal-ctx-pill" class="scx-pause-ctx-pill">ON GROUND</span>
+                                </div>
+                                <button type="button" class="scx-pause-close-btn" onclick="window.onClosePanelPauseModal && window.onClosePanelPauseModal(event)">X</button>
+                            </div>
+                            <div class="scx-pause-modal-body">
+                                <button type="button" id="scx-pause-opt-timer" class="scx-pause-opt-btn" onclick="window.onConfirmPanelPauseMode && window.onConfirmPanelPauseMode('timer_only', event)">
+                                    <div class="scx-pause-opt-top">
+                                        <span class="scx-pause-opt-lbl">HOLD TIMER ONLY</span>
+                                        <span class="scx-pause-opt-tag is-blue">GSX / FMS LIVE</span>
+                                    </div>
+                                    <div class="scx-pause-opt-desc">Keep MSFS &amp; GSX running; freeze rotation countdown until you resume.</div>
+                                </button>
+                                <button type="button" id="scx-pause-opt-sim" class="scx-pause-opt-btn" onclick="window.onConfirmPanelPauseMode && window.onConfirmPanelPauseMode('full_sim', event)">
+                                    <div class="scx-pause-opt-top">
+                                        <span id="scx-pause-opt-sim-lbl" class="scx-pause-opt-lbl">FREEZE SIM &amp; TIMER</span>
+                                        <span class="scx-pause-opt-tag is-amber">SIM PAUSE</span>
+                                    </div>
+                                    <div id="scx-pause-opt-sim-desc" class="scx-pause-opt-desc">Trigger full MSFS simulation pause and freeze rotation timers.</div>
+                                </button>
+                                <button type="button" id="scx-pause-opt-save" class="scx-pause-opt-btn" onclick="window.onConfirmPanelPauseMode && window.onConfirmPanelPauseMode('save_end_duty', event)">
+                                    <div class="scx-pause-opt-top">
+                                        <span class="scx-pause-opt-lbl">SAVE &amp; END DUTY</span>
+                                        <span class="scx-pause-opt-tag is-green">SNAPSHOT</span>
+                                    </div>
+                                    <div class="scx-pause-opt-desc">Snapshot aircraft, stand &amp; rotation to finish in a future session.</div>
+                                    <div id="scx-pause-opt-save-fuel" class="scx-pause-save-fuel hidden"></div>
+                                </button>
+                                <div id="scx-pause-airborne-note" class="scx-pause-airborne-note hidden">Hold Timer Only and Save &amp; End Duty are available on the ground between legs.</div>
+                            </div>
+                            <div class="scx-pause-modal-ftr">
+                                <button type="button" class="scx-pause-cancel-btn" onclick="window.onClosePanelPauseModal && window.onClosePanelPauseModal(event)">CANCEL</button>
+                            </div>
+                        </div>
+
+                        <!-- CHIC POST-GATE FOQA DEBRIEF / ROTATION DUTY SUMMARY STRIP (HIDDEN WHILE AIRBORNE) -->
+                        <div id="dispatch-foqa-debrief-bar" class="dispatch-foqa-debrief hidden"></div>
+
+                        <!-- NATIVE GSX PRO / OOOI TURNAROUND GUARD (LEG 2+ ONLY, NEVER BLOCKS MANUAL OVERRIDE) -->
+                        <div id="dispatch-gsx-guard-bar" class="dispatch-gsx-guard hidden"></div>
+
+                        <!-- PRIMARY ACTION BAR: FULL-WIDTH SIMBRIEF OFP BUTTON (ACTIVE LEG GROUND ONLY, ZERO EOBT/RESET CLUTTER) -->
+                        <div class="dispatch-action-bar" id="dispatch-action-bar">
+                            <button type="button" id="dispatch-next-ofp-btn" class="dispatch-ofp-btn" onclick="window.onGenerateNextLegOfpClick && window.onGenerateNextLegOfpClick(event)">
+                                <span id="dispatch-next-ofp-btn-label">GENERATE NEXT LEG OFP</span>
+                            </button>
+                        </div>
+
+                        <div id="dispatch-rot-feedback-bar" class="dispatch-rot-feedback hidden"></div>
+
+                        <!-- CONDITIONAL AIRCRAFT EFB / MCDU SIMBRIEF REIMPORT REMINDER BANNER (SOLID FLAT MATTE AMBER, ZERO CSS GAP) -->
+                        <div id="dispatch-efb-reimport-banner" class="dispatch-efb-reimport-banner hidden">
+                            <span id="dispatch-efb-reimport-text" class="dispatch-efb-reimport-text"></span>
+                            <button type="button" id="dispatch-efb-reimport-ok-btn" class="dispatch-efb-reimport-ok-btn" onclick="window.onDismissEfbReimportClick && window.onDismissEfbReimportClick(event)">OK</button>
+                        </div>
+
+                        <!-- FLATTENED HIGH-LEGIBILITY VR LIVE ACTIVE OFP BRIEFING CARD (NO DUPLICATE CALLSIGN/AIRCRAFT HEADER) -->
+                        <div id="dispatch-active-ofp-card" class="dispatch-ofp-card hidden">
+                            <div class="dispatch-ofp-rwy-row">
+                                <div class="dispatch-ofp-rwy-left">
+                                    <span class="dispatch-ofp-rwy-pair" id="dispatch-ofp-rwy-pair">---- -&gt; ----</span>
+                                    <span class="dispatch-ofp-times-inline" id="dispatch-ofp-times">--</span>
+                                </div>
+                                <div class="dispatch-ofp-badges-group">
+                                    <span class="dispatch-ofp-altn-badge" id="dispatch-ofp-altn-badge">ALTN ----</span>
+                                    <span class="dispatch-ofp-ready-badge is-live" id="dispatch-ofp-ready-badge">SIMBRIEF READY</span>
+                                </div>
+                            </div>
+                            <div class="dispatch-ofp-metrics-grid">
+                                <div class="dispatch-ofp-metric-cell">
+                                    <span class="dispatch-ofp-metric-lbl">CRUISE</span>
+                                    <span class="dispatch-ofp-metric-val" id="dispatch-ofp-fl-ci">--</span>
+                                </div>
+                                <div class="dispatch-ofp-metric-cell">
+                                    <span class="dispatch-ofp-metric-lbl">BLOCK FUEL</span>
+                                    <span class="dispatch-ofp-metric-val" id="dispatch-ofp-fuel">--</span>
+                                    <span class="ofp-saved-fuel-note hidden" id="dispatch-ofp-saved-fuel"></span>
+                                </div>
+                                <div class="dispatch-ofp-metric-cell">
+                                    <span class="dispatch-ofp-metric-lbl">ZFW</span>
+                                    <span class="dispatch-ofp-metric-val" id="dispatch-ofp-zfw">--</span>
+                                </div>
+                                <div class="dispatch-ofp-metric-cell">
+                                    <span class="dispatch-ofp-metric-lbl">PAYLOAD</span>
+                                    <span class="dispatch-ofp-metric-val" id="dispatch-ofp-payload">--</span>
+                                </div>
+                            </div>
+                            <div class="dispatch-ofp-route-row">
+                                <span class="dispatch-ofp-route-lbl">ROUTE</span>
+                                <div class="dispatch-ofp-route-scroll" id="dispatch-ofp-route-text">--</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB PANE 2: GRAPHICS -->
+                <div id="tab-pane-graphics" class="scx-tab-pane" data-pane="graphics" role="tabpanel">
+                    <div id="active-highlights-section" class="live-gfx-pane">
+                        <div class="pane-top-bar lgfx-top-bar" id="live-gfx-header-bar">
+                            <div class="lgfx-header-left">
+                                <span class="badge-tag badge-man" id="live-gfx-mode-badge" title="Active MSFS display mode">2D MODE</span>
+                                <span class="lgfx-preset-badge" id="live-gfx-preset-badge" title="Active Scenery X graphics profile">ACTIVE PROFILE</span>
+                            </div>
+                            <div class="lgfx-header-right">
+                                <span class="lgfx-footer-hint" id="lgfx-footer-hint"><span id="lgfx-pinned-label">PINNED :</span> <span id="lgfx-pin-count">5</span>/5</span>
+                                <button type="button" id="lgfx-apply-btn" class="lgfx-apply-btn" onclick="window.onApplyLiveGraphics && window.onApplyLiveGraphics(event)">APPLY</button>
+                            </div>
+                        </div>
                         <div class="live-gfx-grid">
                             <!-- 1. Max FPS (Manual Input + Common Presets Dropdown) -->
                             <div class="lgfx-item" id="lgfx-item-max_fps">
@@ -63,7 +277,7 @@
                                 </button>
                                 <span class="lgfx-label" id="lgfx-lbl-max_fps">Max FPS</span>
                                 <div class="lgfx-combo-wrap" id="lgfx-ctrl-max_fps">
-                                    <input type="text" id="lgfx-input-max_fps" class="lgfx-combo-input" value="36" maxlength="3" title="Enter custom FPS (15-240)" oninput="window.onLiveGfxManualFpsInput && window.onLiveGfxManualFpsInput(this.value)" onclick="event.stopPropagation()" />
+                                    <input type="text" id="lgfx-input-max_fps" class="lgfx-combo-input" value="OFF" maxlength="3" title="Enter custom FPS (15-240) or select OFF" onfocus="window.onLiveGfxFpsFocus && window.onLiveGfxFpsFocus(this)" onblur="window.onLiveGfxFpsBlur && window.onLiveGfxFpsBlur(this)" oninput="window.onLiveGfxManualFpsInput && window.onLiveGfxManualFpsInput(this.value)" onclick="event.stopPropagation()" />
                                     <span class="lgfx-combo-unit">FPS</span>
                                     <button type="button" class="lgfx-combo-btn" id="lgfx-ddbtn-max_fps" title="Common FPS Presets" onclick="window.onToggleLiveGfxDropdown && window.onToggleLiveGfxDropdown('max_fps', event)">
                                         <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -78,6 +292,7 @@
                                     </svg>
                                 </button>
                                 <div class="lgfx-dropdown-menu hidden" id="lgfx-menu-max_fps">
+                                    <div class="lgfx-dd-option" id="lgfx-opt-max_fps-off" data-val="0" onclick="window.onSelectLiveGfxOption && window.onSelectLiveGfxOption('max_fps', 0, event)">OFF (Unlimited)</div>
                                     <div class="lgfx-dd-option" data-val="24" onclick="window.onSelectLiveGfxOption && window.onSelectLiveGfxOption('max_fps', 24, event)">24 FPS</div>
                                     <div class="lgfx-dd-option" data-val="30" onclick="window.onSelectLiveGfxOption && window.onSelectLiveGfxOption('max_fps', 30, event)">30 FPS</div>
                                     <div class="lgfx-dd-option" data-val="36" onclick="window.onSelectLiveGfxOption && window.onSelectLiveGfxOption('max_fps', 36, event)">36 FPS</div>
@@ -131,7 +346,7 @@
                                         <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"></path>
                                     </svg>
                                 </button>
-                                <span class="lgfx-label" id="lgfx-lbl-precaching">Pre-Cache</span>
+                                <span class="lgfx-label" id="lgfx-lbl-precaching">Pre-Caching</span>
                                 <button type="button" class="lgfx-dd-trigger" id="lgfx-ddbtn-precaching" onclick="window.onToggleLiveGfxDropdown && window.onToggleLiveGfxDropdown('precaching', event)">
                                     <span id="lgfx-val-precaching">High</span>
                                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -160,7 +375,7 @@
                                         <path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 1 1 0 0 0 1-1V4a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v1a1 1 0 0 0 1 1 1 1 0 0 1 1 1z"></path>
                                     </svg>
                                 </button>
-                                <span class="lgfx-label" id="lgfx-lbl-terrain_shadows">Terr. Shd</span>
+                                <span class="lgfx-label" id="lgfx-lbl-terrain_shadows">Terrain Shadows</span>
                                 <button type="button" class="lgfx-dd-trigger" id="lgfx-ddbtn-terrain_shadows" onclick="window.onToggleLiveGfxDropdown && window.onToggleLiveGfxDropdown('terrain_shadows', event)">
                                     <span id="lgfx-val-terrain_shadows">512</span>
                                     <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
@@ -299,26 +514,28 @@
                                 </div>
                             </div>
                         </div>
-
-                        <div class="lgfx-footer">
-                            <span class="lgfx-footer-hint" id="lgfx-footer-hint"><span id="lgfx-pinned-label">PINNED :</span> <span id="lgfx-pin-count">5</span>/5</span>
-                            <button type="button" id="lgfx-apply-btn" class="lgfx-apply-btn" onclick="window.onApplyLiveGraphics && window.onApplyLiveGraphics(event)">APPLY</button>
-                        </div>
                     </div>
                 </div>
 
-                <!-- SECTION 1: SMART LOD REGULATION -->
-                <div class="panel-section" id="smart-lod-section">
-                    <div class="section-header">
-                        <span class="section-title" id="sec-title-smart-lod">SMART LOD REGULATION</span>
-                        <button type="button" id="smart-lod-toggle-btn" class="switch-btn switch-on" role="switch" aria-checked="true" title="Toggle Smart Dynamic LOD" onclick="window.onSmartLodClick && window.onSmartLodClick(event)">
-                            <span class="switch-thumb"></span>
-                            <span id="smart-lod-btn-label" class="switch-label">ON</span>
-                        </button>
-                    </div>
+                <!-- TAB PANE 3: SMART LOD -->
+                <div id="tab-pane-lod" class="scx-tab-pane" data-pane="lod" role="tabpanel">
+                    <div id="smart-lod-section" class="smart-lod-pane">
+                        <div class="pane-top-bar" id="smart-lod-master-bar">
+                            <div class="lod-live-summary" id="smart-lod-live-readout">
+                                <span class="lod-live-item">LIVE TLOD <span id="smart-lod-live-tlod" class="lod-live-num">100</span></span>
+                                <span class="lod-live-item">LIVE OLOD <span id="smart-lod-live-olod" class="lod-live-num">100</span></span>
+                            </div>
+                            <div class="lod-master-toggle-wrap">
+                                <span class="lod-master-lbl">SMART LOD</span>
+                                <button type="button" id="smart-lod-toggle-btn" class="switch-btn switch-on" role="switch" aria-checked="true" title="Toggle Smart Dynamic LOD" onclick="event.stopPropagation(); window.onSmartLodClick && window.onSmartLodClick(event)">
+                                    <span class="switch-thumb"></span>
+                                    <span id="smart-lod-btn-label" class="switch-label">ON</span>
+                                </button>
+                            </div>
+                        </div>
 
                     <!-- AutoFPS Lock Notice (Flat solid, no borders, no icons, yellow text) -->
-                    <div id="smart-lod-autofps-lock-msg" class="hidden" style="padding: 6px 10px; margin-bottom: 8px; background: #020617; border-radius: 4px; font-size: 10px; font-weight: 700; color: #fbbf24; text-align: center; text-transform: uppercase; letter-spacing: 0.5px;">
+                    <div id="smart-lod-autofps-lock-msg" class="hidden" style="padding: 6px 10px; margin-bottom: 8px; background: #020617; border-radius: 4px; font-size: 11px; font-weight: 700; color: #fbbf24; text-align: center; text-transform: uppercase; letter-spacing: 0.5px;">
                         LOCKED: MSFS AUTOFPS ACTIVE IN BACKGROUND
                     </div>
 
@@ -328,7 +545,7 @@
                         <div class="lod-axis-card auto-locked mode-auto" id="tlod-card">
                             <div class="lod-axis-header">
                                 <div class="lod-title-group">
-                                    <span class="lod-axis-title" id="tlod-name-label" title="Terrain LOD">TLOD</span>
+                                    <span class="lod-axis-title" id="tlod-name-label" title="Terrain Level of Detail (0-400)">TERRAIN LOD (TLOD)</span>
                                 </div>
                                 <span class="badge-tag badge-auto" id="tlod-mode-badge" title="Smart LOD Mode (AUTO / MAN)">
                                     <span id="tlod-badge-text">AUTO</span>
@@ -376,7 +593,7 @@
                         <div class="lod-axis-card auto-locked mode-auto" id="olod-card">
                             <div class="lod-axis-header">
                                 <div class="lod-title-group">
-                                    <span class="lod-axis-title" id="olod-name-label" title="Object LOD">OLOD</span>
+                                    <span class="lod-axis-title" id="olod-name-label" title="Object Level of Detail (0-300)">OBJECT LOD (OLOD)</span>
                                 </div>
                                 <span class="badge-tag badge-auto" id="olod-mode-badge" title="Smart LOD Mode (AUTO / MAN)">
                                     <span id="olod-badge-text">AUTO</span>
@@ -426,20 +643,24 @@
                                 <span class="cloud-recovery-title" id="cloud-recovery-title">AUTO CLOUD RECOVERY</span>
                                 <span class="lod-live-tag" id="cloud-recovery-live-pill">LIVE : <span id="cloud-recovery-live-val" class="live-num">HIGH</span></span>
                             </div>
-                            <button type="button" id="cloud-recovery-toggle-btn" class="switch-btn switch-on" role="switch" aria-checked="true" onclick="window.onCloudRecoveryClick && window.onCloudRecoveryClick(event)">
+                            <button type="button" id="cloud-recovery-toggle-btn" class="switch-btn switch-off" role="switch" aria-checked="false" onclick="window.onCloudRecoveryClick && window.onCloudRecoveryClick(event)">
                                 <span class="switch-thumb"></span>
-                                <span id="cloud-recovery-btn-label" class="switch-label">ON</span>
+                                <span id="cloud-recovery-btn-label" class="switch-label">OFF</span>
                             </button>
                         </div>
                     </div>
+                    </div>
                 </div>
 
-                <!-- SECTION 2: PERFORMANCE -->
-                <div class="panel-section">
-                    <div class="section-header">
-                        <span class="section-title" id="sec-title-perf">PERFORMANCE MONITORING</span>
-                        <span id="live-pacing-status" class="badge-tag badge-optimal">OPTIMAL</span>
-                    </div>
+                <!-- TAB PANE 4: PERF -->
+                <div id="tab-pane-perf" class="scx-tab-pane" data-pane="perf" role="tabpanel">
+                    <div id="perf-section" class="perf-pane">
+                        <div class="pane-top-bar" id="perf-top-bar">
+                            <span id="live-pacing-status" class="badge-tag badge-optimal">OPTIMAL</span>
+                            <button type="button" id="blackbox-toggle-btn" class="msfs-btn btn-rec-start">
+                                <span id="rec-btn-label">START MONITORING</span>
+                            </button>
+                        </div>
                     <div class="perf-row">
                         <div class="perf-metric" id="perf-metric-fps">
                             <span class="metric-label" id="lbl-displayed-fps">DISPLAYED FPS</span>
@@ -452,7 +673,7 @@
                             </div>
                         </div>
                         <div class="perf-metric" id="perf-metric-mt">
-                            <span class="metric-label" id="lbl-cpu-mt">CPU MAIN THREAD</span>
+                            <span class="metric-label" id="lbl-cpu-mt">FRAME TIME</span>
                             <div class="mt-line">
                                 <span id="live-mt-val" class="metric-number mt-val">--</span>
                                 <span class="metric-unit">ms</span>
@@ -502,15 +723,10 @@
                             <span class="sparkline-title" id="lbl-sparkline-trend">30S TREND</span>
                             <span id="fps-delta-label" class="delta-label delta-neutral">STANDBY</span>
                         </div>
-                        <canvas id="fps-sparkline-canvas" class="sparkline-canvas" width="340" height="28"></canvas>
+                        <canvas id="fps-sparkline-canvas" class="sparkline-canvas" width="340" height="36"></canvas>
+                    </div>
                     </div>
                 </div>
-
-                <!-- RECORDER FOOTER -->
-                <div class="recorder-footer">
-                    <button type="button" id="blackbox-toggle-btn" class="msfs-btn btn-rec-start">
-                        <span id="rec-btn-label">START MONITORING</span>
-                    </button>
                 </div>
             </div>
             <div id="scx-custom-tooltip" class="scx-custom-tooltip hidden"></div>

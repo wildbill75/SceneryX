@@ -1,0 +1,8660 @@
+{
+  "schema_version": "2026.1",
+  "updated_at": "2026-11-18",
+  "airlines_by_icao": {
+    "AAF": {
+      "icao": "AAF",
+      "iata": "ZI",
+      "name": "Aigle Azur",
+      "callsign": "AIGLE AZUR",
+      "country": "France",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "aigle azur"
+      ]
+    },
+    "AAL": {
+      "icao": "AAL",
+      "iata": "AA",
+      "name": "American Airlines",
+      "callsign": "AMERICAN",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "american",
+        "american airlines"
+      ]
+    },
+    "AAR": {
+      "icao": "AAR",
+      "iata": "OZ",
+      "name": "Asiana Airlines",
+      "callsign": "ASIANA",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "asiana",
+        "asiana airlines"
+      ]
+    },
+    "AAY": {
+      "icao": "AAY",
+      "iata": "G4",
+      "name": "Allegiant Air",
+      "callsign": "ALLEGIANT",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "allegiant",
+        "allegiant air"
+      ]
+    },
+    "ABL": {
+      "icao": "ABL",
+      "iata": "BX",
+      "name": "Air Busan",
+      "callsign": "AIR BUSAN",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air busan"
+      ]
+    },
+    "ABR": {
+      "icao": "ABR",
+      "iata": "AG",
+      "name": "ASL Airlines Ireland",
+      "callsign": "CONTRACT",
+      "country": "Ireland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "asl airlines ireland"
+      ]
+    },
+    "ABY": {
+      "icao": "ABY",
+      "iata": "G9",
+      "name": "Air Arabia",
+      "callsign": "ARABIA",
+      "country": "United Arab Emirates",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air arabia"
+      ]
+    },
+    "ACA": {
+      "icao": "ACA",
+      "iata": "AC",
+      "name": "Air Canada",
+      "callsign": "AIR CANADA",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air canada"
+      ]
+    },
+    "ACI": {
+      "icao": "ACI",
+      "iata": "SB",
+      "name": "Aircalin",
+      "callsign": "AIRCALIN",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air caledonie international",
+        "air calin",
+        "aircalin"
+      ]
+    },
+    "ADO": {
+      "icao": "ADO",
+      "iata": "HD",
+      "name": "AIRDO",
+      "callsign": "AIR DO",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air do",
+        "airdo"
+      ]
+    },
+    "ADR": {
+      "icao": "ADR",
+      "iata": "JP",
+      "name": "Adria Airways",
+      "callsign": "ADRIA",
+      "country": "Slovenia",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "adria",
+        "adria airways"
+      ]
+    },
+    "ADV": {
+      "icao": "ADV",
+      "iata": "AN",
+      "name": "Advanced Air",
+      "callsign": "ADVANCED AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "advanced air"
+      ]
+    },
+    "ADY": {
+      "icao": "ADY",
+      "iata": "3L",
+      "name": "Air Arabia Abu Dhabi",
+      "callsign": "NAWRAS",
+      "country": "United Arab Emirates",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air arabia abu dhabi"
+      ]
+    },
+    "AEA": {
+      "icao": "AEA",
+      "iata": "UX",
+      "name": "Air Europa",
+      "callsign": "EUROPA",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air europa"
+      ]
+    },
+    "AEB": {
+      "icao": "AEB",
+      "iata": "KA",
+      "name": "Aero Nomad Airlines",
+      "callsign": "AERO NOMAD AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aero nomad airlines"
+      ]
+    },
+    "AEC": {
+      "icao": "AEC",
+      "iata": "A8",
+      "name": "Aerolink Uganda",
+      "callsign": "AEROLINK UGANDA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aerolink uganda"
+      ]
+    },
+    "AED": {
+      "icao": "AED",
+      "iata": "6G",
+      "name": "Aeroregional",
+      "callsign": "AEROREGIONAL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aeroregional"
+      ]
+    },
+    "AEE": {
+      "icao": "AEE",
+      "iata": "A3",
+      "name": "Aegean Airlines",
+      "callsign": "AEGEAN",
+      "country": "Greece",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aegean",
+        "aegean airlines"
+      ]
+    },
+    "AEF": {
+      "icao": "AEF",
+      "iata": "NJ",
+      "name": "Aero VIP",
+      "callsign": "AERO VIP",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aero vip"
+      ]
+    },
+    "AEG": {
+      "icao": "AEG",
+      "iata": "V5",
+      "name": "Aerovías DAP",
+      "callsign": "AEROVÍAS DAP",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aerovías dap"
+      ]
+    },
+    "AEH": {
+      "icao": "AEH",
+      "iata": "8R",
+      "name": "Amelia",
+      "callsign": "AMELIA",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "amelia",
+        "amelia international",
+        "regourd aviation"
+      ]
+    },
+    "AER": {
+      "icao": "AER",
+      "iata": "ZV",
+      "name": "Aerus",
+      "callsign": "AERUS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aerus"
+      ]
+    },
+    "AEW": {
+      "icao": "AEW",
+      "iata": "VV",
+      "name": "Aerosvit Airlines",
+      "callsign": "AEROSVIT",
+      "country": "Ukraine",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "aerosvit",
+        "aerosvit airlines"
+      ]
+    },
+    "AEY": {
+      "icao": "AEY",
+      "iata": "XZ",
+      "name": "Aeroitalia",
+      "callsign": "AEROITALIA",
+      "country": "Italy",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aeroitalia"
+      ]
+    },
+    "AFA": {
+      "icao": "AFA",
+      "iata": "J7",
+      "name": "Afrijet",
+      "callsign": "AFRIJET",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "afrijet"
+      ]
+    },
+    "AFB": {
+      "icao": "AFB",
+      "iata": "AW",
+      "name": "Africa World Airlines",
+      "callsign": "AFRICA WORLD AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "africa world airlines"
+      ]
+    },
+    "AFG": {
+      "icao": "AFG",
+      "iata": "FG",
+      "name": "Ariana Afghan Airlines",
+      "callsign": "ARIANA",
+      "country": "Afghanistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ariana afghan airlines"
+      ]
+    },
+    "AFL": {
+      "icao": "AFL",
+      "iata": "SU",
+      "name": "Aeroflot",
+      "callsign": "AEROFLOT",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aeroflot",
+        "aeroflot russian airlines"
+      ]
+    },
+    "AFR": {
+      "icao": "AFR",
+      "iata": "AF",
+      "name": "Air France",
+      "callsign": "AIRFRANS",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "afkl",
+        "air france",
+        "airfrance",
+        "airfrans"
+      ]
+    },
+    "AHY": {
+      "icao": "AHY",
+      "iata": "J2",
+      "name": "Azerbaijan Airlines",
+      "callsign": "AZAL",
+      "country": "Azerbaijan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "azal",
+        "azerbaijan airlines"
+      ]
+    },
+    "AIA": {
+      "icao": "AIA",
+      "iata": "GT",
+      "name": "Air Guilin",
+      "callsign": "AIR GUILIN",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air guilin"
+      ]
+    },
+    "AIB": {
+      "icao": "AIB",
+      "iata": "",
+      "name": "Airbus Industrie",
+      "callsign": "AIRBUS INDUSTRIE",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airbus house",
+        "airbus industrie"
+      ]
+    },
+    "AIC": {
+      "icao": "AIC",
+      "iata": "AI",
+      "name": "Air India",
+      "callsign": "AIRINDIA",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air india",
+        "air india limited"
+      ]
+    },
+    "AID": {
+      "icao": "AID",
+      "iata": "3H",
+      "name": "Air Inuit",
+      "callsign": "AIR INUIT",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air inuit"
+      ]
+    },
+    "AIE": {
+      "icao": "AIE",
+      "iata": "K6",
+      "name": "Air Cambodia",
+      "callsign": "AIR CAMBODIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air cambodia"
+      ]
+    },
+    "AIF": {
+      "icao": "AIF",
+      "iata": "PA",
+      "name": "Airblue",
+      "callsign": "AIRBLUE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airblue"
+      ]
+    },
+    "AIG": {
+      "icao": "AIG",
+      "iata": "PF",
+      "name": "AirSial",
+      "callsign": "AIRSIAL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airsial"
+      ]
+    },
+    "AIH": {
+      "icao": "AIH",
+      "iata": "DU",
+      "name": "Air Liaison",
+      "callsign": "AIR LIAISON",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air liaison"
+      ]
+    },
+    "AII": {
+      "icao": "AII",
+      "iata": "YN",
+      "name": "Air Creebec",
+      "callsign": "AIR CREEBEC",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air creebec"
+      ]
+    },
+    "AIJ": {
+      "icao": "AIJ",
+      "iata": "4O",
+      "name": "Interjet",
+      "callsign": "ABC AEROLINEAS",
+      "country": "Mexico",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "abc aerolineas",
+        "interjet"
+      ]
+    },
+    "AIK": {
+      "icao": "AIK",
+      "iata": "IK",
+      "name": "Air Kiribati",
+      "callsign": "AIR KIRIBATI",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air kiribati"
+      ]
+    },
+    "AIL": {
+      "icao": "AIL",
+      "iata": "NM",
+      "name": "Air Moana",
+      "callsign": "AIR MOANA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air moana"
+      ]
+    },
+    "AIM": {
+      "icao": "AIM",
+      "iata": "8T",
+      "name": "Air Tindi",
+      "callsign": "AIR TINDI",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air tindi"
+      ]
+    },
+    "AIN": {
+      "icao": "AIN",
+      "iata": "Y2",
+      "name": "Air Century",
+      "callsign": "AIR CENTURY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air century"
+      ]
+    },
+    "AIO": {
+      "icao": "AIO",
+      "iata": "3C",
+      "name": "Air Chathams",
+      "callsign": "AIR CHATHAMS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air chathams"
+      ]
+    },
+    "AIP": {
+      "icao": "AIP",
+      "iata": "7P",
+      "name": "Air Panama",
+      "callsign": "AIR PANAMA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air panama"
+      ]
+    },
+    "AIQ": {
+      "icao": "AIQ",
+      "iata": "FD",
+      "name": "Thai AirAsia",
+      "callsign": "THAI ASIA",
+      "country": "Thailand",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "thai airasia"
+      ]
+    },
+    "AIR": {
+      "icao": "AIR",
+      "iata": "A6",
+      "name": "Air Travel",
+      "callsign": "AIR TRAVEL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air travel"
+      ]
+    },
+    "AIS": {
+      "icao": "AIS",
+      "iata": "2A",
+      "name": "Air Astra",
+      "callsign": "AIR ASTRA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air astra"
+      ]
+    },
+    "AIT": {
+      "icao": "AIT",
+      "iata": "X4",
+      "name": "Air Excursions",
+      "callsign": "AIR EXCURSIONS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air excursions"
+      ]
+    },
+    "AIU": {
+      "icao": "AIU",
+      "iata": "LZ",
+      "name": "Air Link",
+      "callsign": "AIR LINK",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air link"
+      ]
+    },
+    "AIV": {
+      "icao": "AIV",
+      "iata": "DJ",
+      "name": "Air Djibouti",
+      "callsign": "AIR DJIBOUTI",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air djibouti"
+      ]
+    },
+    "AIW": {
+      "icao": "AIW",
+      "iata": "P2",
+      "name": "AirKenya Express",
+      "callsign": "AIRKENYA EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airkenya express"
+      ]
+    },
+    "AIX": {
+      "icao": "AIX",
+      "iata": "6I",
+      "name": "Air Alsie",
+      "callsign": "AIR ALSIE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air alsie"
+      ]
+    },
+    "AIY": {
+      "icao": "AIY",
+      "iata": "EDC",
+      "name": "Air Charter Scotland",
+      "callsign": "AIR CHARTER SCOTLAND",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air charter scotland"
+      ]
+    },
+    "AIZ": {
+      "icao": "AIZ",
+      "iata": "IZ",
+      "name": "Arkia",
+      "callsign": "ARKIA",
+      "country": "Israel",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "arkia",
+        "arkia israeli airlines"
+      ]
+    },
+    "AKJ": {
+      "icao": "AKJ",
+      "iata": "QP",
+      "name": "Akasa Air",
+      "callsign": "AKASA AIR",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "akasa",
+        "akasa air"
+      ]
+    },
+    "ALA": {
+      "icao": "ALA",
+      "iata": "J5",
+      "name": "Alaska Seaplanes",
+      "callsign": "ALASKA SEAPLANES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alaska seaplanes"
+      ]
+    },
+    "ALB": {
+      "icao": "ALB",
+      "iata": "DQ",
+      "name": "Alexandria Airlines",
+      "callsign": "ALEXANDRIA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alexandria airlines"
+      ]
+    },
+    "ALC": {
+      "icao": "ALC",
+      "iata": "AP",
+      "name": "AlbaStar",
+      "callsign": "ALBASTAR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "albastar"
+      ]
+    },
+    "ALE": {
+      "icao": "ALE",
+      "iata": "VC",
+      "name": "Aleutian Airways",
+      "callsign": "ALEUTIAN AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aleutian airways"
+      ]
+    },
+    "ALK": {
+      "icao": "ALK",
+      "iata": "UL",
+      "name": "SriLankan Airlines",
+      "callsign": "SRILANKAN",
+      "country": "Sri Lanka",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "srilankan airlines"
+      ]
+    },
+    "AMA": {
+      "icao": "AMA",
+      "iata": "MZ",
+      "name": "Amakusa Airlines",
+      "callsign": "AMAKUSA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "amakusa airlines"
+      ]
+    },
+    "AMC": {
+      "icao": "AMC",
+      "iata": "KM",
+      "name": "Air Malta",
+      "callsign": "AIR MALTA",
+      "country": "Malta",
+      "active": false,
+      "merged_into": "KMM",
+      "aliases": [
+        "air malta"
+      ]
+    },
+    "AMU": {
+      "icao": "AMU",
+      "iata": "NX",
+      "name": "Air Macau",
+      "callsign": "AIR MACAO",
+      "country": "Macau",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air macau"
+      ]
+    },
+    "AMX": {
+      "icao": "AMX",
+      "iata": "AM",
+      "name": "Aeromexico",
+      "callsign": "AEROMEXICO",
+      "country": "Mexico",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aeromexico",
+        "aeroméxico"
+      ]
+    },
+    "ANA": {
+      "icao": "ANA",
+      "iata": "NH",
+      "name": "ANA (All Nippon Airways)",
+      "callsign": "ALL NIPPON",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "all nippon airways",
+        "ana",
+        "ana (all nippon airways)"
+      ]
+    },
+    "ANB": {
+      "icao": "ANB",
+      "iata": "Q3",
+      "name": "Anguilla Air Services",
+      "callsign": "ANGUILLA AIR SERVICES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "anguilla air services"
+      ]
+    },
+    "ANE": {
+      "icao": "ANE",
+      "iata": "YW",
+      "name": "Air Nostrum",
+      "callsign": "NOSTRUM AIR",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air nostrum",
+        "iberia regional"
+      ]
+    },
+    "ANG": {
+      "icao": "ANG",
+      "iata": "PX",
+      "name": "Air Niugini",
+      "callsign": "NUIGINI",
+      "country": "Papua New Guinea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air niugini"
+      ]
+    },
+    "ANK": {
+      "icao": "ANK",
+      "iata": "EL",
+      "name": "Air Nippon",
+      "callsign": "ANK AIR",
+      "country": "Japan",
+      "active": false,
+      "merged_into": "ANA",
+      "aliases": [
+        "air nippon"
+      ]
+    },
+    "ANO": {
+      "icao": "ANO",
+      "iata": "TL",
+      "name": "Airnorth",
+      "callsign": "TOPEND",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airnorth"
+      ]
+    },
+    "ANT": {
+      "icao": "ANT",
+      "iata": "4N",
+      "name": "Air North",
+      "callsign": "AIR NORTH",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air north"
+      ]
+    },
+    "ANZ": {
+      "icao": "ANZ",
+      "iata": "NZ",
+      "name": "Air New Zealand",
+      "callsign": "NEW ZEALAND",
+      "country": "New Zealand",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air new zealand"
+      ]
+    },
+    "APG": {
+      "icao": "APG",
+      "iata": "GP",
+      "name": "APG Airlines",
+      "callsign": "APG AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "apg airlines"
+      ]
+    },
+    "APJ": {
+      "icao": "APJ",
+      "iata": "MM",
+      "name": "Peach Aviation",
+      "callsign": "AIR PEACH",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "peach",
+        "peach aviation"
+      ]
+    },
+    "APK": {
+      "icao": "APK",
+      "iata": "P4",
+      "name": "Air Peace",
+      "callsign": "PEACE BIRD",
+      "country": "Nigeria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air peace"
+      ]
+    },
+    "APZ": {
+      "icao": "APZ",
+      "iata": "YP",
+      "name": "Air Premia",
+      "callsign": "AIR PREMIA",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air premia"
+      ]
+    },
+    "ARA": {
+      "icao": "ARA",
+      "iata": "W3",
+      "name": "Arik Air",
+      "callsign": "ARIK AIR",
+      "country": "Nigeria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "arik air"
+      ]
+    },
+    "ARE": {
+      "icao": "ARE",
+      "iata": "DM",
+      "name": "Arajet",
+      "callsign": "ARAJET",
+      "country": "Dominican Republic",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "arajet"
+      ]
+    },
+    "ARG": {
+      "icao": "ARG",
+      "iata": "AR",
+      "name": "Aerolíneas Argentinas",
+      "callsign": "ARGENTINA",
+      "country": "Argentina",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aerolineas argentinas",
+        "aerolíneas argentinas"
+      ]
+    },
+    "ASA": {
+      "icao": "ASA",
+      "iata": "AS",
+      "name": "Alaska Airlines",
+      "callsign": "ALASKA",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alaska",
+        "alaska airlines"
+      ]
+    },
+    "ASD": {
+      "icao": "ASD",
+      "iata": "4D",
+      "name": "Air Sinai",
+      "callsign": "AIR SINAI",
+      "country": "Egypt",
+      "active": false,
+      "merged_into": "MSR",
+      "aliases": [
+        "air sinai"
+      ]
+    },
+    "ASK": {
+      "icao": "ASK",
+      "iata": "KP",
+      "name": "ASKY Airlines",
+      "callsign": "ASKY AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "asky airlines"
+      ]
+    },
+    "ASL": {
+      "icao": "ASL",
+      "iata": "JU",
+      "name": "Air Serbia",
+      "callsign": "AIR SERBIA",
+      "country": "Serbia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air serbia"
+      ]
+    },
+    "ASV": {
+      "icao": "ASV",
+      "iata": "RS",
+      "name": "Air Seoul",
+      "callsign": "AIR SEOUL",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air seoul"
+      ]
+    },
+    "ATA": {
+      "icao": "ATA",
+      "iata": "UH",
+      "name": "Atlasjet Ukraine",
+      "callsign": "ATLASJET UKRAINE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "atlasjet ukraine"
+      ]
+    },
+    "ATC": {
+      "icao": "ATC",
+      "iata": "TC",
+      "name": "Air Tanzania",
+      "callsign": "TANZANIA",
+      "country": "Tanzania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air tanzania"
+      ]
+    },
+    "ATL": {
+      "icao": "ATL",
+      "iata": "KK",
+      "name": "Atlasglobal",
+      "callsign": "ATLASGLOBAL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "atlasglobal"
+      ]
+    },
+    "ATS": {
+      "icao": "ATS",
+      "iata": "4A",
+      "name": "Atsa Airlines",
+      "callsign": "ATSA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "atsa airlines"
+      ]
+    },
+    "AUA": {
+      "icao": "AUA",
+      "iata": "OS",
+      "name": "Austrian Airlines",
+      "callsign": "AUSTRIAN",
+      "country": "Austria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "austrian",
+        "austrian airlines"
+      ]
+    },
+    "AUB": {
+      "icao": "AUB",
+      "iata": "HZ",
+      "name": "Aurora",
+      "callsign": "AURORA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aurora"
+      ]
+    },
+    "AUC": {
+      "icao": "AUC",
+      "iata": "UI",
+      "name": "Auric Air",
+      "callsign": "AURIC AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "auric air"
+      ]
+    },
+    "AUL": {
+      "icao": "AUL",
+      "iata": "5N",
+      "name": "Smartavia",
+      "callsign": "ARCHANGELSK AIR",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "smartavia"
+      ]
+    },
+    "AUR": {
+      "icao": "AUR",
+      "iata": "GR",
+      "name": "Aurigny Air Services",
+      "callsign": "AYLINE",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aurigny",
+        "aurigny air services"
+      ]
+    },
+    "AVA": {
+      "icao": "AVA",
+      "iata": "AV",
+      "name": "Avianca",
+      "callsign": "AVIANCA",
+      "country": "Colombia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "avianca"
+      ]
+    },
+    "AVB": {
+      "icao": "AVB",
+      "iata": "9V",
+      "name": "Avior Airlines",
+      "callsign": "AVIOR AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "avior airlines"
+      ]
+    },
+    "AVC": {
+      "icao": "AVC",
+      "iata": "YK",
+      "name": "Avia Traffic Company",
+      "callsign": "AVIA TRAFFIC COMPANY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "avia traffic company"
+      ]
+    },
+    "AVI": {
+      "icao": "AVI",
+      "iata": "GD",
+      "name": "Aviair",
+      "callsign": "AVIAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aviair"
+      ]
+    },
+    "AVN": {
+      "icao": "AVN",
+      "iata": "NF",
+      "name": "Air Vanuatu",
+      "callsign": "AIR VAN",
+      "country": "Vanuatu",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air vanuatu"
+      ]
+    },
+    "AWE": {
+      "icao": "AWE",
+      "iata": "US",
+      "name": "US Airways",
+      "callsign": "CACTUS",
+      "country": "United States",
+      "active": false,
+      "merged_into": "AAL",
+      "aliases": [
+        "cactus",
+        "us airways"
+      ]
+    },
+    "AWG": {
+      "icao": "AWG",
+      "iata": "A2",
+      "name": "Animawings",
+      "callsign": "ANIMAWINGS",
+      "country": "Romania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "animawings"
+      ]
+    },
+    "AWQ": {
+      "icao": "AWQ",
+      "iata": "QZ",
+      "name": "Indonesia AirAsia",
+      "callsign": "WAGON AIR",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "indonesia airasia"
+      ]
+    },
+    "AXB": {
+      "icao": "AXB",
+      "iata": "IX",
+      "name": "Air India Express",
+      "callsign": "EXPRESS INDIA",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air india express",
+        "aix connect"
+      ]
+    },
+    "AXM": {
+      "icao": "AXM",
+      "iata": "AK",
+      "name": "AirAsia",
+      "callsign": "RED CAP",
+      "country": "Malaysia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air asia",
+        "airasia"
+      ]
+    },
+    "AZA": {
+      "icao": "AZA",
+      "iata": "AZ",
+      "name": "Alitalia",
+      "callsign": "ALITALIA",
+      "country": "Italy",
+      "active": false,
+      "merged_into": "ITY",
+      "aliases": [
+        "alitalia",
+        "alitalia cityliner"
+      ]
+    },
+    "AZB": {
+      "icao": "AZB",
+      "iata": "ZF",
+      "name": "AZUR air",
+      "callsign": "AZUR AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "azur air"
+      ]
+    },
+    "AZO": {
+      "icao": "AZO",
+      "iata": "A4",
+      "name": "Azimuth",
+      "callsign": "AZIMUTH-DON",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "azimuth"
+      ]
+    },
+    "AZQ": {
+      "icao": "AZQ",
+      "iata": "ZP",
+      "name": "Silk Way Airlines",
+      "callsign": "SILK LINE",
+      "country": "Azerbaijan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "silk way airlines"
+      ]
+    },
+    "AZU": {
+      "icao": "AZU",
+      "iata": "AD",
+      "name": "Azul Brazilian Airlines",
+      "callsign": "AZUL",
+      "country": "Brazil",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "azul",
+        "azul brazilian airlines",
+        "azul linhas aereas"
+      ]
+    },
+    "AZW": {
+      "icao": "AZW",
+      "iata": "UM",
+      "name": "Air Zimbabwe",
+      "callsign": "AIR ZIMBABWE",
+      "country": "Zimbabwe",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air zimbabwe"
+      ]
+    },
+    "BAD": {
+      "icao": "BAD",
+      "iata": "J4",
+      "name": "Badr Airlines",
+      "callsign": "BADR AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "badr airlines"
+      ]
+    },
+    "BAV": {
+      "icao": "BAV",
+      "iata": "QH",
+      "name": "Bamboo Airways",
+      "callsign": "BAMBOO",
+      "country": "Vietnam",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bamboo airways"
+      ]
+    },
+    "BAW": {
+      "icao": "BAW",
+      "iata": "BA",
+      "name": "British Airways",
+      "callsign": "SPEEDBIRD",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "british airways",
+        "speedbird"
+      ]
+    },
+    "BBB": {
+      "icao": "BBB",
+      "iata": "NT",
+      "name": "Binter Canarias",
+      "callsign": "BINTER",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "binter",
+        "binter canarias"
+      ]
+    },
+    "BBC": {
+      "icao": "BBC",
+      "iata": "BG",
+      "name": "Biman Bangladesh Airlines",
+      "callsign": "BANGLADESH",
+      "country": "Bangladesh",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "biman bangladesh airlines"
+      ]
+    },
+    "BCS": {
+      "icao": "BCS",
+      "iata": "QY",
+      "name": "European Air Transport Leipzig",
+      "callsign": "POSTMAN",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dhl leipzig",
+        "european air transport",
+        "european air transport leipzig",
+        "eurotrans"
+      ]
+    },
+    "BEA": {
+      "icao": "BEA",
+      "iata": "NB",
+      "name": "Berniq Airways",
+      "callsign": "BERNIQ AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "berniq airways"
+      ]
+    },
+    "BEE": {
+      "icao": "BEE",
+      "iata": "BE",
+      "name": "Flybe",
+      "callsign": "JERSEY",
+      "country": "United Kingdom",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "flybe"
+      ]
+    },
+    "BEL": {
+      "icao": "BEL",
+      "iata": "SN",
+      "name": "Brussels Airlines",
+      "callsign": "BEELINE",
+      "country": "Belgium",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "beeline",
+        "brussels airlines"
+      ]
+    },
+    "BER": {
+      "icao": "BER",
+      "iata": "AB",
+      "name": "Air Berlin",
+      "callsign": "AIR BERLIN",
+      "country": "Germany",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "air berlin",
+        "airberlin"
+      ]
+    },
+    "BGA": {
+      "icao": "BGA",
+      "iata": "4Y",
+      "name": "Airbus Transport International",
+      "callsign": "BELOUGA",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airbus transport international",
+        "beluga",
+        "discover airlines"
+      ]
+    },
+    "BHS": {
+      "icao": "BHS",
+      "iata": "UP",
+      "name": "Bahamasair",
+      "callsign": "BAHAMAS",
+      "country": "Bahamas",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bahamasair"
+      ]
+    },
+    "BHU": {
+      "icao": "BHU",
+      "iata": "B3",
+      "name": "Bhutan Airlines",
+      "callsign": "BHUTAN AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bhutan airlines"
+      ]
+    },
+    "BIE": {
+      "icao": "BIE",
+      "iata": "ML",
+      "name": "Air Méditerranée",
+      "callsign": "MEDITERRANEE",
+      "country": "France",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "air mediterranee",
+        "air méditerranée"
+      ]
+    },
+    "BKP": {
+      "icao": "BKP",
+      "iata": "PG",
+      "name": "Bangkok Airways",
+      "callsign": "BANGKOK AIR",
+      "country": "Thailand",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bangkok airways"
+      ]
+    },
+    "BLA": {
+      "icao": "BLA",
+      "iata": "0B",
+      "name": "Blue Air",
+      "callsign": "BLUE MESSENGER",
+      "country": "Romania",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "blue air"
+      ]
+    },
+    "BLK": {
+      "icao": "BLK",
+      "iata": "5E",
+      "name": "Aero",
+      "callsign": "USJET",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aero"
+      ]
+    },
+    "BLS": {
+      "icao": "BLS",
+      "iata": "JV",
+      "name": "Bearskin Airlines",
+      "callsign": "BEARSKIN",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bearskin airlines"
+      ]
+    },
+    "BLX": {
+      "icao": "BLX",
+      "iata": "6B",
+      "name": "TUIfly Nordic",
+      "callsign": "BLUESCAN",
+      "country": "Sweden",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tuifly nordic"
+      ]
+    },
+    "BMA": {
+      "icao": "BMA",
+      "iata": "BD",
+      "name": "bmi British Midland",
+      "callsign": "MIDLAND",
+      "country": "United Kingdom",
+      "active": false,
+      "merged_into": "BAW",
+      "aliases": [
+        "bmi",
+        "bmi british midland",
+        "british midland"
+      ]
+    },
+    "BMI": {
+      "icao": "BMI",
+      "iata": "WW",
+      "name": "bmibaby",
+      "callsign": "BABY",
+      "country": "United Kingdom",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "bmibaby"
+      ]
+    },
+    "BMJ": {
+      "icao": "BMJ",
+      "iata": "CH",
+      "name": "Bemidji Aviation",
+      "callsign": "BEMIDJI",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bemidji aviation"
+      ]
+    },
+    "BNF": {
+      "icao": "BNF",
+      "iata": "BN",
+      "name": "Braniff International",
+      "callsign": "BRANIFF",
+      "country": "United States",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "braniff",
+        "braniff airways",
+        "braniff international"
+      ]
+    },
+    "BOL": {
+      "icao": "BOL",
+      "iata": "OB",
+      "name": "Boliviana de Aviación",
+      "callsign": "BOLIVIANA DE AVIACIÓN",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "boliviana de aviación"
+      ]
+    },
+    "BON": {
+      "icao": "BON",
+      "iata": "AB",
+      "name": "Bonza",
+      "callsign": "BONZA",
+      "country": "Australia",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "bonza"
+      ]
+    },
+    "BOT": {
+      "icao": "BOT",
+      "iata": "BP",
+      "name": "Air Botswana",
+      "callsign": "BOTSWANA",
+      "country": "Botswana",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air botswana"
+      ]
+    },
+    "BPA": {
+      "icao": "BPA",
+      "iata": "BV",
+      "name": "Blue Panorama Airlines",
+      "callsign": "BLUE PANOROMA",
+      "country": "Italy",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "blue panorama airlines"
+      ]
+    },
+    "BRI": {
+      "icao": "BRI",
+      "iata": "V9",
+      "name": "Brighton City Airways",
+      "callsign": "BRIGHTON CITY AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "brighton city airways"
+      ]
+    },
+    "BRQ": {
+      "icao": "BRQ",
+      "iata": "UZ",
+      "name": "Buraq Air",
+      "callsign": "BURAQAIR",
+      "country": "Libya",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "buraq air"
+      ]
+    },
+    "BRU": {
+      "icao": "BRU",
+      "iata": "B2",
+      "name": "Belavia",
+      "callsign": "BELARUS AVIA",
+      "country": "Belarus",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "belavia"
+      ]
+    },
+    "BTI": {
+      "icao": "BTI",
+      "iata": "BT",
+      "name": "airBaltic",
+      "callsign": "AIRBALTIC",
+      "country": "Latvia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air baltic",
+        "airbaltic"
+      ]
+    },
+    "BTK": {
+      "icao": "BTK",
+      "iata": "ID",
+      "name": "Batik Air",
+      "callsign": "BATIK",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "batik air"
+      ]
+    },
+    "BTQ": {
+      "icao": "BTQ",
+      "iata": "4B",
+      "name": "Boutique Air",
+      "callsign": "",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "boutique air"
+      ]
+    },
+    "BUD": {
+      "icao": "BUD",
+      "iata": "U4",
+      "name": "Buddha Air",
+      "callsign": "BUDDHA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "buddha air"
+      ]
+    },
+    "BWA": {
+      "icao": "BWA",
+      "iata": "BW",
+      "name": "Caribbean Airlines",
+      "callsign": "CARIBBEAN AIRLINES",
+      "country": "Trinidad and Tobago",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "caribbean airlines"
+      ]
+    },
+    "BYD": {
+      "icao": "BYD",
+      "iata": "B4",
+      "name": "Beond",
+      "callsign": "BEOND",
+      "country": "Maldives",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "beond"
+      ]
+    },
+    "BZH": {
+      "icao": "BZH",
+      "iata": "DB",
+      "name": "Brit Air",
+      "callsign": "BRITAIR",
+      "country": "France",
+      "active": false,
+      "merged_into": "HOP",
+      "aliases": [
+        "brit air"
+      ]
+    },
+    "CAA": {
+      "icao": "CAA",
+      "iata": "A7",
+      "name": "Calafia Airlines",
+      "callsign": "CALAFIA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "calafia airlines"
+      ]
+    },
+    "CAB": {
+      "icao": "CAB",
+      "iata": "VR",
+      "name": "Cabo Verde Airlines",
+      "callsign": "CABO VERDE AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cabo verde airlines"
+      ]
+    },
+    "CAC": {
+      "icao": "CAC",
+      "iata": "9Q",
+      "name": "Caicos Express Airways",
+      "callsign": "CAICOS EXPRESS AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "caicos express airways"
+      ]
+    },
+    "CAD": {
+      "icao": "CAD",
+      "iata": "SEN",
+      "name": "Cabo Flight Center",
+      "callsign": "CABO FLIGHT CENTER",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cabo flight center"
+      ]
+    },
+    "CAI": {
+      "icao": "CAI",
+      "iata": "XC",
+      "name": "Corendon Airlines",
+      "callsign": "CORENDON",
+      "country": "Turkey",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "corendon airlines"
+      ]
+    },
+    "CAL": {
+      "icao": "CAL",
+      "iata": "CI",
+      "name": "China Airlines",
+      "callsign": "DYNASTY",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "china airlines"
+      ]
+    },
+    "CAN": {
+      "icao": "CAN",
+      "iata": "PM",
+      "name": "Canaryfly",
+      "callsign": "CANARYFLY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "canaryfly"
+      ]
+    },
+    "CAR": {
+      "icao": "CAR",
+      "iata": "8F",
+      "name": "Cardig Air",
+      "callsign": "CARDIG AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cardig air"
+      ]
+    },
+    "CAV": {
+      "icao": "CAV",
+      "iata": "MO",
+      "name": "Calm Air International",
+      "callsign": "CALM AIR",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "calm air international"
+      ]
+    },
+    "CAY": {
+      "icao": "CAY",
+      "iata": "KX",
+      "name": "Cayman Airways",
+      "callsign": "CAYMAN",
+      "country": "Cayman Islands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cayman airways"
+      ]
+    },
+    "CBG": {
+      "icao": "CBG",
+      "iata": "GX",
+      "name": "GX Airlines",
+      "callsign": "GREEN CITY",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "gx airlines"
+      ]
+    },
+    "CBJ": {
+      "icao": "CBJ",
+      "iata": "JD",
+      "name": "Beijing Capital Airlines",
+      "callsign": "CAPITAL JET",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "beijing capital airlines"
+      ]
+    },
+    "CCA": {
+      "icao": "CCA",
+      "iata": "CA",
+      "name": "Air China",
+      "callsign": "AIR CHINA",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air china"
+      ]
+    },
+    "CCM": {
+      "icao": "CCM",
+      "iata": "XK",
+      "name": "Air Corsica",
+      "callsign": "CORSICA",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air corsica",
+        "ccm airlines",
+        "corse-mediterranee"
+      ]
+    },
+    "CDC": {
+      "icao": "CDC",
+      "iata": "GJ",
+      "name": "Loong Air",
+      "callsign": "LOONG AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "loong air"
+      ]
+    },
+    "CDG": {
+      "icao": "CDG",
+      "iata": "SC",
+      "name": "Shandong Airlines",
+      "callsign": "SHANDONG",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "shandong airlines"
+      ]
+    },
+    "CEA": {
+      "icao": "CEA",
+      "iata": "DG",
+      "name": "Cebgo",
+      "callsign": "CEBGO",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cebgo"
+      ]
+    },
+    "CEB": {
+      "icao": "CEB",
+      "iata": "5J",
+      "name": "Cebu Pacific",
+      "callsign": "CEBU AIR",
+      "country": "Philippines",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cebu pacific",
+        "cebu pacific air"
+      ]
+    },
+    "CEI": {
+      "icao": "CEI",
+      "iata": "C2",
+      "name": "CEIBA Intercontinental",
+      "callsign": "CEIBA INTERCONTINENTAL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ceiba intercontinental"
+      ]
+    },
+    "CEM": {
+      "icao": "CEM",
+      "iata": "5Z",
+      "name": "CemAir",
+      "callsign": "CEMAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cemair"
+      ]
+    },
+    "CEN": {
+      "icao": "CEN",
+      "iata": "9M",
+      "name": "Central Mountain Air",
+      "callsign": "CENTRAL MOUNTAIN AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "central mountain air"
+      ]
+    },
+    "CES": {
+      "icao": "CES",
+      "iata": "MU",
+      "name": "China Eastern Airlines",
+      "callsign": "CHINA EASTERN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "china eastern",
+        "china eastern airlines"
+      ]
+    },
+    "CFE": {
+      "icao": "CFE",
+      "iata": "CJ",
+      "name": "BA CityFlyer",
+      "callsign": "FLYER",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ba cityflyer",
+        "cityflyer"
+      ]
+    },
+    "CFG": {
+      "icao": "CFG",
+      "iata": "DE",
+      "name": "Condor",
+      "callsign": "CONDOR",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "condor",
+        "condor flugdienst"
+      ]
+    },
+    "CGN": {
+      "icao": "CGN",
+      "iata": "9H",
+      "name": "Air Changan",
+      "callsign": "CHANG AN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air changan"
+      ]
+    },
+    "CGZ": {
+      "icao": "CGZ",
+      "iata": "GY",
+      "name": "Colorful Guizhou Airlines",
+      "callsign": "COLORFUL",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "colorful guizhou airlines"
+      ]
+    },
+    "CHB": {
+      "icao": "CHB",
+      "iata": "PN",
+      "name": "West Air",
+      "callsign": "WEST CHINA",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "west air",
+        "west air (china)"
+      ]
+    },
+    "CHH": {
+      "icao": "CHH",
+      "iata": "HU",
+      "name": "Hainan Airlines",
+      "callsign": "HAINAN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hainan airlines"
+      ]
+    },
+    "CLG": {
+      "icao": "CLG",
+      "iata": "CE",
+      "name": "Chalair Aviation",
+      "callsign": "CHALLAIR",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "chalair",
+        "chalair aviation"
+      ]
+    },
+    "CLH": {
+      "icao": "CLH",
+      "iata": "CL",
+      "name": "Lufthansa CityLine",
+      "callsign": "HANSALINE",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cityline",
+        "lufthansa cityline"
+      ]
+    },
+    "CLI": {
+      "icao": "CLI",
+      "iata": "VE",
+      "name": "Clic Air",
+      "callsign": "CLIC AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "clic air"
+      ]
+    },
+    "CLX": {
+      "icao": "CLX",
+      "iata": "CV",
+      "name": "Cargolux",
+      "callsign": "CARGOLUX",
+      "country": "Luxembourg",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cargolux"
+      ]
+    },
+    "CMA": {
+      "icao": "CMA",
+      "iata": "H5",
+      "name": "CM Airlines",
+      "callsign": "CM AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cm airlines"
+      ]
+    },
+    "CMP": {
+      "icao": "CMP",
+      "iata": "CM",
+      "name": "Copa Airlines",
+      "callsign": "COPA",
+      "country": "Panama",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "copa",
+        "copa airlines"
+      ]
+    },
+    "CND": {
+      "icao": "CND",
+      "iata": "CD",
+      "name": "Corendon Dutch Airlines",
+      "callsign": "DUTCH CORENDON",
+      "country": "Netherlands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "corendon dutch airlines"
+      ]
+    },
+    "COA": {
+      "icao": "COA",
+      "iata": "CO",
+      "name": "Continental Airlines",
+      "callsign": "CONTINENTAL",
+      "country": "United States",
+      "active": false,
+      "merged_into": "UAL",
+      "aliases": [
+        "continental airlines"
+      ]
+    },
+    "COC": {
+      "icao": "COC",
+      "iata": "CQ",
+      "name": "Coastal Aviation",
+      "callsign": "COASTAL AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "coastal aviation"
+      ]
+    },
+    "COM": {
+      "icao": "COM",
+      "iata": "CS",
+      "name": "Comlux Aruba",
+      "callsign": "COMLUX ARUBA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "comlux aruba"
+      ]
+    },
+    "CON": {
+      "icao": "CON",
+      "iata": "LF",
+      "name": "Contour Aviation",
+      "callsign": "CONTOUR AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "contour aviation"
+      ]
+    },
+    "COP": {
+      "icao": "COP",
+      "iata": "CAT",
+      "name": "Copenhagen AirTaxi",
+      "callsign": "COPENHAGEN AIRTAXI",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "copenhagen airtaxi"
+      ]
+    },
+    "CPA": {
+      "icao": "CPA",
+      "iata": "CX",
+      "name": "Cathay Pacific",
+      "callsign": "CATHAY",
+      "country": "Hong Kong",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cathay pacific"
+      ]
+    },
+    "CQH": {
+      "icao": "CQH",
+      "iata": "9C",
+      "name": "Spring Airlines",
+      "callsign": "AIR SPRING",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "spring airlines"
+      ]
+    },
+    "CQN": {
+      "icao": "CQN",
+      "iata": "OQ",
+      "name": "Chongqing Airlines",
+      "callsign": "CHONG QING",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "chongqing airlines"
+      ]
+    },
+    "CRF": {
+      "icao": "CRF",
+      "iata": "NV",
+      "name": "Air Central",
+      "callsign": "AIR CENTRAL",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air central"
+      ]
+    },
+    "CRK": {
+      "icao": "CRK",
+      "iata": "HX",
+      "name": "Hong Kong Airlines",
+      "callsign": "BAUHINIA",
+      "country": "Hong Kong",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hong kong airlines"
+      ]
+    },
+    "CRL": {
+      "icao": "CRL",
+      "iata": "SS",
+      "name": "Corsair International",
+      "callsign": "CORSAIR",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "corsair",
+        "corsair international",
+        "corsairfly"
+      ]
+    },
+    "CRO": {
+      "icao": "CRO",
+      "iata": "FQ",
+      "name": "Crown Airlines",
+      "callsign": "CROWN AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "crown airlines"
+      ]
+    },
+    "CSA": {
+      "icao": "CSA",
+      "iata": "OK",
+      "name": "Czech Airlines",
+      "callsign": "CSA LINES",
+      "country": "Czechia",
+      "active": false,
+      "merged_into": "TVS",
+      "aliases": [
+        "csa",
+        "czech airlines"
+      ]
+    },
+    "CSC": {
+      "icao": "CSC",
+      "iata": "3U",
+      "name": "Sichuan Airlines",
+      "callsign": "SICHUAN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sichuan airlines"
+      ]
+    },
+    "CSH": {
+      "icao": "CSH",
+      "iata": "FM",
+      "name": "Shanghai Airlines",
+      "callsign": "SHANGHAI AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "shanghai airlines"
+      ]
+    },
+    "CSN": {
+      "icao": "CSN",
+      "iata": "CZ",
+      "name": "China Southern Airlines",
+      "callsign": "CHINA SOUTHERN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "china southern",
+        "china southern airlines"
+      ]
+    },
+    "CSZ": {
+      "icao": "CSZ",
+      "iata": "ZH",
+      "name": "Shenzhen Airlines",
+      "callsign": "SHENZHEN AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "shenzhen airlines"
+      ]
+    },
+    "CTN": {
+      "icao": "CTN",
+      "iata": "OU",
+      "name": "Croatia Airlines",
+      "callsign": "CROATIA",
+      "country": "Croatia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "croatia airlines"
+      ]
+    },
+    "CTV": {
+      "icao": "CTV",
+      "iata": "QG",
+      "name": "Citilink",
+      "callsign": "SUPERGREEN",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "citilink"
+      ]
+    },
+    "CUA": {
+      "icao": "CUA",
+      "iata": "KN",
+      "name": "China United Airlines",
+      "callsign": "LIANHANG",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "china united airlines"
+      ]
+    },
+    "CUB": {
+      "icao": "CUB",
+      "iata": "CU",
+      "name": "Cubana de Aviacion",
+      "callsign": "CUBANA",
+      "country": "Cuba",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cubana de aviacion"
+      ]
+    },
+    "CUH": {
+      "icao": "CUH",
+      "iata": "UQ",
+      "name": "Urumqi Air",
+      "callsign": "LOU LAN",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "urumqi air",
+        "urumqi airlines"
+      ]
+    },
+    "CXA": {
+      "icao": "CXA",
+      "iata": "MF",
+      "name": "XiamenAir",
+      "callsign": "XIAMEN AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "xiamen airlines",
+        "xiamenair"
+      ]
+    },
+    "CXI": {
+      "icao": "CXI",
+      "iata": "XR",
+      "name": "Corendon Airlines Europe",
+      "callsign": "TOURISTIC",
+      "country": "Malta",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "corendon airlines europe"
+      ]
+    },
+    "CYA": {
+      "icao": "CYA",
+      "iata": "CY",
+      "name": "Cyprus Airways (1947–2015)",
+      "callsign": "CYPRUS",
+      "country": "Cyprus",
+      "active": false,
+      "merged_into": "CYP",
+      "aliases": [
+        "cyprus airways (1947–2015)",
+        "cyprus airways legacy"
+      ]
+    },
+    "CYP": {
+      "icao": "CYP",
+      "iata": "CY",
+      "name": "Cyprus Airways",
+      "callsign": "CYPRUS",
+      "country": "Cyprus",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cyprus airways"
+      ]
+    },
+    "DAH": {
+      "icao": "DAH",
+      "iata": "AH",
+      "name": "Air Algérie",
+      "callsign": "AIR ALGERIE",
+      "country": "Algeria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air algerie",
+        "air algérie"
+      ]
+    },
+    "DAL": {
+      "icao": "DAL",
+      "iata": "DL",
+      "name": "Delta Air Lines",
+      "callsign": "DELTA",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "delta",
+        "delta air lines"
+      ]
+    },
+    "DAN": {
+      "icao": "DAN",
+      "iata": "DN",
+      "name": "Dan Air",
+      "callsign": "DAN AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dan air"
+      ]
+    },
+    "DAO": {
+      "icao": "DAO",
+      "iata": "D3",
+      "name": "Daallo Airlines",
+      "callsign": "DALO AIRLINES",
+      "country": "Djibouti",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "daallo airlines"
+      ]
+    },
+    "DHK": {
+      "icao": "DHK",
+      "iata": "D0",
+      "name": "DHL Air UK",
+      "callsign": "WORLD EXPRESS",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dhl air",
+        "dhl air uk"
+      ]
+    },
+    "DIS": {
+      "icao": "DIS",
+      "iata": "4Y",
+      "name": "Discover Airlines",
+      "callsign": "OCEAN",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "discover airlines",
+        "eurowings discover",
+        "ocean",
+        "ocn"
+      ]
+    },
+    "DIV": {
+      "icao": "DIV",
+      "iata": "3R",
+      "name": "Divi Divi Air",
+      "callsign": "DIVI DIVI AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "divi divi air"
+      ]
+    },
+    "DJT": {
+      "icao": "DJT",
+      "iata": "B0",
+      "name": "La Compagnie",
+      "callsign": "DREAMJET",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dreamjet",
+        "la compagnie"
+      ]
+    },
+    "DKH": {
+      "icao": "DKH",
+      "iata": "HO",
+      "name": "Juneyao Air",
+      "callsign": "AIR JUNEYAO",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "juneyao air",
+        "juneyao airlines"
+      ]
+    },
+    "DLA": {
+      "icao": "DLA",
+      "iata": "EN",
+      "name": "Air Dolomiti",
+      "callsign": "DOLOMOTI",
+      "country": "Italy",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air dolomiti"
+      ]
+    },
+    "DLH": {
+      "icao": "DLH",
+      "iata": "LH",
+      "name": "Lufthansa",
+      "callsign": "LUFTHANSA",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "deutsche lufthansa",
+        "lufthansa"
+      ]
+    },
+    "DNI": {
+      "icao": "DNI",
+      "iata": "Z6",
+      "name": "Dniproavia",
+      "callsign": "DNIPROAVIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dniproavia"
+      ]
+    },
+    "DOU": {
+      "icao": "DOU",
+      "iata": "DH",
+      "name": "Douniah Airlines",
+      "callsign": "DOUNIAH AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "douniah airlines"
+      ]
+    },
+    "DRU": {
+      "icao": "DRU",
+      "iata": "KB",
+      "name": "Drukair",
+      "callsign": "DRUKAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "drukair"
+      ]
+    },
+    "DSM": {
+      "icao": "DSM",
+      "iata": "4M",
+      "name": "LATAM Argentina",
+      "callsign": "LAN AR",
+      "country": "Argentina",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "lan argentina",
+        "latam argentina"
+      ]
+    },
+    "DTA": {
+      "icao": "DTA",
+      "iata": "DT",
+      "name": "TAAG",
+      "callsign": "DTA",
+      "country": "Angola",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "taag"
+      ]
+    },
+    "DTH": {
+      "icao": "DTH",
+      "iata": "SF",
+      "name": "Tassili Airlines",
+      "callsign": "TASSILI AIR",
+      "country": "Algeria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tassili airlines"
+      ]
+    },
+    "DTR": {
+      "icao": "DTR",
+      "iata": "DX",
+      "name": "DAT",
+      "callsign": "DANISH",
+      "country": "Denmark",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "dat"
+      ]
+    },
+    "EAG": {
+      "icao": "EAG",
+      "iata": "EA",
+      "name": "Emerald Airlines",
+      "callsign": "GEMSTONE",
+      "country": "Ireland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aer lingus regional",
+        "emerald airlines"
+      ]
+    },
+    "EAS": {
+      "icao": "EAS",
+      "iata": "8E",
+      "name": "Easy Fly Express",
+      "callsign": "EASY FLY EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "easy fly express"
+      ]
+    },
+    "ECO": {
+      "icao": "ECO",
+      "iata": "8J",
+      "name": "EcoJet",
+      "callsign": "ECOJET",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ecojet"
+      ]
+    },
+    "EDV": {
+      "icao": "EDV",
+      "iata": "9E",
+      "name": "Endeavor Air",
+      "callsign": "ENDEAVOR",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "endeavor air"
+      ]
+    },
+    "EDW": {
+      "icao": "EDW",
+      "iata": "WK",
+      "name": "Edelweiss Air",
+      "callsign": "EDELWEISS",
+      "country": "Switzerland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "edelweiss",
+        "edelweiss air"
+      ]
+    },
+    "EEZ": {
+      "icao": "EEZ",
+      "iata": "GJ",
+      "name": "Eurofly",
+      "callsign": "E-FLY",
+      "country": "Italy",
+      "active": false,
+      "merged_into": "ISS",
+      "aliases": [
+        "eurofly"
+      ]
+    },
+    "EFW": {
+      "icao": "EFW",
+      "iata": "A0",
+      "name": "BA Euroflyer",
+      "callsign": "GRIFFIN",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ba euroflyer",
+        "euroflyer"
+      ]
+    },
+    "EIN": {
+      "icao": "EIN",
+      "iata": "EI",
+      "name": "Aer Lingus",
+      "callsign": "SHAMROCK",
+      "country": "Ireland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aer lingus",
+        "shamrock"
+      ]
+    },
+    "EJU": {
+      "icao": "EJU",
+      "iata": "EC",
+      "name": "easyJet Europe",
+      "callsign": "ALPINE",
+      "country": "Austria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alpine",
+        "easyjet europe"
+      ]
+    },
+    "ELY": {
+      "icao": "ELY",
+      "iata": "LY",
+      "name": "El Al Israel Airlines",
+      "callsign": "EL AL",
+      "country": "Israel",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "el al",
+        "el al israel airlines"
+      ]
+    },
+    "ENT": {
+      "icao": "ENT",
+      "iata": "E4",
+      "name": "Enter Air",
+      "callsign": "ENTER AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "enter air"
+      ]
+    },
+    "ENY": {
+      "icao": "ENY",
+      "iata": "MQ",
+      "name": "Envoy Air",
+      "callsign": "ENVOY",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "american eagle",
+        "envoy",
+        "envoy air"
+      ]
+    },
+    "EPA": {
+      "icao": "EPA",
+      "iata": "DZ",
+      "name": "Donghai Airlines",
+      "callsign": "DONGHAI AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "donghai airlines"
+      ]
+    },
+    "ESR": {
+      "icao": "ESR",
+      "iata": "ZE",
+      "name": "Eastar Jet",
+      "callsign": "EASTARJET",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eastar jet"
+      ]
+    },
+    "ESW": {
+      "icao": "ESW",
+      "iata": "RN",
+      "name": "Eswatini Air",
+      "callsign": "ESWATINI AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eswatini air"
+      ]
+    },
+    "ETD": {
+      "icao": "ETD",
+      "iata": "EY",
+      "name": "Etihad Airways",
+      "callsign": "ETIHAD",
+      "country": "United Arab Emirates",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "etihad",
+        "etihad airways"
+      ]
+    },
+    "ETH": {
+      "icao": "ETH",
+      "iata": "ET",
+      "name": "Ethiopian Airlines",
+      "callsign": "ETHIOPIAN",
+      "country": "Ethiopia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ethiopian airlines"
+      ]
+    },
+    "EUA": {
+      "icao": "EUA",
+      "iata": "YU",
+      "name": "EuroAtlantic Airways",
+      "callsign": "EUROATLANTIC AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "euroatlantic airways"
+      ]
+    },
+    "EUR": {
+      "icao": "EUR",
+      "iata": "E2",
+      "name": "Eurowings Europe",
+      "callsign": "EUROWINGS EUROPE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eurowings europe"
+      ]
+    },
+    "EVA": {
+      "icao": "EVA",
+      "iata": "BR",
+      "name": "EVA Air",
+      "callsign": "EVA",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eva air"
+      ]
+    },
+    "EVE": {
+      "icao": "EVE",
+      "iata": "5V",
+      "name": "Everts Air",
+      "callsign": "EVERTS AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "everts air"
+      ]
+    },
+    "EWA": {
+      "icao": "EWA",
+      "iata": "ZD",
+      "name": "EWA AIR",
+      "callsign": "EWA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ewa air"
+      ]
+    },
+    "EWG": {
+      "icao": "EWG",
+      "iata": "EW",
+      "name": "Eurowings",
+      "callsign": "EUROWINGS",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eurowings"
+      ]
+    },
+    "EXS": {
+      "icao": "EXS",
+      "iata": "LS",
+      "name": "Jet2.com",
+      "callsign": "CHANNEX",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "channex",
+        "jet2",
+        "jet2.com"
+      ]
+    },
+    "EZE": {
+      "icao": "EZE",
+      "iata": "T3",
+      "name": "Eastern Airways",
+      "callsign": "EASTFLIGHT",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "eastern airways"
+      ]
+    },
+    "EZS": {
+      "icao": "EZS",
+      "iata": "DS",
+      "name": "easyJet Switzerland",
+      "callsign": "TOPSWISS",
+      "country": "Switzerland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "easyjet switzerland",
+        "topswiss"
+      ]
+    },
+    "EZY": {
+      "icao": "EZY",
+      "iata": "U2",
+      "name": "easyJet",
+      "callsign": "EASY",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "easyjet",
+        "easyjet uk"
+      ]
+    },
+    "FAD": {
+      "icao": "FAD",
+      "iata": "F3",
+      "name": "flyadeal",
+      "callsign": "PURPLE",
+      "country": "Saudi Arabia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flyadeal"
+      ]
+    },
+    "FAS": {
+      "icao": "FAS",
+      "iata": "FN",
+      "name": "Fastjet Zimbabwe",
+      "callsign": "FASTJET ZIMBABWE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fastjet zimbabwe"
+      ]
+    },
+    "FBU": {
+      "icao": "FBU",
+      "iata": "BF",
+      "name": "French bee",
+      "callsign": "FRENCH BEE",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "french bee",
+        "french blue"
+      ]
+    },
+    "FBZ": {
+      "icao": "FBZ",
+      "iata": "FO",
+      "name": "Flybondi",
+      "callsign": "BONDI",
+      "country": "Argentina",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flybondi"
+      ]
+    },
+    "FCB": {
+      "icao": "FCB",
+      "iata": "CO",
+      "name": "Cobalt Air",
+      "callsign": "APOLLO",
+      "country": "Cyprus",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "cobalt air"
+      ]
+    },
+    "FDB": {
+      "icao": "FDB",
+      "iata": "FZ",
+      "name": "flydubai",
+      "callsign": "SKYDUBAI",
+      "country": "United Arab Emirates",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly dubai",
+        "flydubai"
+      ]
+    },
+    "FDX": {
+      "icao": "FDX",
+      "iata": "FX",
+      "name": "FedEx Express",
+      "callsign": "FEDEX",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fedex",
+        "fedex express"
+      ]
+    },
+    "FFM": {
+      "icao": "FFM",
+      "iata": "FY",
+      "name": "Firefly",
+      "callsign": "FIREFLY",
+      "country": "Malaysia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "firefly"
+      ]
+    },
+    "FFT": {
+      "icao": "FFT",
+      "iata": "F9",
+      "name": "Frontier Airlines",
+      "callsign": "FRONTIER FLIGHT",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "frontier",
+        "frontier airlines"
+      ]
+    },
+    "FGW": {
+      "icao": "FGW",
+      "iata": "WE",
+      "name": "Parata Air",
+      "callsign": "PARATA",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "parata air"
+      ]
+    },
+    "FHM": {
+      "icao": "FHM",
+      "iata": "MI",
+      "name": "Freebird Airlines Europe",
+      "callsign": "EUROBIRD",
+      "country": "Malta",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "freebird airlines europe"
+      ]
+    },
+    "FIA": {
+      "icao": "FIA",
+      "iata": "5F",
+      "name": "FlyOne",
+      "callsign": "FIA AIRLINES",
+      "country": "Moldova",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly one",
+        "flyone"
+      ]
+    },
+    "FIN": {
+      "icao": "FIN",
+      "iata": "AY",
+      "name": "Finnair",
+      "callsign": "FINNAIR",
+      "country": "Finland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "finnair"
+      ]
+    },
+    "FIT": {
+      "icao": "FIT",
+      "iata": "8D",
+      "name": "FitsAir",
+      "callsign": "FITSAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fitsair"
+      ]
+    },
+    "FJI": {
+      "icao": "FJI",
+      "iata": "FJ",
+      "name": "Fiji Airways",
+      "callsign": "FIJI",
+      "country": "Fiji",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fiji airways"
+      ]
+    },
+    "FJL": {
+      "icao": "FJL",
+      "iata": "9P",
+      "name": "Fly Jinnah",
+      "callsign": "OKAAB",
+      "country": "Pakistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly jinnah"
+      ]
+    },
+    "FLA": {
+      "icao": "FLA",
+      "iata": "3F",
+      "name": "FlyOne Armenia",
+      "callsign": "FLYONE ARMENIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flyone armenia"
+      ]
+    },
+    "FLB": {
+      "icao": "FLB",
+      "iata": "IC",
+      "name": "Fly91",
+      "callsign": "FLY91",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly91"
+      ]
+    },
+    "FLC": {
+      "icao": "FLC",
+      "iata": "BU",
+      "name": "flyCAA",
+      "callsign": "FLYCAA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flycaa"
+      ]
+    },
+    "FLD": {
+      "icao": "FLD",
+      "iata": "7B",
+      "name": "Fly Blue Crane",
+      "callsign": "FLY BLUE CRANE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly blue crane"
+      ]
+    },
+    "FLE": {
+      "icao": "FLE",
+      "iata": "F8",
+      "name": "Flair Airlines",
+      "callsign": "FLAIR",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flair",
+        "flair airlines"
+      ]
+    },
+    "FLF": {
+      "icao": "FLF",
+      "iata": "4V",
+      "name": "Fly Gangwon",
+      "callsign": "FLY GANGWON",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly gangwon"
+      ]
+    },
+    "FLG": {
+      "icao": "FLG",
+      "iata": "FP",
+      "name": "FlyPelican",
+      "callsign": "FLYPELICAN",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flypelican"
+      ]
+    },
+    "FLH": {
+      "icao": "FLH",
+      "iata": "YI",
+      "name": "Fly OYA",
+      "callsign": "FLY OYA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly oya"
+      ]
+    },
+    "FLI": {
+      "icao": "FLI",
+      "iata": "RC",
+      "name": "Atlantic Airways",
+      "callsign": "FAROELINE",
+      "country": "Faroe Islands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "atlantic airways"
+      ]
+    },
+    "FLJ": {
+      "icao": "FLJ",
+      "iata": "8W",
+      "name": "Fly All Ways",
+      "callsign": "FLY ALL WAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fly all ways"
+      ]
+    },
+    "FLK": {
+      "icao": "FLK",
+      "iata": "5M",
+      "name": "FlyMontserrat",
+      "callsign": "FLYMONTSERRAT",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flymontserrat"
+      ]
+    },
+    "FLL": {
+      "icao": "FLL",
+      "iata": "FT",
+      "name": "FlyEgypt",
+      "callsign": "FLYEGYPT",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flyegypt"
+      ]
+    },
+    "FLY": {
+      "icao": "FLY",
+      "iata": "FS",
+      "name": "FlyArystan",
+      "callsign": "FLYARYSTAN",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flyarystan"
+      ]
+    },
+    "FPO": {
+      "icao": "FPO",
+      "iata": "5O",
+      "name": "ASL Airlines France",
+      "callsign": "FRENCH POST",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "asl airlines france",
+        "europe airpost"
+      ]
+    },
+    "FPY": {
+      "icao": "FPY",
+      "iata": "OG",
+      "name": "PLAY",
+      "callsign": "PLAYER",
+      "country": "Iceland",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "fly play",
+        "play",
+        "play airlines"
+      ]
+    },
+    "FRA": {
+      "icao": "FRA",
+      "iata": "FRC",
+      "name": "Franconia Air Service",
+      "callsign": "FRANCONIA AIR SERVICE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "franconia air service"
+      ]
+    },
+    "FRE": {
+      "icao": "FRE",
+      "iata": "FH",
+      "name": "Freebird Airlines",
+      "callsign": "FREEBIRD AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "freebird airlines"
+      ]
+    },
+    "FUJ": {
+      "icao": "FUJ",
+      "iata": "JH",
+      "name": "Fuji Dream Airlines",
+      "callsign": "FUJI DREAM AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fuji dream airlines"
+      ]
+    },
+    "FUZ": {
+      "icao": "FUZ",
+      "iata": "FU",
+      "name": "Fuzhou Airlines",
+      "callsign": "FUZHOU AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "fuzhou airlines"
+      ]
+    },
+    "FWI": {
+      "icao": "FWI",
+      "iata": "TX",
+      "name": "Air Caraïbes",
+      "callsign": "FRENCH WEST",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air caraibes",
+        "air caraïbes",
+        "french west"
+      ]
+    },
+    "GAL": {
+      "icao": "GAL",
+      "iata": "G2",
+      "name": "Galeyr Airline",
+      "callsign": "GALEYR AIRLINE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "galeyr airline"
+      ]
+    },
+    "GCR": {
+      "icao": "GCR",
+      "iata": "GS",
+      "name": "Tianjin Airlines",
+      "callsign": "BOHAI",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tianjin airlines"
+      ]
+    },
+    "GEN": {
+      "icao": "GEN",
+      "iata": "9D",
+      "name": "Genghis Khan Airlines",
+      "callsign": "GENGHIS KHAN AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "genghis khan airlines"
+      ]
+    },
+    "GET": {
+      "icao": "GET",
+      "iata": "GW",
+      "name": "GetJet Airlines",
+      "callsign": "GETJET AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "getjet airlines"
+      ]
+    },
+    "GFA": {
+      "icao": "GFA",
+      "iata": "GF",
+      "name": "Gulf Air",
+      "callsign": "GULF AIR",
+      "country": "Bahrain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "gulf air"
+      ]
+    },
+    "GIA": {
+      "icao": "GIA",
+      "iata": "GA",
+      "name": "Garuda Indonesia",
+      "callsign": "INDONESIA",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "garuda indonesia"
+      ]
+    },
+    "GLA": {
+      "icao": "GLA",
+      "iata": "G6",
+      "name": "GlobalX Airlines",
+      "callsign": "GLOBALX AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "globalx airlines"
+      ]
+    },
+    "GLO": {
+      "icao": "GLO",
+      "iata": "G3",
+      "name": "GOL Linhas Aéreas",
+      "callsign": "GOL TRANSPORTE",
+      "country": "Brazil",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "gol",
+        "gol linhas aereas",
+        "gol linhas aéreas",
+        "gol transportes aereos"
+      ]
+    },
+    "GMI": {
+      "icao": "GMI",
+      "iata": "ST",
+      "name": "Germania",
+      "callsign": "GERMANIA",
+      "country": "Germany",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "germania"
+      ]
+    },
+    "GOA": {
+      "icao": "GOA",
+      "iata": "G8",
+      "name": "GoAir",
+      "callsign": "GOAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "goair"
+      ]
+    },
+    "GRA": {
+      "icao": "GRA",
+      "iata": "CN",
+      "name": "Grand China Air",
+      "callsign": "GRAND CHINA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "grand china air"
+      ]
+    },
+    "GRB": {
+      "icao": "GRB",
+      "iata": "YR",
+      "name": "Grand Canyon Scenic Airlines",
+      "callsign": "GRAND CANYON SCENIC AIRL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "grand canyon scenic airlines"
+      ]
+    },
+    "GRL": {
+      "icao": "GRL",
+      "iata": "GL",
+      "name": "Air Greenland",
+      "callsign": "GREENLAND",
+      "country": "Greenland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air greenland"
+      ]
+    },
+    "GTI": {
+      "icao": "GTI",
+      "iata": "5Y",
+      "name": "Atlas Air",
+      "callsign": "GIANT",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "atlas air"
+      ]
+    },
+    "GWI": {
+      "icao": "GWI",
+      "iata": "4U",
+      "name": "Germanwings",
+      "callsign": "GERMAN WINGS",
+      "country": "Germany",
+      "active": false,
+      "merged_into": "EWG",
+      "aliases": [
+        "germanwings"
+      ]
+    },
+    "GZP": {
+      "icao": "GZP",
+      "iata": "4G",
+      "name": "Gazpromavia",
+      "callsign": "GAZPROMAVIA",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "gazpromavia"
+      ]
+    },
+    "HAL": {
+      "icao": "HAL",
+      "iata": "HA",
+      "name": "Hawaiian Airlines",
+      "callsign": "HAWAIIAN",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hawaiian",
+        "hawaiian airlines"
+      ]
+    },
+    "HAR": {
+      "icao": "HAR",
+      "iata": "YB",
+      "name": "Harbour Air",
+      "callsign": "HARBOUR AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "harbour air"
+      ]
+    },
+    "HAW": {
+      "icao": "HAW",
+      "iata": "BH",
+      "name": "Hawkair Aviation",
+      "callsign": "HAWKAIR AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hawkair aviation"
+      ]
+    },
+    "HDA": {
+      "icao": "HDA",
+      "iata": "KA",
+      "name": "Cathay Dragon",
+      "callsign": "DRAGON",
+      "country": "Hong Kong",
+      "active": false,
+      "merged_into": "CPA",
+      "aliases": [
+        "cathay dragon",
+        "dragonair"
+      ]
+    },
+    "HEB": {
+      "icao": "HEB",
+      "iata": "NS",
+      "name": "Hebei Airlines",
+      "callsign": "HEBEI AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hebei airlines"
+      ]
+    },
+    "HEN": {
+      "icao": "HEN",
+      "iata": "VD",
+      "name": "Henan Airlines",
+      "callsign": "HENAN AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "henan airlines"
+      ]
+    },
+    "HER": {
+      "icao": "HER",
+      "iata": "UD",
+      "name": "Hex'Air",
+      "callsign": "HEX AIRLINE",
+      "country": "France",
+      "active": false,
+      "merged_into": "TJT",
+      "aliases": [
+        "hex'air",
+        "hexair"
+      ]
+    },
+    "HGB": {
+      "icao": "HGB",
+      "iata": "HB",
+      "name": "Greater Bay Airlines",
+      "callsign": "GREATER BAY",
+      "country": "Hong Kong",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "greater bay airlines"
+      ]
+    },
+    "HHN": {
+      "icao": "HHN",
+      "iata": "HR",
+      "name": "Hahn Air",
+      "callsign": "ROOSTER",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hahn air"
+      ]
+    },
+    "HIM": {
+      "icao": "HIM",
+      "iata": "H9",
+      "name": "Himalaya Airlines",
+      "callsign": "HIMALAYA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "himalaya airlines"
+      ]
+    },
+    "HIN": {
+      "icao": "HIN",
+      "iata": "OI",
+      "name": "Hinterland Aviation",
+      "callsign": "HINTERLAND AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hinterland aviation"
+      ]
+    },
+    "HIS": {
+      "icao": "HIS",
+      "iata": "H7",
+      "name": "HiSky",
+      "callsign": "HISKY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hisky"
+      ]
+    },
+    "HKE": {
+      "icao": "HKE",
+      "iata": "UO",
+      "name": "HK Express",
+      "callsign": "HONGKONG SHUTTLE",
+      "country": "Hong Kong",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hk express",
+        "hong kong express"
+      ]
+    },
+    "HOP": {
+      "icao": "HOP",
+      "iata": "A5",
+      "name": "Air France HOP",
+      "callsign": "AIR HOP",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air france hop",
+        "air hop",
+        "hop!"
+      ]
+    },
+    "HUN": {
+      "icao": "HUN",
+      "iata": "MR",
+      "name": "Hunnu Air",
+      "callsign": "HUNNU AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hunnu air"
+      ]
+    },
+    "HVN": {
+      "icao": "HVN",
+      "iata": "VN",
+      "name": "Vietnam Airlines",
+      "callsign": "VIET NAM AIRLINES",
+      "country": "Vietnam",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "vietnam airlines"
+      ]
+    },
+    "HXA": {
+      "icao": "HXA",
+      "iata": "G5",
+      "name": "China Express Airlines",
+      "callsign": "CHINA EXPRESS",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "china express airlines",
+        "gestair"
+      ]
+    },
+    "HYS": {
+      "icao": "HYS",
+      "iata": "H4",
+      "name": "HiSky Europe",
+      "callsign": "SKY EUROPE",
+      "country": "Romania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "hisky",
+        "hisky europe"
+      ]
+    },
+    "IAW": {
+      "icao": "IAW",
+      "iata": "IA",
+      "name": "Iraqi Airways",
+      "callsign": "IRAQI",
+      "country": "Iraq",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iraqi airways"
+      ]
+    },
+    "IBA": {
+      "icao": "IBA",
+      "iata": "E9",
+      "name": "Iberojet",
+      "callsign": "IBEROJET",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iberojet"
+      ]
+    },
+    "IBE": {
+      "icao": "IBE",
+      "iata": "IB",
+      "name": "Iberia",
+      "callsign": "IBERIA",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iberia"
+      ]
+    },
+    "IBO": {
+      "icao": "IBO",
+      "iata": "QI",
+      "name": "Ibom Air",
+      "callsign": "IBOM AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ibom air"
+      ]
+    },
+    "IBS": {
+      "icao": "IBS",
+      "iata": "I2",
+      "name": "Iberia Express",
+      "callsign": "IBEREXPRES",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iberia express"
+      ]
+    },
+    "IBX": {
+      "icao": "IBX",
+      "iata": "FW",
+      "name": "IBEX Airlines",
+      "callsign": "IBEX",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ibex airlines"
+      ]
+    },
+    "ICE": {
+      "icao": "ICE",
+      "iata": "FI",
+      "name": "Icelandair",
+      "callsign": "ICEAIR",
+      "country": "Iceland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "icelandair"
+      ]
+    },
+    "IGO": {
+      "icao": "IGO",
+      "iata": "6E",
+      "name": "IndiGo",
+      "callsign": "IFLY",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "indigo",
+        "indigo airlines"
+      ]
+    },
+    "IKA": {
+      "icao": "IKA",
+      "iata": "EO",
+      "name": "Ikar",
+      "callsign": "IKAR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ikar"
+      ]
+    },
+    "ILI": {
+      "icao": "ILI",
+      "iata": "V8",
+      "name": "Iliamna Air Taxi",
+      "callsign": "ILIAMNA AIR TAXI",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iliamna air taxi"
+      ]
+    },
+    "IND": {
+      "icao": "IND",
+      "iata": "I7",
+      "name": "IndiaOne Air",
+      "callsign": "INDIAONE AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "indiaone air"
+      ]
+    },
+    "INT": {
+      "icao": "INT",
+      "iata": "JY",
+      "name": "interCaribbean Airways",
+      "callsign": "INTERCARIBBEAN AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "intercaribbean airways"
+      ]
+    },
+    "IOS": {
+      "icao": "IOS",
+      "iata": "8Y",
+      "name": "Isles of Scilly Skybus",
+      "callsign": "SCILLONIA",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "isles of scilly skybus"
+      ]
+    },
+    "IRA": {
+      "icao": "IRA",
+      "iata": "IR",
+      "name": "Iran Air",
+      "callsign": "IRANAIR",
+      "country": "Iran",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iran air"
+      ]
+    },
+    "IRB": {
+      "icao": "IRB",
+      "iata": "IO",
+      "name": "IrAero",
+      "callsign": "IRAERO",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iraero"
+      ]
+    },
+    "IRC": {
+      "icao": "IRC",
+      "iata": "B9",
+      "name": "Iran Airtour",
+      "callsign": "IRAN AIRTOUR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "iran airtour"
+      ]
+    },
+    "IRM": {
+      "icao": "IRM",
+      "iata": "W5",
+      "name": "Mahan Air",
+      "callsign": "MAHAN AIR",
+      "country": "Iran",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mahan air"
+      ]
+    },
+    "ISA": {
+      "icao": "ISA",
+      "iata": "I4",
+      "name": "Island Air Express",
+      "callsign": "ISLAND AIR EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "island air express"
+      ]
+    },
+    "ISK": {
+      "icao": "ISK",
+      "iata": "3L",
+      "name": "InterSky",
+      "callsign": "INTERSKY",
+      "country": "Austria",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "intersky"
+      ]
+    },
+    "ISL": {
+      "icao": "ISL",
+      "iata": "2O",
+      "name": "Island Air Service",
+      "callsign": "ISLAND AIR SERVICE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "island air service"
+      ]
+    },
+    "ISR": {
+      "icao": "ISR",
+      "iata": "6H",
+      "name": "Israir Airlines",
+      "callsign": "ISRAIR",
+      "country": "Israel",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "israir",
+        "israir airlines"
+      ]
+    },
+    "ISS": {
+      "icao": "ISS",
+      "iata": "IG",
+      "name": "Air Italy",
+      "callsign": "AIR ITALY",
+      "country": "Italy",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "air italy",
+        "meridiana"
+      ]
+    },
+    "ITY": {
+      "icao": "ITY",
+      "iata": "AZ",
+      "name": "ITA Airways",
+      "callsign": "ITARROW",
+      "country": "Italy",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ita airways",
+        "italia trasporto aereo",
+        "itarrow"
+      ]
+    },
+    "IYE": {
+      "icao": "IYE",
+      "iata": "IY",
+      "name": "Yemenia",
+      "callsign": "YEMENI",
+      "country": "Yemen",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "yemenia"
+      ]
+    },
+    "JAF": {
+      "icao": "JAF",
+      "iata": "TB",
+      "name": "TUI fly Belgium",
+      "callsign": "BEAUTY",
+      "country": "Belgium",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetairfly",
+        "tui fly belgium"
+      ]
+    },
+    "JAI": {
+      "icao": "JAI",
+      "iata": "9W",
+      "name": "Jet Airways",
+      "callsign": "JET AIRWAYS",
+      "country": "India",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "jet airways"
+      ]
+    },
+    "JAL": {
+      "icao": "JAL",
+      "iata": "JL",
+      "name": "Japan Airlines",
+      "callsign": "JAPANAIR",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jal",
+        "japan airlines"
+      ]
+    },
+    "JAM": {
+      "icao": "JAM",
+      "iata": "JM",
+      "name": "Jambojet Limited",
+      "callsign": "JAMBOJET LIMITED",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jambojet limited"
+      ]
+    },
+    "JAT": {
+      "icao": "JAT",
+      "iata": "JA",
+      "name": "JetSMART",
+      "callsign": "ROCKSMART",
+      "country": "Chile",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetsmart"
+      ]
+    },
+    "JAV": {
+      "icao": "JAV",
+      "iata": "R5",
+      "name": "Jordan Aviation",
+      "callsign": "JORDAN AVIATION",
+      "country": "Jordan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jordan aviation"
+      ]
+    },
+    "JBU": {
+      "icao": "JBU",
+      "iata": "B6",
+      "name": "JetBlue Airways",
+      "callsign": "JETBLUE",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetblue",
+        "jetblue airways"
+      ]
+    },
+    "JEA": {
+      "icao": "JEA",
+      "iata": "PP",
+      "name": "Jet Aviation",
+      "callsign": "JET AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jet aviation"
+      ]
+    },
+    "JET": {
+      "icao": "JET",
+      "iata": "WU",
+      "name": "Jetways Airlines",
+      "callsign": "JETWAYS AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetways airlines"
+      ]
+    },
+    "JIA": {
+      "icao": "JIA",
+      "iata": "RY",
+      "name": "Jiangxi Airlines",
+      "callsign": "JIANGXI AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jiangxi airlines"
+      ]
+    },
+    "JJA": {
+      "icao": "JJA",
+      "iata": "7C",
+      "name": "Jeju Air",
+      "callsign": "JEJU AIR",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jeju air"
+      ]
+    },
+    "JJP": {
+      "icao": "JJP",
+      "iata": "GK",
+      "name": "Jetstar Japan",
+      "callsign": "ORANGE LINER",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetstar japan"
+      ]
+    },
+    "JKK": {
+      "icao": "JKK",
+      "iata": "JK",
+      "name": "Spanair",
+      "callsign": "SPANAIR",
+      "country": "Spain",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "spanair"
+      ]
+    },
+    "JNA": {
+      "icao": "JNA",
+      "iata": "LJ",
+      "name": "Jin Air",
+      "callsign": "JIN AIR",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jin air"
+      ]
+    },
+    "JSC": {
+      "icao": "JSC",
+      "iata": "X9",
+      "name": "JSC Avion Express",
+      "callsign": "JSC AVION EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jsc avion express"
+      ]
+    },
+    "JST": {
+      "icao": "JST",
+      "iata": "JQ",
+      "name": "Jetstar Airways",
+      "callsign": "JETSTAR",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jetstar",
+        "jetstar airways"
+      ]
+    },
+    "JTA": {
+      "icao": "JTA",
+      "iata": "NU",
+      "name": "Japan Transocean Air",
+      "callsign": "JAI OCEAN",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "japan transocean air"
+      ]
+    },
+    "JYH": {
+      "icao": "JYH",
+      "iata": "AQ",
+      "name": "9 Air",
+      "callsign": "TRANS JADE",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "9 air"
+      ]
+    },
+    "JZR": {
+      "icao": "JZR",
+      "iata": "J9",
+      "name": "Jazeera Airways",
+      "callsign": "JAZEERA",
+      "country": "Kuwait",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "jazeera airways"
+      ]
+    },
+    "KAC": {
+      "icao": "KAC",
+      "iata": "KU",
+      "name": "Kuwait Airways",
+      "callsign": "KUWAITI",
+      "country": "Kuwait",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "kuwait airways"
+      ]
+    },
+    "KAL": {
+      "icao": "KAL",
+      "iata": "KE",
+      "name": "Korean Air",
+      "callsign": "KOREANAIR",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "korean air"
+      ]
+    },
+    "KAP": {
+      "icao": "KAP",
+      "iata": "9K",
+      "name": "Cape Air",
+      "callsign": "CAIR",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cape air"
+      ]
+    },
+    "KAR": {
+      "icao": "KAR",
+      "iata": "U5",
+      "name": "Karinou Airlines",
+      "callsign": "KARINOU AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "karinou airlines"
+      ]
+    },
+    "KEN": {
+      "icao": "KEN",
+      "iata": "M5",
+      "name": "Kenmore Air",
+      "callsign": "KENMORE",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "kenmore air"
+      ]
+    },
+    "KEY": {
+      "icao": "KEY",
+      "iata": "KG",
+      "name": "Key Lime Air",
+      "callsign": "KEY LIME AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "key lime air"
+      ]
+    },
+    "KFR": {
+      "icao": "KFR",
+      "iata": "IT",
+      "name": "Kingfisher Airlines",
+      "callsign": "KINGFISHER",
+      "country": "India",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "kingfisher",
+        "kingfisher airlines"
+      ]
+    },
+    "KLC": {
+      "icao": "KLC",
+      "iata": "WA",
+      "name": "KLM Cityhopper",
+      "callsign": "CITY",
+      "country": "Netherlands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "cityhopper",
+        "klm cityhopper"
+      ]
+    },
+    "KLM": {
+      "icao": "KLM",
+      "iata": "KL",
+      "name": "KLM",
+      "callsign": "KLM",
+      "country": "Netherlands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "klm",
+        "klm royal dutch",
+        "klm royal dutch airlines"
+      ]
+    },
+    "KMF": {
+      "icao": "KMF",
+      "iata": "RQ",
+      "name": "Kam Air",
+      "callsign": "KAMGAR",
+      "country": "Afghanistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "kam air"
+      ]
+    },
+    "KMM": {
+      "icao": "KMM",
+      "iata": "KM",
+      "name": "KM Malta Airlines",
+      "callsign": "MALTA",
+      "country": "Malta",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "km malta",
+        "km malta airlines"
+      ]
+    },
+    "KNA": {
+      "icao": "KNA",
+      "iata": "KY",
+      "name": "Kunming Airlines",
+      "callsign": "KUNMING AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "kunming airlines"
+      ]
+    },
+    "KNE": {
+      "icao": "KNE",
+      "iata": "XY",
+      "name": "flynas",
+      "callsign": "NAS EXPRESS",
+      "country": "Saudi Arabia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flynas",
+        "nas air"
+      ]
+    },
+    "KOR": {
+      "icao": "KOR",
+      "iata": "JS",
+      "name": "Air Koryo",
+      "callsign": "AIR KORYO",
+      "country": "North Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air koryo"
+      ]
+    },
+    "KQA": {
+      "icao": "KQA",
+      "iata": "KQ",
+      "name": "Kenya Airways",
+      "callsign": "KENYA",
+      "country": "Kenya",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "kenya airways"
+      ]
+    },
+    "KRA": {
+      "icao": "KRA",
+      "iata": "KV",
+      "name": "KrasAvia",
+      "callsign": "KRASAVIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "krasavia"
+      ]
+    },
+    "KZR": {
+      "icao": "KZR",
+      "iata": "KC",
+      "name": "Air Astana",
+      "callsign": "ASTANALINE",
+      "country": "Kazakhstan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air astana"
+      ]
+    },
+    "LAA": {
+      "icao": "LAA",
+      "iata": "LN",
+      "name": "Libyan Airlines",
+      "callsign": "LIBAIR",
+      "country": "Libya",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "libyan airlines"
+      ]
+    },
+    "LAB": {
+      "icao": "LAB",
+      "iata": "LK",
+      "name": "Lao Skyway",
+      "callsign": "LAO SKYWAY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lao skyway"
+      ]
+    },
+    "LAM": {
+      "icao": "LAM",
+      "iata": "TM",
+      "name": "LAM Mozambique Airlines",
+      "callsign": "LAM MOZAMBIQUE AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lam mozambique airlines"
+      ]
+    },
+    "LAN": {
+      "icao": "LAN",
+      "iata": "LA",
+      "name": "LATAM Airlines",
+      "callsign": "LAN CHILE",
+      "country": "Chile",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "latam",
+        "latam airlines"
+      ]
+    },
+    "LAO": {
+      "icao": "LAO",
+      "iata": "QV",
+      "name": "Lao Airlines",
+      "callsign": "LAO",
+      "country": "Lao Peoples Democratic Republic",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lao airlines"
+      ]
+    },
+    "LAS": {
+      "icao": "LAS",
+      "iata": "QL",
+      "name": "LASER Airlines",
+      "callsign": "LASER AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "laser airlines"
+      ]
+    },
+    "LBT": {
+      "icao": "LBT",
+      "iata": "BJ",
+      "name": "Nouvelair",
+      "callsign": "NOUVELAIR",
+      "country": "Tunisia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nouvelair",
+        "nouvelair tunisie"
+      ]
+    },
+    "LGL": {
+      "icao": "LGL",
+      "iata": "LG",
+      "name": "Luxair",
+      "callsign": "LUXAIR",
+      "country": "Luxembourg",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "luxair"
+      ]
+    },
+    "LIA": {
+      "icao": "LIA",
+      "iata": "5L",
+      "name": "LIAT20",
+      "callsign": "LIAT20",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "liat20"
+      ]
+    },
+    "LIB": {
+      "icao": "LIB",
+      "iata": "YL",
+      "name": "Libyan Wings",
+      "callsign": "LIBYAN WINGS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "libyan wings"
+      ]
+    },
+    "LIF": {
+      "icao": "LIF",
+      "iata": "GE",
+      "name": "LIFT",
+      "callsign": "LIFT",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lift"
+      ]
+    },
+    "LIN": {
+      "icao": "LIN",
+      "iata": "FC",
+      "name": "Link Airways",
+      "callsign": "LINK AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "link airways"
+      ]
+    },
+    "LJA": {
+      "icao": "LJA",
+      "iata": "LT",
+      "name": "LJ Air",
+      "callsign": "LJ AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lj air"
+      ]
+    },
+    "LKE": {
+      "icao": "LKE",
+      "iata": "8L",
+      "name": "Lucky Air",
+      "callsign": "LUCKY AIR",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lucky air"
+      ]
+    },
+    "LLR": {
+      "icao": "LLR",
+      "iata": "9I",
+      "name": "Alliance Air",
+      "callsign": "ALLIED",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alliance air"
+      ]
+    },
+    "LMU": {
+      "icao": "LMU",
+      "iata": "UJ",
+      "name": "AlMasria",
+      "callsign": "ALMASRIA",
+      "country": "Egypt",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "almasria"
+      ]
+    },
+    "LNE": {
+      "icao": "LNE",
+      "iata": "XL",
+      "name": "LATAM Airlines Ecuador",
+      "callsign": "AEROLANE",
+      "country": "Ecuador",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "latam airlines ecuador",
+        "latam ecuador"
+      ]
+    },
+    "LNI": {
+      "icao": "LNI",
+      "iata": "JT",
+      "name": "Lion Air",
+      "callsign": "LION INTER",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lion air"
+      ]
+    },
+    "LNK": {
+      "icao": "LNK",
+      "iata": "4Z",
+      "name": "Airlink",
+      "callsign": "LINK",
+      "country": "South Africa",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airlink"
+      ]
+    },
+    "LOG": {
+      "icao": "LOG",
+      "iata": "LM",
+      "name": "Loganair",
+      "callsign": "LOGAN",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "loganair"
+      ]
+    },
+    "LOT": {
+      "icao": "LOT",
+      "iata": "LO",
+      "name": "LOT Polish Airlines",
+      "callsign": "LOT",
+      "country": "Poland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lot",
+        "lot polish airlines",
+        "lot - polish airlines"
+      ]
+    },
+    "LPE": {
+      "icao": "LPE",
+      "iata": "LP",
+      "name": "LATAM Airlines Peru",
+      "callsign": "LAN PERU",
+      "country": "Peru",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "latam airlines peru",
+        "latam peru"
+      ]
+    },
+    "LUL": {
+      "icao": "LUL",
+      "iata": "L8",
+      "name": "Lulutai Airlines",
+      "callsign": "LULUTAI AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "lulutai airlines"
+      ]
+    },
+    "LUX": {
+      "icao": "LUX",
+      "iata": "BN",
+      "name": "Luxwing",
+      "callsign": "LUXWING",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "luxwing"
+      ]
+    },
+    "LYX": {
+      "icao": "LYX",
+      "iata": "Y9",
+      "name": "Lynx Air",
+      "callsign": "DAUNTLESS",
+      "country": "Canada",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "lynx air"
+      ]
+    },
+    "LZB": {
+      "icao": "LZB",
+      "iata": "FB",
+      "name": "Bulgaria Air",
+      "callsign": "FLYING BULGARIA",
+      "country": "Bulgaria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bulgaria air"
+      ]
+    },
+    "MAA": {
+      "icao": "MAA",
+      "iata": "2M",
+      "name": "Maya Island Air",
+      "callsign": "MAYA ISLAND AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "maya island air"
+      ]
+    },
+    "MAB": {
+      "icao": "MAB",
+      "iata": "4M",
+      "name": "Mavi Gök Airlines",
+      "callsign": "MAVI GÖK AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mavi gök airlines"
+      ]
+    },
+    "MAC": {
+      "icao": "MAC",
+      "iata": "3O",
+      "name": "Air Arabia Maroc",
+      "callsign": "ARABIA MAROC",
+      "country": "Morocco",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air arabia maroc"
+      ]
+    },
+    "MAD": {
+      "icao": "MAD",
+      "iata": "NR",
+      "name": "Manta Air",
+      "callsign": "MANTA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "manta air"
+      ]
+    },
+    "MAH": {
+      "icao": "MAH",
+      "iata": "KT",
+      "name": "Mahogany Air",
+      "callsign": "MAHOGANY AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mahogany air"
+      ]
+    },
+    "MAI": {
+      "icao": "MAI",
+      "iata": "L6",
+      "name": "Mauritania Airlines",
+      "callsign": "",
+      "country": "Mauritania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mauritania airlines"
+      ]
+    },
+    "MAL": {
+      "icao": "MAL",
+      "iata": "Q2",
+      "name": "Maldivian",
+      "callsign": "MALDIVIAN",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "maldivian"
+      ]
+    },
+    "MAN": {
+      "icao": "MAN",
+      "iata": "7Y",
+      "name": "Mann Yadanarpon Airlines",
+      "callsign": "MANN YADANARPON AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mann yadanarpon airlines"
+      ]
+    },
+    "MAS": {
+      "icao": "MAS",
+      "iata": "MH",
+      "name": "Malaysia Airlines",
+      "callsign": "MALAYSIAN",
+      "country": "Malaysia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "malaysia airlines"
+      ]
+    },
+    "MAU": {
+      "icao": "MAU",
+      "iata": "MK",
+      "name": "Air Mauritius",
+      "callsign": "AIR MAURITIUS",
+      "country": "Mauritius",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air mauritius"
+      ]
+    },
+    "MAY": {
+      "icao": "MAY",
+      "iata": "AL",
+      "name": "Malta Air",
+      "callsign": "MALTA BLUE",
+      "country": "Malta",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "malta air"
+      ]
+    },
+    "MBU": {
+      "icao": "MBU",
+      "iata": "DI",
+      "name": "Marabu Airlines",
+      "callsign": "MARABU",
+      "country": "Estonia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "marabu",
+        "marabu airlines"
+      ]
+    },
+    "MDA": {
+      "icao": "MDA",
+      "iata": "AE",
+      "name": "Mandarin Airlines",
+      "callsign": "MANDARIN",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mandarin airlines"
+      ]
+    },
+    "MDG": {
+      "icao": "MDG",
+      "iata": "MD",
+      "name": "Madagascar Airlines",
+      "callsign": "AIR MADAGASCAR",
+      "country": "Madagascar",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "madagascar airlines"
+      ]
+    },
+    "MEA": {
+      "icao": "MEA",
+      "iata": "ME",
+      "name": "Middle East Airlines",
+      "callsign": "CEDAR JET",
+      "country": "Lebanon",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mea",
+        "middle east airlines"
+      ]
+    },
+    "MED": {
+      "icao": "MED",
+      "iata": "BM",
+      "name": "Medsky Airways",
+      "callsign": "MEDSKY AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "medsky airways"
+      ]
+    },
+    "MFX": {
+      "icao": "MFX",
+      "iata": "C6",
+      "name": "Centrum Air",
+      "callsign": "CENTRUM",
+      "country": "Uzbekistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "centrum air"
+      ]
+    },
+    "MIA": {
+      "icao": "MIA",
+      "iata": "OM",
+      "name": "Miat - Mongolian Airlines",
+      "callsign": "MIAT - MONGOLIAN AIRLINE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "miat - mongolian airlines"
+      ]
+    },
+    "MLA": {
+      "icao": "MLA",
+      "iata": "Q5",
+      "name": "40-Mile Air",
+      "callsign": "MILE-AIR",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "40-mile air"
+      ]
+    },
+    "MLD": {
+      "icao": "MLD",
+      "iata": "9U",
+      "name": "Air Moldova",
+      "callsign": "AIR MOLDOVA",
+      "country": "Moldova",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "air moldova"
+      ]
+    },
+    "MMM": {
+      "icao": "MMM",
+      "iata": "8M",
+      "name": "Myanmar Airways International",
+      "callsign": "ASSIGNMENT POSTPONED",
+      "country": "Myanmar (Burma)",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "myanmar airways international"
+      ]
+    },
+    "MNE": {
+      "icao": "MNE",
+      "iata": "4O",
+      "name": "Air Montenegro",
+      "callsign": "MOUNT EAGLE",
+      "country": "Montenegro",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air montenegro"
+      ]
+    },
+    "MNG": {
+      "icao": "MNG",
+      "iata": "M0",
+      "name": "Aero Mongolia",
+      "callsign": "AERO MONGOLIA",
+      "country": "Mongolia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "aero mongolia"
+      ]
+    },
+    "MON": {
+      "icao": "MON",
+      "iata": "ZB",
+      "name": "Monarch Airlines",
+      "callsign": "MONARCH",
+      "country": "United Kingdom",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "monarch",
+        "monarch airlines"
+      ]
+    },
+    "MPE": {
+      "icao": "MPE",
+      "iata": "5T",
+      "name": "Canadian North",
+      "callsign": "EMPRESS",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "canadian north"
+      ]
+    },
+    "MSC": {
+      "icao": "MSC",
+      "iata": "SM",
+      "name": "Air Cairo",
+      "callsign": "AIR CAIRO",
+      "country": "Egypt",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air cairo"
+      ]
+    },
+    "MSR": {
+      "icao": "MSR",
+      "iata": "MS",
+      "name": "EgyptAir",
+      "callsign": "EGYPTAIR",
+      "country": "Egypt",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "egyptair"
+      ]
+    },
+    "MXA": {
+      "icao": "MXA",
+      "iata": "XN",
+      "name": "Mexicana",
+      "callsign": "MEXICANA",
+      "country": "Mexico",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "mexicana",
+        "mexicana de aviacion",
+        "mexicana de aviación"
+      ]
+    },
+    "MXD": {
+      "icao": "MXD",
+      "iata": "OD",
+      "name": "Batik Air Malaysia",
+      "callsign": "MALINDO",
+      "country": "Malaysia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "batik air malaysia",
+        "malindo air"
+      ]
+    },
+    "MXJ": {
+      "icao": "MXJ",
+      "iata": "MY",
+      "name": "MAXjet",
+      "callsign": "MAX-JET",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "maxjet"
+      ]
+    },
+    "MXY": {
+      "icao": "MXY",
+      "iata": "MX",
+      "name": "Breeze Airways",
+      "callsign": "MOXY",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "breeze",
+        "breeze airways",
+        "moxy"
+      ]
+    },
+    "NAM": {
+      "icao": "NAM",
+      "iata": "IN",
+      "name": "Nam Air",
+      "callsign": "NAM AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nam air"
+      ]
+    },
+    "NBT": {
+      "icao": "NBT",
+      "iata": "N0",
+      "name": "Norse Atlantic Airways",
+      "callsign": "LONGSHIP",
+      "country": "Norway",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "norse atlantic",
+        "norse atlantic airways"
+      ]
+    },
+    "NEA": {
+      "icao": "NEA",
+      "iata": "NA",
+      "name": "Nesma Airlines",
+      "callsign": "NESMA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nesma airlines"
+      ]
+    },
+    "NES": {
+      "icao": "NES",
+      "iata": "NE",
+      "name": "Nesma Airlines",
+      "callsign": "NESMA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nesma airlines"
+      ]
+    },
+    "NEW": {
+      "icao": "NEW",
+      "iata": "E3",
+      "name": "NewGen Airways",
+      "callsign": "NEWGEN AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "newgen airways"
+      ]
+    },
+    "NIA": {
+      "icao": "NIA",
+      "iata": "NP",
+      "name": "Nile Air",
+      "callsign": "NILEBIRD",
+      "country": "Egypt",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nile air"
+      ]
+    },
+    "NIG": {
+      "icao": "NIG",
+      "iata": "6N",
+      "name": "Niger Airlines",
+      "callsign": "NIGER AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "niger airlines"
+      ]
+    },
+    "NKS": {
+      "icao": "NKS",
+      "iata": "NK",
+      "name": "Spirit Airlines",
+      "callsign": "SPIRIT WINGS",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "spirit",
+        "spirit airlines"
+      ]
+    },
+    "NOK": {
+      "icao": "NOK",
+      "iata": "DD",
+      "name": "Nok Air",
+      "callsign": "NOK AIR",
+      "country": "Thailand",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nok air"
+      ]
+    },
+    "NOR": {
+      "icao": "NOR",
+      "iata": "Y7",
+      "name": "NordStar",
+      "callsign": "NORDSTAR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nordstar"
+      ]
+    },
+    "NOS": {
+      "icao": "NOS",
+      "iata": "NO",
+      "name": "Neos",
+      "callsign": "MOONFLOWER",
+      "country": "Italy",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "moonflower",
+        "neos"
+      ]
+    },
+    "NOV": {
+      "icao": "NOV",
+      "iata": "VQ",
+      "name": "Novoair",
+      "callsign": "NOVOAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "novoair"
+      ]
+    },
+    "NOZ": {
+      "icao": "NOZ",
+      "iata": "DY",
+      "name": "Norwegian Air Shuttle",
+      "callsign": "NORDIC",
+      "country": "Norway",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ibk",
+        "nax",
+        "norwegian",
+        "norwegian air shuttle"
+      ]
+    },
+    "NSE": {
+      "icao": "NSE",
+      "iata": "9R",
+      "name": "SATENA",
+      "callsign": "SATENA",
+      "country": "Colombia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "satena"
+      ]
+    },
+    "NSZ": {
+      "icao": "NSZ",
+      "iata": "D8",
+      "name": "Norwegian Air Sweden",
+      "callsign": "REDNOSE",
+      "country": "Sweden",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "norwegian air sweden"
+      ]
+    },
+    "NWA": {
+      "icao": "NWA",
+      "iata": "NW",
+      "name": "Northwest Airlines",
+      "callsign": "NORTHWEST",
+      "country": "United States",
+      "active": false,
+      "merged_into": "DAL",
+      "aliases": [
+        "northwest airlines"
+      ]
+    },
+    "NWL": {
+      "icao": "NWL",
+      "iata": "HW",
+      "name": "North-Wright Airways",
+      "callsign": "NORTHWRIGHT",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "north-wright airways"
+      ]
+    },
+    "NWS": {
+      "icao": "NWS",
+      "iata": "N4",
+      "name": "Nordwind Airlines",
+      "callsign": "NORDWIND",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nordwind airlines"
+      ]
+    },
+    "NYX": {
+      "icao": "NYX",
+      "iata": "OJ",
+      "name": "NyxAir",
+      "callsign": "NYXAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nyxair"
+      ]
+    },
+    "OAL": {
+      "icao": "OAL",
+      "iata": "OA",
+      "name": "Olympic Air",
+      "callsign": "OLYMPIC",
+      "country": "Greece",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "olympic air"
+      ]
+    },
+    "OAW": {
+      "icao": "OAW",
+      "iata": "2L",
+      "name": "Helvetic Airways",
+      "callsign": "HELVETIC",
+      "country": "Switzerland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "helvetic",
+        "helvetic airways"
+      ]
+    },
+    "OKA": {
+      "icao": "OKA",
+      "iata": "BK",
+      "name": "Okay Airways",
+      "callsign": "OKAY AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "okay airways"
+      ]
+    },
+    "OMA": {
+      "icao": "OMA",
+      "iata": "WY",
+      "name": "Oman Air",
+      "callsign": "OMAN AIR",
+      "country": "Oman",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "oman air"
+      ]
+    },
+    "OMS": {
+      "icao": "OMS",
+      "iata": "OV",
+      "name": "SalamAir",
+      "callsign": "MAZOON",
+      "country": "Oman",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "salam air",
+        "salamair"
+      ]
+    },
+    "ONE": {
+      "icao": "ONE",
+      "iata": "O6",
+      "name": "Avianca Brasil",
+      "callsign": "OCEANAIR",
+      "country": "Brazil",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "avianca brasil",
+        "oceanair"
+      ]
+    },
+    "ORB": {
+      "icao": "ORB",
+      "iata": "6O",
+      "name": "Orbest S.A.",
+      "callsign": "ORBEST S.A.",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "orbest s.a."
+      ]
+    },
+    "ORI": {
+      "icao": "ORI",
+      "iata": "OC",
+      "name": "Oriental Air Bridge",
+      "callsign": "ORIENTAL AIR BRIDGE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "oriental air bridge"
+      ]
+    },
+    "OVE": {
+      "icao": "OVE",
+      "iata": "OF",
+      "name": "Overland Airways",
+      "callsign": "OVERLAND AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "overland airways"
+      ]
+    },
+    "PAA": {
+      "icao": "PAA",
+      "iata": "PA",
+      "name": "Pan American World Airways",
+      "callsign": "CLIPPER",
+      "country": "United States",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "pan am",
+        "pan american",
+        "pan american world airways"
+      ]
+    },
+    "PAB": {
+      "icao": "PAB",
+      "iata": "PB",
+      "name": "PAL Airlines",
+      "callsign": "PAL AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pal airlines"
+      ]
+    },
+    "PAC": {
+      "icao": "PAC",
+      "iata": "OP",
+      "name": "Passion Air",
+      "callsign": "PASSION AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "passion air"
+      ]
+    },
+    "PAL": {
+      "icao": "PAL",
+      "iata": "PR",
+      "name": "Philippine Airlines",
+      "callsign": "PHILIPPINE",
+      "country": "Philippines",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "philippine airlines"
+      ]
+    },
+    "PAP": {
+      "icao": "PAP",
+      "iata": "HI",
+      "name": "Papillon Airways",
+      "callsign": "PAPILLON AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "papillon airways"
+      ]
+    },
+    "PAS": {
+      "icao": "PAS",
+      "iata": "P6",
+      "name": "Pascan Aviation",
+      "callsign": "PASCAN AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pascan aviation"
+      ]
+    },
+    "PBD": {
+      "icao": "PBD",
+      "iata": "DP",
+      "name": "Pobeda",
+      "callsign": "POBEDA",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pobeda"
+      ]
+    },
+    "PCO": {
+      "icao": "PCO",
+      "iata": "8P",
+      "name": "Pacific Coastal Airlines",
+      "callsign": "PASCO",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pacific coastal airlines"
+      ]
+    },
+    "PEL": {
+      "icao": "PEL",
+      "iata": "IP",
+      "name": "Pelita Air Service",
+      "callsign": "PELITA AIR SERVICE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pelita air service"
+      ]
+    },
+    "PEN": {
+      "icao": "PEN",
+      "iata": "KS",
+      "name": "PenAir",
+      "callsign": "PENAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "penair"
+      ]
+    },
+    "PEO": {
+      "icao": "PEO",
+      "iata": "PE",
+      "name": "Peoples",
+      "callsign": "PEOPLES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "peoples"
+      ]
+    },
+    "PGT": {
+      "icao": "PGT",
+      "iata": "PC",
+      "name": "Pegasus Airlines",
+      "callsign": "SUNTURK",
+      "country": "Turkey",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pegasus",
+        "pegasus airlines"
+      ]
+    },
+    "PHI": {
+      "icao": "PHI",
+      "iata": "Z2",
+      "name": "Philippines AirAsia",
+      "callsign": "PHILIPPINES AIRASIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "philippines airasia"
+      ]
+    },
+    "PIA": {
+      "icao": "PIA",
+      "iata": "PK",
+      "name": "Pakistan International Airlines",
+      "callsign": "PAKISTAN",
+      "country": "Pakistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "pakistan international airlines",
+        "pia"
+      ]
+    },
+    "PLU": {
+      "icao": "PLU",
+      "iata": "PU",
+      "name": "Plus Ultra",
+      "callsign": "PLUS ULTRA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "plus ultra"
+      ]
+    },
+    "PNG": {
+      "icao": "PNG",
+      "iata": "CG",
+      "name": "PNG Air",
+      "callsign": "PNG AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "png air"
+      ]
+    },
+    "POE": {
+      "icao": "POE",
+      "iata": "PD",
+      "name": "Porter Airlines",
+      "callsign": "PORTER AIR",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "porter",
+        "porter airlines"
+      ]
+    },
+    "POL": {
+      "icao": "POL",
+      "iata": "PI",
+      "name": "Polar Airlines",
+      "callsign": "POLAR AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "polar airlines"
+      ]
+    },
+    "POP": {
+      "icao": "POP",
+      "iata": "HP",
+      "name": "PopulAir",
+      "callsign": "POPULAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "populair"
+      ]
+    },
+    "PRF": {
+      "icao": "PRF",
+      "iata": "PW",
+      "name": "Precision Air",
+      "callsign": "PRECISION AIR",
+      "country": "Tanzania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "precision air"
+      ]
+    },
+    "PRI": {
+      "icao": "PRI",
+      "iata": "PF",
+      "name": "Primera Air",
+      "callsign": "PRIMERA",
+      "country": "Denmark",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "primera air"
+      ]
+    },
+    "PRO": {
+      "icao": "PRO",
+      "iata": "P0",
+      "name": "Proflight Zambia",
+      "callsign": "PROFLIGHT ZAMBIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "proflight zambia"
+      ]
+    },
+    "QAZ": {
+      "icao": "QAZ",
+      "iata": "IQ",
+      "name": "Qazaq Air",
+      "callsign": "QAZAQ AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "qazaq air"
+      ]
+    },
+    "QDA": {
+      "icao": "QDA",
+      "iata": "QW",
+      "name": "Qingdao Airlines",
+      "callsign": "SKY LEGEND",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "qingdao airlines"
+      ]
+    },
+    "QES": {
+      "icao": "QES",
+      "iata": "QB",
+      "name": "Qeshm Air",
+      "callsign": "QESHM AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "qeshm air"
+      ]
+    },
+    "QFA": {
+      "icao": "QFA",
+      "iata": "QF",
+      "name": "Qantas",
+      "callsign": "QANTAS",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "qantas"
+      ]
+    },
+    "QLK": {
+      "icao": "QLK",
+      "iata": "QF",
+      "name": "QantasLink",
+      "callsign": "Q LINK",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "network aviation",
+        "qantaslink"
+      ]
+    },
+    "QTR": {
+      "icao": "QTR",
+      "iata": "QR",
+      "name": "Qatar Airways",
+      "callsign": "QATARI",
+      "country": "Qatar",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "qatar airways"
+      ]
+    },
+    "QXE": {
+      "icao": "QXE",
+      "iata": "QX",
+      "name": "Horizon Air",
+      "callsign": "HORIZON AIR",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "horizon air"
+      ]
+    },
+    "RAA": {
+      "icao": "RAA",
+      "iata": "R4",
+      "name": "Rano Air",
+      "callsign": "RANO AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rano air"
+      ]
+    },
+    "RAE": {
+      "icao": "RAE",
+      "iata": "YS",
+      "name": "Régional",
+      "callsign": "REGIONAL EUROPE",
+      "country": "France",
+      "active": false,
+      "merged_into": "HOP",
+      "aliases": [
+        "regional",
+        "régional"
+      ]
+    },
+    "RAM": {
+      "icao": "RAM",
+      "iata": "AT",
+      "name": "Royal Air Maroc",
+      "callsign": "ROYALAIR MAROC",
+      "country": "Morocco",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "royal air maroc"
+      ]
+    },
+    "RAN": {
+      "icao": "RAN",
+      "iata": "4U",
+      "name": "Rano Air",
+      "callsign": "RANO AIR",
+      "country": "Nigeria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rano air"
+      ]
+    },
+    "RAR": {
+      "icao": "RAR",
+      "iata": "GZ",
+      "name": "Air Rarotonga",
+      "callsign": "",
+      "country": "Cook Islands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air rarotonga"
+      ]
+    },
+    "RBA": {
+      "icao": "RBA",
+      "iata": "BI",
+      "name": "Royal Brunei Airlines",
+      "callsign": "BRUNEI",
+      "country": "Brunei",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "royal brunei airlines"
+      ]
+    },
+    "RBG": {
+      "icao": "RBG",
+      "iata": "E5",
+      "name": "Air Arabia Egypt",
+      "callsign": "",
+      "country": "Egypt",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air arabia egypt"
+      ]
+    },
+    "RED": {
+      "icao": "RED",
+      "iata": "L5",
+      "name": "RED Air",
+      "callsign": "RED AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "red air"
+      ]
+    },
+    "REG": {
+      "icao": "REG",
+      "iata": "8N",
+      "name": "Regional Air",
+      "callsign": "REGIONAL AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "regional air"
+      ]
+    },
+    "REU": {
+      "icao": "REU",
+      "iata": "UU",
+      "name": "Air Austral",
+      "callsign": "REUNION",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air austral"
+      ]
+    },
+    "RGE": {
+      "icao": "RGE",
+      "iata": "RX",
+      "name": "Regent Airways",
+      "callsign": "REGENT",
+      "country": "Bangladesh",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "regent airways"
+      ]
+    },
+    "RIS": {
+      "icao": "RIS",
+      "iata": "4T",
+      "name": "Rise Air",
+      "callsign": "RISE AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rise air"
+      ]
+    },
+    "RJA": {
+      "icao": "RJA",
+      "iata": "RJ",
+      "name": "Royal Jordanian",
+      "callsign": "JORDANIAN",
+      "country": "Jordan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "royal jordanian"
+      ]
+    },
+    "RLA": {
+      "icao": "RLA",
+      "iata": "AN",
+      "name": "Airlinair",
+      "callsign": "AIRLINAIR",
+      "country": "France",
+      "active": false,
+      "merged_into": "HOP",
+      "aliases": [
+        "airlinair"
+      ]
+    },
+    "RLH": {
+      "icao": "RLH",
+      "iata": "DR",
+      "name": "Ruili Airlines",
+      "callsign": "SENDI",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ruili airlines"
+      ]
+    },
+    "RNA": {
+      "icao": "RNA",
+      "iata": "RA",
+      "name": "Nepal Airlines",
+      "callsign": "ROYAL NEPAL",
+      "country": "Nepal",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "nepal airlines"
+      ]
+    },
+    "RON": {
+      "icao": "RON",
+      "iata": "ON",
+      "name": "Our Airline",
+      "callsign": "OUR AIRLINE",
+      "country": "Nauru",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "our airline"
+      ]
+    },
+    "ROT": {
+      "icao": "ROT",
+      "iata": "RO",
+      "name": "TAROM",
+      "callsign": "TAROM",
+      "country": "Romania",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tarom"
+      ]
+    },
+    "ROU": {
+      "icao": "ROU",
+      "iata": "RV",
+      "name": "Air Canada Rouge",
+      "callsign": "ROUGE",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air canada rouge"
+      ]
+    },
+    "RPA": {
+      "icao": "RPA",
+      "iata": "YX",
+      "name": "Republic Airways",
+      "callsign": "BRICKYARD",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "republic airlines",
+        "republic airways"
+      ]
+    },
+    "RPB": {
+      "icao": "RPB",
+      "iata": "P5",
+      "name": "Wingo",
+      "callsign": "AERO REPUBLICA",
+      "country": "Colombia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wingo"
+      ]
+    },
+    "RTL": {
+      "icao": "RTL",
+      "iata": "ST",
+      "name": "Air Thanlwin",
+      "callsign": "ROYAL BIRD",
+      "country": "Myanmar",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air thanlwin"
+      ]
+    },
+    "RUK": {
+      "icao": "RUK",
+      "iata": "RK",
+      "name": "Ryanair UK",
+      "callsign": "BLUEMAX",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "bluemax",
+        "ryanair uk"
+      ]
+    },
+    "RUS": {
+      "icao": "RUS",
+      "iata": "7R",
+      "name": "RusLine",
+      "callsign": "RUSLINE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rusline"
+      ]
+    },
+    "RUT": {
+      "icao": "RUT",
+      "iata": "5R",
+      "name": "Rutaca Airlines",
+      "callsign": "RUTACA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rutaca airlines"
+      ]
+    },
+    "RWD": {
+      "icao": "RWD",
+      "iata": "WB",
+      "name": "RwandAir",
+      "callsign": "RWANDAIR",
+      "country": "Rwanda",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rwandair"
+      ]
+    },
+    "RWZ": {
+      "icao": "RWZ",
+      "iata": "WZ",
+      "name": "Red Wings",
+      "callsign": "AIR RED",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "red wings"
+      ]
+    },
+    "RXA": {
+      "icao": "RXA",
+      "iata": "ZL",
+      "name": "Rex Airlines",
+      "callsign": "REX",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "regional express",
+        "rex",
+        "rex airlines"
+      ]
+    },
+    "RXI": {
+      "icao": "RXI",
+      "iata": "RX",
+      "name": "Riyadh Air",
+      "callsign": "RIYADH AIR",
+      "country": "Saudi Arabia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "riyadh air"
+      ]
+    },
+    "RYR": {
+      "icao": "RYR",
+      "iata": "FR",
+      "name": "Ryanair",
+      "callsign": "RYANAIR",
+      "country": "Ireland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ryanair"
+      ]
+    },
+    "RYS": {
+      "icao": "RYS",
+      "iata": "RR",
+      "name": "Buzz",
+      "callsign": "MAGIC SUN",
+      "country": "Poland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "buzz",
+        "ryanair sun"
+      ]
+    },
+    "RZO": {
+      "icao": "RZO",
+      "iata": "S4",
+      "name": "Azores Airlines",
+      "callsign": "AIR AZORES",
+      "country": "Portugal",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "azores airlines"
+      ]
+    },
+    "SAA": {
+      "icao": "SAA",
+      "iata": "SA",
+      "name": "South African Airways",
+      "callsign": "SPRINGBOK",
+      "country": "South Africa",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "south african airways"
+      ]
+    },
+    "SAB": {
+      "icao": "SAB",
+      "iata": "F2",
+      "name": "Safarilink",
+      "callsign": "SAFARILINK",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "safarilink"
+      ]
+    },
+    "SAF": {
+      "icao": "SAF",
+      "iata": "K3",
+      "name": "Safe Air Company",
+      "callsign": "SAFE AIR COMPANY",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "safe air company"
+      ]
+    },
+    "SAI": {
+      "icao": "SAI",
+      "iata": "PV",
+      "name": "Saint Barth Commuter",
+      "callsign": "SAINT BARTH COMMUTER",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "saint barth commuter"
+      ]
+    },
+    "SAM": {
+      "icao": "SAM",
+      "iata": "OL",
+      "name": "Samoa Airways",
+      "callsign": "SAMOA AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "samoa airways"
+      ]
+    },
+    "SAN": {
+      "icao": "SAN",
+      "iata": "RZ",
+      "name": "SANSA",
+      "callsign": "SANSA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sansa"
+      ]
+    },
+    "SAP": {
+      "icao": "SAP",
+      "iata": "S2",
+      "name": "SAPSAN Airline",
+      "callsign": "SAPSAN AIRLINE",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sapsan airline"
+      ]
+    },
+    "SAS": {
+      "icao": "SAS",
+      "iata": "SK",
+      "name": "SAS Scandinavian Airlines",
+      "callsign": "SCANDINAVIAN",
+      "country": "Sweden",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sas",
+        "sas scandinavian airlines",
+        "scandinavian airlines"
+      ]
+    },
+    "SAT": {
+      "icao": "SAT",
+      "iata": "SP",
+      "name": "SATA Air Açores",
+      "callsign": "SATA",
+      "country": "Portugal",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sata air acores",
+        "sata air açores",
+        "sata - air acores"
+      ]
+    },
+    "SBI": {
+      "icao": "SBI",
+      "iata": "S7",
+      "name": "S7 Airlines",
+      "callsign": "SIBERIAN AIRLINES",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "s7 airlines"
+      ]
+    },
+    "SBS": {
+      "icao": "SBS",
+      "iata": "BB",
+      "name": "Seaborne Airlines",
+      "callsign": "SEABORNE",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "seaborne airlines"
+      ]
+    },
+    "SCX": {
+      "icao": "SCX",
+      "iata": "SY",
+      "name": "Sun Country Airlines",
+      "callsign": "SUN COUNTRY",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sun country",
+        "sun country airlines"
+      ]
+    },
+    "SDE": {
+      "icao": "SDE",
+      "iata": "SR",
+      "name": "Sundair",
+      "callsign": "SUNDAIR",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sundair"
+      ]
+    },
+    "SDM": {
+      "icao": "SDM",
+      "iata": "FV",
+      "name": "Rossiya Airlines",
+      "callsign": "ROSSIYA",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "rossiya",
+        "rossiya airlines"
+      ]
+    },
+    "SEH": {
+      "icao": "SEH",
+      "iata": "GQ",
+      "name": "SKY express",
+      "callsign": "AIR CRETE",
+      "country": "Greece",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sky express"
+      ]
+    },
+    "SEJ": {
+      "icao": "SEJ",
+      "iata": "SG",
+      "name": "SpiceJet",
+      "callsign": "SPICEJET",
+      "country": "India",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "spicejet"
+      ]
+    },
+    "SEP": {
+      "icao": "SEP",
+      "iata": "IS",
+      "name": "Sepehran Airlines",
+      "callsign": "SEPEHRAN AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sepehran airlines"
+      ]
+    },
+    "SEV": {
+      "icao": "SEV",
+      "iata": "D2",
+      "name": "Severstal Avia",
+      "callsign": "SEVERSTAL AVIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "severstal avia"
+      ]
+    },
+    "SEY": {
+      "icao": "SEY",
+      "iata": "HM",
+      "name": "Air Seychelles",
+      "callsign": "SEYCHELLES",
+      "country": "Seychelles",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air seychelles"
+      ]
+    },
+    "SFJ": {
+      "icao": "SFJ",
+      "iata": "7G",
+      "name": "StarFlyer",
+      "callsign": "STARFLYER",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "star flyer",
+        "starflyer"
+      ]
+    },
+    "SFR": {
+      "icao": "SFR",
+      "iata": "FA",
+      "name": "FlySafair",
+      "callsign": "SAFAIR",
+      "country": "South Africa",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "flysafair",
+        "safair"
+      ]
+    },
+    "SHA": {
+      "icao": "SHA",
+      "iata": "SH",
+      "name": "Sharp Airlines",
+      "callsign": "SHARP",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sharp airlines"
+      ]
+    },
+    "SHI": {
+      "icao": "SHI",
+      "iata": "5G",
+      "name": "Shirak Avia",
+      "callsign": "SHIRAK AVIA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "shirak avia"
+      ]
+    },
+    "SHR": {
+      "icao": "SHR",
+      "iata": "N9",
+      "name": "Shree Airlines",
+      "callsign": "SHREE AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "shree airlines"
+      ]
+    },
+    "SHT": {
+      "icao": "SHT",
+      "iata": "BA",
+      "name": "BA Shuttle",
+      "callsign": "SHUTTLE",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ba shuttle",
+        "british airways shuttle"
+      ]
+    },
+    "SIA": {
+      "icao": "SIA",
+      "iata": "SQ",
+      "name": "Singapore Airlines",
+      "callsign": "SINGAPORE",
+      "country": "Singapore",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "singapore airlines"
+      ]
+    },
+    "SJO": {
+      "icao": "SJO",
+      "iata": "IJ",
+      "name": "Spring Japan",
+      "callsign": "",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "spring japan"
+      ]
+    },
+    "SJX": {
+      "icao": "SJX",
+      "iata": "JX",
+      "name": "STARLUX Airlines",
+      "callsign": "STARWALKER",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "starlux",
+        "starlux airlines"
+      ]
+    },
+    "SJY": {
+      "icao": "SJY",
+      "iata": "SJ",
+      "name": "Sriwijaya Air",
+      "callsign": "SRIWIJAYA",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sriwijaya air"
+      ]
+    },
+    "SKA": {
+      "icao": "SKA",
+      "iata": "BQ",
+      "name": "Sky Alps",
+      "callsign": "SKY ALPS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sky alps"
+      ]
+    },
+    "SKB": {
+      "icao": "SKB",
+      "iata": "QN",
+      "name": "Skytrans",
+      "callsign": "SKYTRANS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skytrans"
+      ]
+    },
+    "SKC": {
+      "icao": "SKC",
+      "iata": "DO",
+      "name": "Sky High Aviation Services",
+      "callsign": "SKY HIGH AVIATION SERVIC",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sky high aviation services"
+      ]
+    },
+    "SKD": {
+      "icao": "SKD",
+      "iata": "OW",
+      "name": "Skyward Express",
+      "callsign": "SKYWARD EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skyward express"
+      ]
+    },
+    "SKE": {
+      "icao": "SKE",
+      "iata": "LC",
+      "name": "Skyway Costa Rica",
+      "callsign": "SKYWAY COSTA RICA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skyway costa rica"
+      ]
+    },
+    "SKF": {
+      "icao": "SKF",
+      "iata": "ZA",
+      "name": "Sky Angkor Airlines",
+      "callsign": "SKY ANGKOR AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sky angkor airlines"
+      ]
+    },
+    "SKI": {
+      "icao": "SKI",
+      "iata": "HK",
+      "name": "Skippers Aviation",
+      "callsign": "SKIPPERS AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skippers aviation"
+      ]
+    },
+    "SKU": {
+      "icao": "SKU",
+      "iata": "H2",
+      "name": "SKY Airline",
+      "callsign": "AEROSKY",
+      "country": "Chile",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sky airline"
+      ]
+    },
+    "SKW": {
+      "icao": "SKW",
+      "iata": "OO",
+      "name": "SkyWest Airlines",
+      "callsign": "SKYWEST",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skywest",
+        "skywest airlines"
+      ]
+    },
+    "SKY": {
+      "icao": "SKY",
+      "iata": "BC",
+      "name": "Skymark Airlines",
+      "callsign": "SKYMARK",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "skymark",
+        "skymark airlines"
+      ]
+    },
+    "SLK": {
+      "icao": "SLK",
+      "iata": "MI",
+      "name": "SilkAir",
+      "callsign": "SILKAIR",
+      "country": "Singapore",
+      "active": false,
+      "merged_into": "SIA",
+      "aliases": [
+        "silkair"
+      ]
+    },
+    "SLM": {
+      "icao": "SLM",
+      "iata": "PY",
+      "name": "Surinam Airways",
+      "callsign": "SURINAM",
+      "country": "Suriname",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "surinam airways"
+      ]
+    },
+    "SNJ": {
+      "icao": "SNJ",
+      "iata": "6J",
+      "name": "Solaseed Air",
+      "callsign": "NEWSKY",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "solaseed air"
+      ]
+    },
+    "SOA": {
+      "icao": "SOA",
+      "iata": "2S",
+      "name": "Southwind Airlines",
+      "callsign": "SOUTHWIND AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "southwind airlines"
+      ]
+    },
+    "SOB": {
+      "icao": "SOB",
+      "iata": "SQB",
+      "name": "South Air",
+      "callsign": "SOUTH AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "south air"
+      ]
+    },
+    "SOC": {
+      "icao": "SOC",
+      "iata": "S8",
+      "name": "Sounds Air",
+      "callsign": "SOUNDS AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sounds air"
+      ]
+    },
+    "SOL": {
+      "icao": "SOL",
+      "iata": "IE",
+      "name": "Solomon Airlines",
+      "callsign": "SOLOMON",
+      "country": "Solomon Islands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "solomon airlines"
+      ]
+    },
+    "SOM": {
+      "icao": "SOM",
+      "iata": "SZ",
+      "name": "Somon Air",
+      "callsign": "SOMON AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "somon air"
+      ]
+    },
+    "SOU": {
+      "icao": "SOU",
+      "iata": "9X",
+      "name": "Southern Airways Express",
+      "callsign": "SOUTHERN AIRWAYS EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "southern airways express"
+      ]
+    },
+    "SPM": {
+      "icao": "SPM",
+      "iata": "PJ",
+      "name": "Air Saint Pierre",
+      "callsign": "",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air saint pierre"
+      ]
+    },
+    "SRU": {
+      "icao": "SRU",
+      "iata": "2I",
+      "name": "Star Perú",
+      "callsign": "STAR UP",
+      "country": "Peru",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "star perú"
+      ]
+    },
+    "STA": {
+      "icao": "STA",
+      "iata": "S5",
+      "name": "Star Air",
+      "callsign": "STAR AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "star air"
+      ]
+    },
+    "STK": {
+      "icao": "STK",
+      "iata": "RE",
+      "name": "Stobart Air",
+      "callsign": "STOBART",
+      "country": "Ireland",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "aer arann",
+        "stobart air"
+      ]
+    },
+    "SUA": {
+      "icao": "SUA",
+      "iata": "2R",
+      "name": "Sunlight Air",
+      "callsign": "SUNLIGHT AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sunlight air"
+      ]
+    },
+    "SUB": {
+      "icao": "SUB",
+      "iata": "2U",
+      "name": "Sun d'Or",
+      "callsign": "SUN D'OR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sun d'or"
+      ]
+    },
+    "SUD": {
+      "icao": "SUD",
+      "iata": "SD",
+      "name": "Sudan Airways",
+      "callsign": "SUDANAIR",
+      "country": "Sudan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sudan airways"
+      ]
+    },
+    "SUN": {
+      "icao": "SUN",
+      "iata": "S6",
+      "name": "Sunrise Airways",
+      "callsign": "SUNRISE AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sunrise airways"
+      ]
+    },
+    "SUP": {
+      "icao": "SUP",
+      "iata": "Y8",
+      "name": "Suparna Airlines",
+      "callsign": "SUPARNA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "suparna airlines"
+      ]
+    },
+    "SVA": {
+      "icao": "SVA",
+      "iata": "SV",
+      "name": "Saudia",
+      "callsign": "SAUDIA",
+      "country": "Saudi Arabia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "saudi arabian airlines",
+        "saudia"
+      ]
+    },
+    "SVR": {
+      "icao": "SVR",
+      "iata": "U6",
+      "name": "Ural Airlines",
+      "callsign": "SVERDLOVSK AIR",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ural airlines"
+      ]
+    },
+    "SWA": {
+      "icao": "SWA",
+      "iata": "WN",
+      "name": "Southwest Airlines",
+      "callsign": "SOUTHWEST",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "southwest",
+        "southwest airlines"
+      ]
+    },
+    "SWR": {
+      "icao": "SWR",
+      "iata": "LX",
+      "name": "SWISS",
+      "callsign": "SWISS",
+      "country": "Switzerland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "swiss",
+        "swiss international air lines"
+      ]
+    },
+    "SWR_SR": {
+      "icao": "SWR_SR",
+      "iata": "SR",
+      "name": "Swissair",
+      "callsign": "SWISSAIR",
+      "country": "Switzerland",
+      "active": false,
+      "merged_into": "SWR",
+      "aliases": [
+        "swissair"
+      ]
+    },
+    "SXS": {
+      "icao": "SXS",
+      "iata": "XQ",
+      "name": "SunExpress",
+      "callsign": "SUNEXPRESS",
+      "country": "Turkey",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sun express",
+        "sunexpress"
+      ]
+    },
+    "SYL": {
+      "icao": "SYL",
+      "iata": "R3",
+      "name": "Yakutia Airlines",
+      "callsign": "AIR YAKUTIA",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "yakutia airlines"
+      ]
+    },
+    "SYR": {
+      "icao": "SYR",
+      "iata": "RB",
+      "name": "Syrian Air",
+      "callsign": "SYRIANAIR",
+      "country": "Syria",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "syrian air"
+      ]
+    },
+    "SZN": {
+      "icao": "SZN",
+      "iata": "HC",
+      "name": "Air Sénégal",
+      "callsign": "SENSA",
+      "country": "Senegal",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air senegal",
+        "air sénégal"
+      ]
+    },
+    "SZS": {
+      "icao": "SZS",
+      "iata": "SK",
+      "name": "SAS Connect",
+      "callsign": "SPINNAKER",
+      "country": "Ireland",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sas connect"
+      ]
+    },
+    "TAA": {
+      "icao": "TAA",
+      "iata": "3T",
+      "name": "Tarco Aviation",
+      "callsign": "TARCO AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tarco aviation"
+      ]
+    },
+    "TAB": {
+      "icao": "TAB",
+      "iata": "HH",
+      "name": "Taban Air",
+      "callsign": "TABAN AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "taban air"
+      ]
+    },
+    "TAC": {
+      "icao": "TAC",
+      "iata": "YQ",
+      "name": "TAR Aerolineas",
+      "callsign": "TAR AEROLINEAS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tar aerolineas"
+      ]
+    },
+    "TAG": {
+      "icao": "TAG",
+      "iata": "5U",
+      "name": "TAGAirlines",
+      "callsign": "TAGAIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tagairlines"
+      ]
+    },
+    "TAI": {
+      "icao": "TAI",
+      "iata": "TI",
+      "name": "Tailwind Airlines",
+      "callsign": "TAILWIND AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tailwind airlines"
+      ]
+    },
+    "TAM": {
+      "icao": "TAM",
+      "iata": "JJ",
+      "name": "LATAM Airlines Brasil",
+      "callsign": "TAM",
+      "country": "Brazil",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "latam airlines brasil",
+        "latam brasil"
+      ]
+    },
+    "TAP": {
+      "icao": "TAP",
+      "iata": "TP",
+      "name": "TAP Air Portugal",
+      "callsign": "AIR PORTUGAL",
+      "country": "Portugal",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tap",
+        "tap air portugal",
+        "tap portugal"
+      ]
+    },
+    "TAR": {
+      "icao": "TAR",
+      "iata": "TU",
+      "name": "Tunisair",
+      "callsign": "TUNAIR",
+      "country": "Tunisia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tunisair"
+      ]
+    },
+    "TBA": {
+      "icao": "TBA",
+      "iata": "TV",
+      "name": "Tibet Airlines",
+      "callsign": "TIBET",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tibet airlines"
+      ]
+    },
+    "TCX": {
+      "icao": "TCX",
+      "iata": "MT",
+      "name": "Thomas Cook Airlines",
+      "callsign": "KESTREL",
+      "country": "United Kingdom",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "thomas cook",
+        "thomas cook airlines"
+      ]
+    },
+    "TFL": {
+      "icao": "TFL",
+      "iata": "OR",
+      "name": "TUI fly Netherlands",
+      "callsign": "ORANGE",
+      "country": "Netherlands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "arkefly",
+        "tui fly netherlands",
+        "tuifly netherlands"
+      ]
+    },
+    "TGW": {
+      "icao": "TGW",
+      "iata": "TR",
+      "name": "Scoot",
+      "callsign": "SCOOTER",
+      "country": "Singapore",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "scoot"
+      ]
+    },
+    "TGZ": {
+      "icao": "TGZ",
+      "iata": "A9",
+      "name": "Georgian Airways",
+      "callsign": "TAMAZI",
+      "country": "Georgia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "georgian airways"
+      ]
+    },
+    "THA": {
+      "icao": "THA",
+      "iata": "TG",
+      "name": "Thai Airways International",
+      "callsign": "THAI",
+      "country": "Thailand",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "thai airways",
+        "thai airways international"
+      ]
+    },
+    "THB": {
+      "icao": "THB",
+      "iata": "SL",
+      "name": "Thai Lion Air",
+      "callsign": "THAI LION AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "thai lion air"
+      ]
+    },
+    "THC": {
+      "icao": "THC",
+      "iata": "VZ",
+      "name": "Thai Vietjet Air",
+      "callsign": "THAI VIETJET AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "thai vietjet air"
+      ]
+    },
+    "THD": {
+      "icao": "THD",
+      "iata": "WE",
+      "name": "Thai Smile",
+      "callsign": "THAI SMILE",
+      "country": "Thailand",
+      "active": false,
+      "merged_into": "THA",
+      "aliases": [
+        "thai smile"
+      ]
+    },
+    "THE": {
+      "icao": "THE",
+      "iata": "XJ",
+      "name": "Thai AirAsia X",
+      "callsign": "THAI AIRASIA X",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "thai airasia x"
+      ]
+    },
+    "THT": {
+      "icao": "THT",
+      "iata": "TN",
+      "name": "Air Tahiti Nui",
+      "callsign": "TAHITI AIRLINES",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air tahiti nui"
+      ]
+    },
+    "THY": {
+      "icao": "THY",
+      "iata": "TK",
+      "name": "Turkish Airlines",
+      "callsign": "TURKISH",
+      "country": "Turkey",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "turkish airlines"
+      ]
+    },
+    "TJT": {
+      "icao": "TJT",
+      "iata": "T7",
+      "name": "Twin Jet",
+      "callsign": "TWINJET",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "twin jet",
+        "twinjet"
+      ]
+    },
+    "TKJ": {
+      "icao": "TKJ",
+      "iata": "VF",
+      "name": "AJet",
+      "callsign": "ANADOLUJET",
+      "country": "Turkey",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ajet",
+        "anadolujet"
+      ]
+    },
+    "TNU": {
+      "icao": "TNU",
+      "iata": "8B",
+      "name": "TransNusa",
+      "callsign": "TRANSNUSA",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "transnusa"
+      ]
+    },
+    "TOM": {
+      "icao": "TOM",
+      "iata": "BY",
+      "name": "TUI Airways",
+      "callsign": "TOMJET",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tui airways",
+        "tui uk"
+      ]
+    },
+    "TPC": {
+      "icao": "TPC",
+      "iata": "TY",
+      "name": "Air Caledonie",
+      "callsign": "AIRCAL",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air caledonie"
+      ]
+    },
+    "TRA": {
+      "icao": "TRA",
+      "iata": "HV",
+      "name": "Transavia",
+      "callsign": "TRANSAVIA",
+      "country": "Netherlands",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "transavia",
+        "transavia airlines",
+        "transavia holland"
+      ]
+    },
+    "TRB": {
+      "icao": "TRB",
+      "iata": "TJ",
+      "name": "Tradewind Aviation",
+      "callsign": "TRADEWIND AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tradewind aviation"
+      ]
+    },
+    "TRC": {
+      "icao": "TRC",
+      "iata": "C3",
+      "name": "Trade Air",
+      "callsign": "TRADE AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "trade air"
+      ]
+    },
+    "TRD": {
+      "icao": "TRD",
+      "iata": "TGY",
+      "name": "Trans Guyana Airways",
+      "callsign": "TRANS GUYANA AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "trans guyana airways"
+      ]
+    },
+    "TRI": {
+      "icao": "TRI",
+      "iata": "IL",
+      "name": "Trigana Air",
+      "callsign": "TRIGANA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "trigana air"
+      ]
+    },
+    "TRO": {
+      "icao": "TRO",
+      "iata": "9N",
+      "name": "Tropic Air",
+      "callsign": "TROPIC AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tropic air"
+      ]
+    },
+    "TSC": {
+      "icao": "TSC",
+      "iata": "TS",
+      "name": "Air Transat",
+      "callsign": "AIR TRANSAT",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air transat"
+      ]
+    },
+    "TSO": {
+      "icao": "TSO",
+      "iata": "UN",
+      "name": "Transaero Airlines",
+      "callsign": "TRANSAERO",
+      "country": "Russia",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "transaero",
+        "transaero airlines"
+      ]
+    },
+    "TTW": {
+      "icao": "TTW",
+      "iata": "IT",
+      "name": "Tigerair Taiwan",
+      "callsign": "SMART CAT",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tigerair taiwan"
+      ]
+    },
+    "TUA": {
+      "icao": "TUA",
+      "iata": "T5",
+      "name": "Turkmenistan Airlines",
+      "callsign": "TURKMENISTAN",
+      "country": "Turkmenistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "turkmenistan airlines"
+      ]
+    },
+    "TUI": {
+      "icao": "TUI",
+      "iata": "X3",
+      "name": "TUIfly",
+      "callsign": "TUIJET",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tui fly germany",
+        "tuifly",
+        "tui fly deutschland"
+      ]
+    },
+    "TUN": {
+      "icao": "TUN",
+      "iata": "UG",
+      "name": "Tunisair Express",
+      "callsign": "TUNISAIR EXPRESS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "tunisair express"
+      ]
+    },
+    "TUR": {
+      "icao": "TUR",
+      "iata": "T9",
+      "name": "Turpial Airlines",
+      "callsign": "TURPIAL AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "turpial airlines"
+      ]
+    },
+    "TVF": {
+      "icao": "TVF",
+      "iata": "TO",
+      "name": "Transavia France",
+      "callsign": "FRANCE SOLEIL",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "france soleil",
+        "transavia france"
+      ]
+    },
+    "TVS": {
+      "icao": "TVS",
+      "iata": "QS",
+      "name": "Smartwings",
+      "callsign": "SKYTRAVEL",
+      "country": "Czechia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "smartwings"
+      ]
+    },
+    "TWA": {
+      "icao": "TWA",
+      "iata": "TW",
+      "name": "Trans World Airlines",
+      "callsign": "TWA",
+      "country": "United States",
+      "active": false,
+      "merged_into": "AAL",
+      "aliases": [
+        "trans world airlines",
+        "twa"
+      ]
+    },
+    "TWB": {
+      "icao": "TWB",
+      "iata": "TW",
+      "name": "T'way Air",
+      "callsign": "TEEWAY",
+      "country": "South Korea",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "t'way air",
+        "tway air",
+        "t´way air"
+      ]
+    },
+    "TZP": {
+      "icao": "TZP",
+      "iata": "ZG",
+      "name": "ZIPAIR Tokyo",
+      "callsign": "ZIPPY",
+      "country": "Japan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "zipair",
+        "zipair tokyo"
+      ]
+    },
+    "UAE": {
+      "icao": "UAE",
+      "iata": "EK",
+      "name": "Emirates",
+      "callsign": "EMIRATES",
+      "country": "United Arab Emirates",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "emirates"
+      ]
+    },
+    "UAL": {
+      "icao": "UAL",
+      "iata": "UA",
+      "name": "United Airlines",
+      "callsign": "UNITED",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "united",
+        "united airlines"
+      ]
+    },
+    "UBA": {
+      "icao": "UBA",
+      "iata": "UB",
+      "name": "Myanmar National Airlines",
+      "callsign": "UNIONAIR",
+      "country": "Myanmar (Burma)",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "myanmar national airlines"
+      ]
+    },
+    "UBT": {
+      "icao": "UBT",
+      "iata": "Z0",
+      "name": "Norse Atlantic UK",
+      "callsign": "BLUETAIL",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "norse atlantic uk"
+      ]
+    },
+    "UEA": {
+      "icao": "UEA",
+      "iata": "EU",
+      "name": "Chengdu Airlines",
+      "callsign": "UNITED EAGLE",
+      "country": "China",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "chengdu airlines"
+      ]
+    },
+    "UGA": {
+      "icao": "UGA",
+      "iata": "UR",
+      "name": "Uganda Airlines",
+      "callsign": "UGANDA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "uganda airlines"
+      ]
+    },
+    "UIA": {
+      "icao": "UIA",
+      "iata": "B7",
+      "name": "UNI Air",
+      "callsign": "GLORY",
+      "country": "Taiwan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "uni air"
+      ]
+    },
+    "UNI": {
+      "icao": "UNI",
+      "iata": "UN",
+      "name": "United Nigeria Airlines",
+      "callsign": "UNITED NIGERIA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "united nigeria airlines"
+      ]
+    },
+    "UPS": {
+      "icao": "UPS",
+      "iata": "5X",
+      "name": "UPS Airlines",
+      "callsign": "UPS",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ups",
+        "ups airlines"
+      ]
+    },
+    "URA": {
+      "icao": "URA",
+      "iata": "UD",
+      "name": "UR Airlines",
+      "callsign": "UR AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ur airlines"
+      ]
+    },
+    "USB": {
+      "icao": "USB",
+      "iata": "BS",
+      "name": "US-Bangla Airlines",
+      "callsign": "US-BANGLA AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "us-bangla airlines"
+      ]
+    },
+    "UTA": {
+      "icao": "UTA",
+      "iata": "UT",
+      "name": "UTair",
+      "callsign": "UTAIR",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "utair"
+      ]
+    },
+    "UTY": {
+      "icao": "UTY",
+      "iata": "QQ",
+      "name": "Alliance Airlines",
+      "callsign": "UNITY",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "alliance airlines"
+      ]
+    },
+    "UVT": {
+      "icao": "UVT",
+      "iata": "RT",
+      "name": "UVT Aero",
+      "callsign": "UVT AERO",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "uvt aero"
+      ]
+    },
+    "UZB": {
+      "icao": "UZB",
+      "iata": "HY",
+      "name": "Uzbekistan Airways",
+      "callsign": "UZBEK",
+      "country": "Uzbekistan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "uzbekistan airways"
+      ]
+    },
+    "VAL": {
+      "icao": "VAL",
+      "iata": "VK",
+      "name": "ValueJet",
+      "callsign": "VALUEJET",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "valuejet"
+      ]
+    },
+    "VBW": {
+      "icao": "VBW",
+      "iata": "2J",
+      "name": "Air Burkina",
+      "callsign": "BURKINA",
+      "country": "Burkina Faso",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air burkina"
+      ]
+    },
+    "VCV": {
+      "icao": "VCV",
+      "iata": "V0",
+      "name": "Conviasa",
+      "callsign": "CONVIASA",
+      "country": "Venezuela",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "conviasa"
+      ]
+    },
+    "VIE": {
+      "icao": "VIE",
+      "iata": "VU",
+      "name": "Vietravel Airlines",
+      "callsign": "VIETRAVEL AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "vietravel airlines"
+      ]
+    },
+    "VIL": {
+      "icao": "VIL",
+      "iata": "VP",
+      "name": "Villa Air",
+      "callsign": "VILLA AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "villa air"
+      ]
+    },
+    "VIR": {
+      "icao": "VIR",
+      "iata": "VS",
+      "name": "Virgin Atlantic",
+      "callsign": "VIRGIN",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "virgin atlantic"
+      ]
+    },
+    "VIV": {
+      "icao": "VIV",
+      "iata": "VB",
+      "name": "VivaAerobus",
+      "callsign": "AEROENLACES",
+      "country": "Mexico",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "viva",
+        "viva aerobus",
+        "vivaaerobus"
+      ]
+    },
+    "VJC": {
+      "icao": "VJC",
+      "iata": "VJ",
+      "name": "VietJet Air",
+      "callsign": "VIETJETAIR",
+      "country": "Vietnam",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "vietjet",
+        "vietjet air"
+      ]
+    },
+    "VKG": {
+      "icao": "VKG",
+      "iata": "DK",
+      "name": "Sunclass Airlines",
+      "callsign": "VIKING",
+      "country": "Denmark",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "sunclass",
+        "sunclass airlines"
+      ]
+    },
+    "VLG": {
+      "icao": "VLG",
+      "iata": "VY",
+      "name": "Vueling",
+      "callsign": "VUELING",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "vueling",
+        "vueling airlines"
+      ]
+    },
+    "VLH": {
+      "icao": "VLH",
+      "iata": "VL",
+      "name": "Lufthansa City Airlines",
+      "callsign": "CITY AIR",
+      "country": "Germany",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "city airlines",
+        "lufthansa city",
+        "lufthansa city airlines"
+      ]
+    },
+    "VLK": {
+      "icao": "VLK",
+      "iata": "XF",
+      "name": "Vladivostok Air",
+      "callsign": "VLADAIR",
+      "country": "Russia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "vladivostok air"
+      ]
+    },
+    "VOE": {
+      "icao": "VOE",
+      "iata": "V7",
+      "name": "Volotea",
+      "callsign": "VOLOTEA",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "volotea",
+        "volotea airways"
+      ]
+    },
+    "VOI": {
+      "icao": "VOI",
+      "iata": "Y4",
+      "name": "Volaris",
+      "callsign": "VOLARIS",
+      "country": "Mexico",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "volaris"
+      ]
+    },
+    "VOL": {
+      "icao": "VOL",
+      "iata": "Q6",
+      "name": "Volaris Costa Rica",
+      "callsign": "VOLARIS COSTA RICA",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "volaris costa rica"
+      ]
+    },
+    "VOS": {
+      "icao": "VOS",
+      "iata": "N3",
+      "name": "Volaris El Salvador",
+      "callsign": "VOLSAL",
+      "country": "El Salvador",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "volaris el salvador"
+      ]
+    },
+    "VOZ": {
+      "icao": "VOZ",
+      "iata": "VA",
+      "name": "Virgin Australia",
+      "callsign": "VELOCITY",
+      "country": "Australia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "virgin australia"
+      ]
+    },
+    "VRD": {
+      "icao": "VRD",
+      "iata": "VX",
+      "name": "Virgin America",
+      "callsign": "REDWOOD",
+      "country": "United States",
+      "active": false,
+      "merged_into": "ASA",
+      "aliases": [
+        "redwood",
+        "virgin america"
+      ]
+    },
+    "VRE": {
+      "icao": "VRE",
+      "iata": "HF",
+      "name": "Air Côte d'Ivoire",
+      "callsign": "COTE D'IVOIRE",
+      "country": "Ivory Coast",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air cote d'ivoire",
+        "air côte d'ivoire",
+        "air cote divoire"
+      ]
+    },
+    "VSV": {
+      "icao": "VSV",
+      "iata": "DV",
+      "name": "SCAT Airlines",
+      "callsign": "VLASTA",
+      "country": "Kazakhstan",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "scat air",
+        "scat airlines"
+      ]
+    },
+    "VTA": {
+      "icao": "VTA",
+      "iata": "VT",
+      "name": "Air Tahiti",
+      "callsign": "AIR TAHITI",
+      "country": "France",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "air tahiti"
+      ]
+    },
+    "VTI": {
+      "icao": "VTI",
+      "iata": "UK",
+      "name": "Vistara",
+      "callsign": "VISTARA",
+      "country": "India",
+      "active": false,
+      "merged_into": "AIC",
+      "aliases": [
+        "tata sia",
+        "vistara"
+      ]
+    },
+    "VXP": {
+      "icao": "VXP",
+      "iata": "XP",
+      "name": "Avelo Airlines",
+      "callsign": "AVELO",
+      "country": "United States",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "ara",
+        "avelo",
+        "avelo airlines"
+      ]
+    },
+    "WAS": {
+      "icao": "WAS",
+      "iata": "WP",
+      "name": "Wasaya Airways",
+      "callsign": "WASAYA AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wasaya airways"
+      ]
+    },
+    "WES": {
+      "icao": "WES",
+      "iata": "WV",
+      "name": "Westair Aviation",
+      "callsign": "WESTAIR AVIATION",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "westair aviation"
+      ]
+    },
+    "WFL": {
+      "icao": "WFL",
+      "iata": "2W",
+      "name": "World2Fly",
+      "callsign": "BLUE WORLD",
+      "country": "Spain",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "world2fly"
+      ]
+    },
+    "WIF": {
+      "icao": "WIF",
+      "iata": "WF",
+      "name": "Widerøe",
+      "callsign": "WIDEROE",
+      "country": "Norway",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wideroe",
+        "widerøe"
+      ]
+    },
+    "WIN": {
+      "icao": "WIN",
+      "iata": "WM",
+      "name": "Winair",
+      "callsign": "WINAIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "winair"
+      ]
+    },
+    "WJA": {
+      "icao": "WJA",
+      "iata": "WS",
+      "name": "WestJet",
+      "callsign": "WESTJET",
+      "country": "Canada",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "westjet"
+      ]
+    },
+    "WMT": {
+      "icao": "WMT",
+      "iata": "W4",
+      "name": "Wizz Air Malta",
+      "callsign": "WIZZ MALTA",
+      "country": "Malta",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wizz air malta"
+      ]
+    },
+    "WON": {
+      "icao": "WON",
+      "iata": "IW",
+      "name": "Wings Air",
+      "callsign": "WINGS ABADI",
+      "country": "Indonesia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wings air"
+      ]
+    },
+    "WOR": {
+      "icao": "WOR",
+      "iata": "3P",
+      "name": "World2Fly Portugal",
+      "callsign": "WORLD2FLY PORTUGAL",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "world2fly portugal"
+      ]
+    },
+    "WOW": {
+      "icao": "WOW",
+      "iata": "WW",
+      "name": "WOW air",
+      "callsign": "WOW AIR",
+      "country": "Iceland",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "wow air"
+      ]
+    },
+    "WUA": {
+      "icao": "WUA",
+      "iata": "WU",
+      "name": "Wizz Air Ukraine",
+      "callsign": "WIZZBUL",
+      "country": "Ukraine",
+      "active": false,
+      "merged_into": "WZZ",
+      "aliases": [
+        "wizz air ukraine"
+      ]
+    },
+    "WUK": {
+      "icao": "WUK",
+      "iata": "W9",
+      "name": "Wizz Air UK",
+      "callsign": "WIZZ GO",
+      "country": "United Kingdom",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wizz air uk"
+      ]
+    },
+    "WZZ": {
+      "icao": "WZZ",
+      "iata": "W6",
+      "name": "Wizz Air",
+      "callsign": "WIZZ AIR",
+      "country": "Hungary",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "wizz air",
+        "wizzair"
+      ]
+    },
+    "XAX": {
+      "icao": "XAX",
+      "iata": "D7",
+      "name": "AirAsia X",
+      "callsign": "XANADU",
+      "country": "Malaysia",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "airasia x"
+      ]
+    },
+    "XLF": {
+      "icao": "XLF",
+      "iata": "SE",
+      "name": "XL Airways France",
+      "callsign": "STARWAY",
+      "country": "France",
+      "active": false,
+      "merged_into": "",
+      "aliases": [
+        "xl airways",
+        "xl airways france"
+      ]
+    },
+    "YAM": {
+      "icao": "YAM",
+      "iata": "YC",
+      "name": "Yamal Airlines",
+      "callsign": "YAMAL AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "yamal airlines"
+      ]
+    },
+    "YET": {
+      "icao": "YET",
+      "iata": "YT",
+      "name": "Yeti Airlines",
+      "callsign": "YETI AIRLINES",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "yeti airlines"
+      ]
+    },
+    "ZAI": {
+      "icao": "ZAI",
+      "iata": "7Z",
+      "name": "Z Air",
+      "callsign": "Z AIR",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "z air"
+      ]
+    },
+    "ZAM": {
+      "icao": "ZAM",
+      "iata": "ZN",
+      "name": "Zambia Airways",
+      "callsign": "ZAMBIA AIRWAYS",
+      "country": "",
+      "active": true,
+      "merged_into": "",
+      "aliases": [
+        "zambia airways"
+      ]
+    }
+  },
+  "defunct_name_patterns": [
+    "aigle azur",
+    "air berlin",
+    "airberlin",
+    "alitalia",
+    "thomas cook",
+    "flybe",
+    "monarch airlines",
+    "wow air",
+    "germanwings",
+    "adria airways",
+    "air italy",
+    "meridiana",
+    "transaero",
+    "jet airways",
+    "vistara",
+    "us airways",
+    "virgin america",
+    "czech airlines",
+    "air malta",
+    "xl airways",
+    "air moldova",
+    "dragonair",
+    "cathay dragon",
+    "silkair",
+    "thai smile",
+    "blue air",
+    "interjet",
+    "oceanair",
+    "avianca brasil",
+    "lan argentina",
+    "kingfisher",
+    "british midland",
+    "bmibaby",
+    "germania",
+    "airlinair",
+    "brit air",
+    "lynx air",
+    "bonza",
+    "regent airways",
+    "malev",
+    "malév",
+    "spanair",
+    "eurofly",
+    "cobalt air",
+    "primera air",
+    "stobart air",
+    "aerosvit",
+    "wizz air ukraine",
+    "intersky",
+    "air mediterranee",
+    "air méditerranée",
+    "hex'air",
+    "aerocondor",
+    "moskovia",
+    "air armenia",
+    "salzburg arrows",
+    "air one",
+    "air lituanica",
+    "maastricht airlines",
+    "skywork airlines",
+    "thomsonfly",
+    "corsairfly",
+    "corse-mediterranee",
+    "sata international",
+    "tam brazilian airlines",
+    "lan airlines",
+    "air sinai"
+  ]
+}

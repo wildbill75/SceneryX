@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Missed-Approach Climb Crest: Good Airman Decision -->
+        <polygon points="32,5 55,16 55,40 32,59 9,40 9,16" fill="#14382D" stroke="#FCD34D" stroke-width="2.3" stroke-linejoin="round"/>
+        <polygon points="32,11 49,20 49,38 32,53 15,38 15,20" fill="#0A1E19"/>
+        <!-- Runway Datum -->
+        <line x1="19" y1="43" x2="45" y2="43" stroke="#64748B" stroke-width="2.2" stroke-linecap="round"/>
+        <!-- Disciplined Go-Around Pull-Up Arrow -->
+        <path d="M20,37 L29,37 Q34,37 37,31 L43,19" stroke="#FCD34D" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <polyline points="36,20 43,18 45,25" stroke="#FCD34D" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

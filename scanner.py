@@ -5,7 +5,7 @@ import re
 
 # Edition Configuration Flag (True = SceneryX Lite funnel edition, False = SceneryX Pro full edition)
 IS_LITE = False
-APP_VERSION = "LITE_1.2.0" if IS_LITE else "PRO_1.2.0"
+APP_VERSION = "LITE_2.0.0" if IS_LITE else "PRO_2.0.0"
 
 def get_resource_file_path(filename):
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
@@ -14,7 +14,7 @@ def get_resource_file_path(filename):
 
 AIRPORT_DB_PATH = get_resource_file_path("airports.json")
 def get_user_data_dir():
-    appdata = os.environ.get('APPDATA')
+    appdata = os.environ.get('APPDATA') or os.environ.get('LOCALAPPDATA')
     if not appdata:
         appdata = os.path.expanduser('~')
     user_dir = os.path.join(appdata, 'SceneryX')
@@ -199,57 +199,139 @@ def sanitize_content_xml_files():
             pass
 
 
-# Auto-migrate any existing legacy config files from local executable folder to %APPDATA%/SceneryX/
-for filename, target_path in [
-    ("settings.json", SETTINGS_JSON_PATH),
-    ("ratings.json", RATINGS_JSON_PATH),
-    ("custom_prices.json", CUSTOM_PRICES_JSON_PATH),
-    ("library_snapshot.json", SNAPSHOT_JSON_PATH),
-    ("installed_airports.json", OUTPUT_JSON_PATH)
-]:
-    local_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
-    if os.path.exists(local_path) and not os.path.exists(target_path):
-        try:
-            import shutil
-            shutil.copy2(local_path, target_path)
-        except Exception:
-            pass
+# Auto-migrate any existing legacy config files from local dev folder to %APPDATA%/SceneryX/
+if not getattr(sys, 'frozen', False):
+    for filename, target_path in [
+        ("settings.json", SETTINGS_JSON_PATH),
+        ("ratings.json", RATINGS_JSON_PATH),
+        ("custom_prices.json", CUSTOM_PRICES_JSON_PATH),
+        ("library_snapshot.json", SNAPSHOT_JSON_PATH),
+        ("installed_airports.json", OUTPUT_JSON_PATH)
+    ]:
+        local_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), filename)
+        if os.path.exists(local_path) and not os.path.exists(target_path):
+            try:
+                import shutil
+                shutil.copy2(local_path, target_path)
+            except Exception:
+                pass
 
 COMMERCIAL_PAYWARE_VENDORS = {
     # Major Publishers & Stores
-    'orbx', 'orbxdirect', 'contrail', 'inibuilds', 'inimanager', 'aerosoft', 'aerosoftone',
+    'orbx', 'orbxdirect', 'contrail', 'inibuilds', 'ini-builds', 'inimanager', 'aerosoft', 'aerosoftone', 'aerosoft one',
     'justflight', 'just flight', 'simmarket', 'flightsimto_store', 'flightsimto store',
-    
-    # Tier-1 & Tier-2 Scenery Studios
+
+    # Tier-1, Tier-2 & Regional Commercial Scenery Studios (Global + Asia-Pacific + Oceania)
+    'cloudsurf', 'cloudsurfasia', 'cloudsurf asia', 'cloudsurf asia simulations',
+    'siamflight', 'siam flight',
+    'wf scenery studio', 'wfscenery', 'wfscenery studio', 'wf scenery', 'wfss',
+    'technobrain', 'techno brain', 'fs20-technobrain',
+    'bdoaviation', 'bdo aviation',
+    'samscene3d', 'samscene',
+    'taimodels', 'tai models',
+    'pacific islands simulation', 'pacsim', 'islandsim',
+    'auscene', 'au scene',
+    'nzasimulations', 'nza simulations', 'nza',
+    'impulse simulations', 'impulse simulation', 'impulserc',
+    'sxad',
+    '29palms', '29 palms', '29palms scenery design',
     'simdesigngroup', 'sim design group', 'sdg', 'simdesigngroup-airport',
     'dominicdesignteam', 'dominic design team', 'dominic design', 'ddt',
     'flytampa', 'flytampa-amsterdam', 'flightbeam', 'flightbeam studios', 'fsdreamteam', 'fsdt',
-    'drzewieckidesign', 'drzewiecki', 'pyreegue', 'pyreegue dev co', 'mkstudios', 'mk-studios',
-    'gaya', 'gaya simulations', 'latinvfr', 'lvfr', 'uk2000', 'uk2000scenery', 'pilotplus', 'pilot plus',
-    'justsim', 'francevfr', 'france vfr', 'deimosinc', 'deimos inc', 'deimos', 'bmw', 'bmw scenery',
-    'amsim', 'fsx3d', 'lhsimulations', 'pilotexperiencesim', 'pilot experience sim', 'tailstrike',
-    'tailstrike designs', 'taburet', 'regesim', 'sea front simulations', 'verticalsim', 'samscene3d',
-    'samscene', 'boundless', 'macco', 'macco simulations', 'fsdg', 'tdm scenery design', 'sim-wings', 'simwings', 'sim_wings',
-    'redwing', 'redwingsim', 'redwing simulations', 'jetstream', 'jetstream designs',
-    'slh', 'slhsimdesigns', 'slh_sim_designs', 'slh sim designs', 'fly2high', 'northernsky', 'northern sky',
-    'feelthere', 'tropicalsim', 'bmworld', 'bmworld & amsim', 'noolaero', 'nool', 'impulse simulation',
-    'impulserc', 'magmexico', 'pazscenery', 'barelli', 'barelli msfs', 'pacific islands simulation', 'pacsim',
-    'wf scenery studio', 'wfscenery', 'wfscenery studio', 'imaginesim', 'taxi2gate', 't2g',
-    'vividvis', 'vivid visual', 'flightsim development group', 'beautiful model of the world', 'bmtw',
+    'drzewieckidesign', 'drzewiecki', 'drzewiecki design',
+    'pyreegue', 'pyreegue dev co',
+    'mkstudios', 'mk-studios', 'mk studios',
+    'gaya', 'gaya simulations', 'gaya-simulations', 'gayasimulations',
+    'latinvfr', 'lvfr', 'latinwings',
+    'uk2000', 'uk2000scenery', 'pilotplus', 'pilot plus',
+    'justsim', 'just sim',
+    'francevfr', 'france vfr',
+    'deimosinc', 'deimos inc', 'deimos',
+    'bmw', 'bmw scenery', 'bmworld', 'bmworld & amsim', 'beautiful model of the world', 'bmtw',
+    'amsim', 'fsx3d', 'lhsimulations',
+    'pilotexperiencesim', 'pilot experience sim', 'pesim',
+    'tailstrike', 'tailstrike designs', 'taburet', 'regesim', 'sea front simulations',
+    'verticalsim', 'vertical sim',
+    'boundless', 'macco', 'macco simulations', 'fsdg', 'flightsim development group',
+    'tdm scenery design', 'sim-wings', 'simwings', 'sim_wings',
+    'redwing', 'redwingsim', 'redwing simulations',
+    'jetstream', 'jetstream designs',
+    'slh', 'slhsimdesigns', 'slh_sim_designs', 'slh sim designs',
+    'fly2high', 'northernsky', 'northern sky', 'northern sky studio',
+    'feelthere', 'tropicalsim', 'tropical sim', 'noolaero', 'nool',
+    'magmexico', 'pazscenery', 'barelli', 'barelli msfs',
+    'imaginesim', 'taxi2gate', 't2g',
+    'vividvis', 'vivid visual',
     'axonos', 'rdpreset', 'rdpresets', 'finch', 'finch simulation', 'dreamscenery', 'b4real',
     'x-codr', 'xcodr', 'godzone', 'chudoba', 'chudoba design', 'richard neswold', 'shining',
     'flightsim studio', 'fss', 'stardust', 'stardust simulations', 'skiathos', 'niels', 'rwytack',
     'rwy26', 'rwy26 simulations', 'flyingscenery', 'flying scenery', 'skyline simulations',
     'fsimstudio', 'fsimstudios', 'fs painter', 'skyport', 'skyport design', 'designworks',
-    'airworthy designs', 'digital design', 'funner2010', 'prealistic', 'perfect flight',
+    'airworthy designs', 'digital design', 'digitaldesign', 'funner2010', 'prealistic', 'perfect flight',
     'chilek', 'chilek scenery', 'mexicoovfr', 'mexico vfr', 'southsim', 'southsimulations',
     'scenerytr', 'scenerytrdesign', 'scenerytr design', 'scenery tr', 'agsim', 'ag-sim', 'st-designs',
     'pyszny', 'pyszny design', 'geardown', 'geardown simulations', 'vabb', 'vabb design',
     'rodriguez', 'rodriguez scenery', 'aliens', 'aliens simulations', 'aerobask', 'flyer',
-    'bksim', 'shd', 'nemo', 'pilotg', 'rara-avis', 'aerodesigns', 'darkscenery', 'dark scenery'
+    'bksim', 'shd', 'nemo', 'pilotg', 'rara-avis', 'aerodesigns', 'darkscenery', 'dark scenery',
+    'romandesign', 'roman design', 'pksim', 'pk sim', 'vpilotdesigns',
+    'mmsimulations', 'mm simulations', "m'm simulations", 'mm-simulations', 'm-m-simulations', 'mmsim', "m'm", 'mm',
+    'simbitworld', 'bravoairspace', 'dcscenerydesign', 'fsxcenery', 'mxidesign', 'mxi design', 'sierrasim',
+    'flightfx', 'ffx', 'shortfinal', 'shortfinal design', 'sfd',
+    'burningbluedesign', 'burning blue design', 'burning blue',
+    'iniscene', 'ini-scene', 'ini scene', 'stairport', 'stairport sceneries',
+    'sofly', 'glideslope', 'glideslope pro', 'onfinal', 'onfinal studio',
+    'vidandesign', 'vidan design', 'simnord', 'dreamflight', 'dreamflight studios',
+    'aurascenery', 'aura scenery', 'cli4d', 'cli4d designs',
+    'rfscenerybuilding', 'rfscenery', 'simaddons', 'mpscenery', 'mp scenery',
+    'nyerges', 'nyerges design', 'vsim', 'ddesign'
 }
 
 VENDOR_MAP = {
+    'cloudsurfasia': 'Cloudsurf Asia Simulations',
+    'cloudsurf asia': 'Cloudsurf Asia Simulations',
+    'cloudsurf': 'Cloudsurf Asia Simulations',
+    'siamflight': 'SiamFlight',
+    'siam flight': 'SiamFlight',
+    'technobrain': 'TechnoBrain',
+    'techno brain': 'TechnoBrain',
+    'bdoaviation': 'BDOaviation',
+    'bdo aviation': 'BDOaviation',
+    'taimodels': 'TaiModels',
+    'tai models': 'TaiModels',
+    'pacsim': 'PacSim',
+    'pacific islands simulation': 'PacSim',
+    'islandsim': 'PacSim',
+    'auscene': 'AUScene',
+    'au scene': 'AUScene',
+    'nzasimulations': 'NZA Simulations',
+    'nza simulations': 'NZA Simulations',
+    'nza': 'NZA Simulations',
+    'sxad': 'SXAD',
+    '29palms': '29Palms',
+    '29 palms': '29Palms',
+    'wfscenery': 'WF Scenery Studio',
+    'wf scenery': 'WF Scenery Studio',
+    'wfss': 'WF Scenery Studio',
+    'romandesign': 'Roman Design',
+    'roman design': 'Roman Design',
+    'pksim': 'PKSim',
+    'vpilotdesigns': 'VPilotDesigns',
+    'mmsimulations': "M'M Simulations",
+    'mm simulations': "M'M Simulations",
+    "m'm simulations": "M'M Simulations",
+    'mm-simulations': "M'M Simulations",
+    'm-m-simulations': "M'M Simulations",
+    'mmsim': "M'M Simulations",
+    "m'm": "M'M Simulations",
+    'mm': "M'M Simulations",
+    'latinwings': 'LatinWings',
+    'simbitworld': 'SimBitWorld',
+    'bravoairspace': 'BravoAirspace',
+    'dcscenerydesign': 'DC Scenery Design',
+    'fsxcenery': 'FSXcenery',
+    'mxidesign': 'MXI Design',
+    'mxi design': 'MXI Design',
+    'sierrasim': 'SierraSim',
     'simdesigngroup': 'Sim Design Group',
     'sim design group': 'Sim Design Group',
     'sdg': 'Sim Design Group',
@@ -267,16 +349,20 @@ VENDOR_MAP = {
     'slh': 'SLH Sim Designs',
     'slhsimdesigns': 'SLH Sim Designs',
     'slh_sim_designs': 'SLH Sim Designs',
+    'slh sim designs': 'SLH Sim Designs',
     'fly2high': 'Fly2High',
     'northernsky': 'Northern Sky Studio',
+    'northern sky': 'Northern Sky Studio',
     'feelthere': 'FeelThere',
     'tropicalsim': 'TropicalSim',
+    'tropical sim': 'TropicalSim',
     'bmworld': 'BMWorld & AMSim',
     'nool': 'Nool Aeroservices',
     'noolaero': 'Nool Aeroservices',
-    'impulse': 'Impulse Simulation',
-    'impulserc': 'Impulse Simulation',
-    'wfscenery': 'WF Scenery Studio',
+    'impulse simulations': 'Impulse Simulations',
+    'impulse simulation': 'Impulse Simulations',
+    'impulse': 'Impulse Simulations',
+    'impulserc': 'Impulse Simulations',
     'imaginesim': 'ImagineSim',
     'taxi2gate': 'Taxi2Gate',
     't2g': 'Taxi2Gate',
@@ -286,6 +372,7 @@ VENDOR_MAP = {
     'fsimstudio': 'FSimStudios',
     'fsimstudios': 'FSimStudios',
     'digitaldesign': 'Digital Design',
+    'digital design': 'Digital Design',
     'airworthy': 'Airworthy Designs',
     'lvfr': 'LatinVFR',
     'latinvfr': 'LatinVFR',
@@ -296,6 +383,7 @@ VENDOR_MAP = {
     'sim_wings': 'Sim-Wings / Aerosoft',
     'aerosoft': 'Aerosoft',
     'inibuilds': 'iniBuilds',
+    'ini-builds': 'iniBuilds',
     'flytampa': 'FlyTampa',
     'drzewieckidesign': 'Drzewiecki Design',
     'drzewiecki': 'Drzewiecki Design',
@@ -306,7 +394,9 @@ VENDOR_MAP = {
     'uk2000': 'UK2000 Scenery',
     'pilotplus': 'Pilot Plus',
     'justsim': 'JustSim',
+    'just sim': 'JustSim',
     'francevfr': 'France VFR',
+    'france vfr': 'France VFR',
     'lisium': 'Lisium',
     'lisiumsim': 'Lisium',
     'deimosinc': 'DeimoS Inc',
@@ -318,22 +408,68 @@ VENDOR_MAP = {
     'lhsimulation': 'LHSimulations',
     'lhsim': 'LHSimulations',
     'pilotexperiencesim': 'Pilot Experience Sim',
+    'pilot experience sim': 'Pilot Experience Sim',
+    'pesim': 'Pilot Experience Sim',
     'orbx': 'Orbx',
     'pyreegue': 'Pyreegue Dev Co',
     'flightbeam': 'Flightbeam Studios',
     'mkstudios': 'MK-Studios',
+    'mk-studios': 'MK-Studios',
+    'mk studios': 'MK-Studios',
     'tailstrike': 'Tailstrike Designs',
     'taburet': 'Taburet',
     'regesim': 'Regesim',
     'sea': 'Sea Front Simulations',
     'verticalsim': 'Verticalsim',
+    'samscene3d': 'SamScene3D',
     'samscene': 'SamScene3D',
     'boundless': 'Boundless',
     'macco': 'Macco Simulations',
     'fsdg': 'FSDG',
     'redwing': 'Redwing Simulations',
     'jetstream': 'Jetstream Designs',
-    'fsdreamteam': 'FSDreamTeam'
+    'fsdreamteam': 'FSDreamTeam',
+    'flightfx': 'FlightFX',
+    'ffx': 'FlightFX',
+    'shortfinal': 'ShortFinal Design',
+    'shortfinal design': 'ShortFinal Design',
+    'sfd': 'ShortFinal Design',
+    'burningbluedesign': 'Burning Blue Design',
+    'burning blue design': 'Burning Blue Design',
+    'burning blue': 'Burning Blue Design',
+    'iniscene': 'iniBuilds',
+    'ini-scene': 'iniBuilds',
+    'ini scene': 'iniBuilds',
+    'stairport': 'Stairport Sceneries',
+    'stairport sceneries': 'Stairport Sceneries',
+    'sofly': 'SoFly',
+    'glideslope': 'Glideslope Pro',
+    'glideslope pro': 'Glideslope Pro',
+    'onfinal': 'OnFinal Studio',
+    'onfinal studio': 'OnFinal Studio',
+    'vidandesign': 'Vidan Design',
+    'vidan design': 'Vidan Design',
+    'simnord': 'SimNord',
+    'dreamflight': 'Dreamflight Studios',
+    'dreamflight studios': 'Dreamflight Studios',
+    'aurascenery': 'Aura Scenery',
+    'aura scenery': 'Aura Scenery',
+    'cli4d': 'Cli4D Designs',
+    'cli4d designs': 'Cli4D Designs',
+    'rfscenerybuilding': 'RFSceneryBuilding',
+    'rfscenery': 'RFSceneryBuilding',
+    'simaddons': 'SimAddons',
+    'mpscenery': 'MP Scenery',
+    'mp scenery': 'MP Scenery',
+    'nyerges': 'Nyerges Design',
+    'nyerges design': 'Nyerges Design',
+    'vsim': 'Verticalsim',
+    'ddesign': 'Drzewiecki Design'
+}
+
+PAYWARE_SHORT_VENDOR_RE = {
+    key: re.compile(rf'(^|[-_ .\(\[])({re.escape(key)})([-_ .\)\]]|$)')
+    for key in COMMERCIAL_PAYWARE_VENDORS if len(key) <= 3
 }
 
 VENDOR_SHORT_KEYS_RE = {
@@ -844,12 +980,18 @@ def get_folder_size_formatted(folder_path, size_cache=None):
         else:
             def scan_dir(p):
                 nonlocal total_size
-                with os.scandir(p) as it:
-                    for entry in it:
-                        if entry.is_file(follow_symlinks=False):
-                            total_size += entry.stat(follow_symlinks=False).st_size
-                        elif entry.is_dir(follow_symlinks=False):
-                            scan_dir(entry.path)
+                try:
+                    with os.scandir(p) as it:
+                        for entry in it:
+                            try:
+                                if entry.is_file(follow_symlinks=False):
+                                    total_size += entry.stat(follow_symlinks=False).st_size
+                                elif entry.is_dir(follow_symlinks=False):
+                                    scan_dir(entry.path)
+                            except OSError:
+                                continue
+                except OSError:
+                    return
             scan_dir(folder_path)
 
         if total_size >= 1024 * 1024 * 1024:
@@ -935,6 +1077,330 @@ def save_custom_category(icao, category):
     with open(CUSTOM_PRICES_JSON_PATH, 'w', encoding='utf-8') as f:
         json.dump(prices, f, indent=2, ensure_ascii=False)
     return prices
+
+def get_user_category_override(icao, custom_prices=None):
+    if not icao:
+        return None
+    prices = custom_prices if custom_prices is not None else load_custom_prices()
+    val = prices.get(icao.upper().strip())
+    if isinstance(val, dict):
+        cat = val.get('category')
+        if cat == 'Payware':
+            return 'Payware'
+        if cat in ('Freeware', 'Freeware / Flightsim.to'):
+            return 'Freeware'
+    return None
+
+def extract_manifest_creator(manifest_data):
+    if not manifest_data or not isinstance(manifest_data, dict):
+        return ""
+    for key in ('creator', 'author', 'manufacturer'):
+        raw = str(manifest_data.get(key, '') or '').strip()
+        if raw:
+            return raw
+    return ""
+
+def read_package_manifest_safe(package_path):
+    if not package_path:
+        return {}
+    candidates = [package_path]
+    if package_path.lower().endswith('.disabled'):
+        candidates.append(package_path[:-9])
+    else:
+        candidates.append(package_path + '.disabled')
+    for base_p in candidates:
+        if base_p and os.path.isdir(base_p):
+            for mname in ('manifest.json', 'manifest.json.disabled'):
+                mp = os.path.join(base_p, mname)
+                if os.path.isfile(mp):
+                    try:
+                        with open(mp, 'r', encoding='utf-8', errors='ignore') as f:
+                            data = json.load(f)
+                            if isinstance(data, dict):
+                                return data
+                    except Exception:
+                        pass
+    return {}
+
+def apply_user_scenery_audit_override(icao, category=None, price_eur="__UNCHANGED__"):
+    """
+    Fast (<15ms) in-place persistence & cache update for manual Payware/Freeware override
+    and custom price edits. Enforces automatic rule: Price > 0 -> Payware (when previously Freeware).
+    Safe for both active and parked (.disabled) community/3rd-party sceneries.
+    """
+    target_icao = (icao or '').upper().strip()
+    if not target_icao:
+        raise ValueError("Missing ICAO code")
+
+    prices = load_custom_prices()
+    entry = prices.get(target_icao)
+    if entry is None:
+        entry_dict = {}
+    elif isinstance(entry, dict):
+        entry_dict = dict(entry)
+    else:
+        try:
+            entry_dict = {"price": float(entry)}
+        except Exception:
+            entry_dict = {}
+
+    norm_cat = None
+    if category is not None:
+        c_clean = str(category).strip()
+        if c_clean == 'Payware':
+            norm_cat = 'Payware'
+        elif c_clean in ('Freeware', 'Freeware / Flightsim.to'):
+            norm_cat = 'Freeware'
+        elif c_clean == '':
+            norm_cat = ''
+
+    p_float = "__UNCHANGED__"
+    if price_eur != "__UNCHANGED__":
+        if price_eur is not None and str(price_eur).strip() != '':
+            p_float = max(0.0, float(price_eur))
+            entry_dict['price'] = p_float
+        else:
+            p_float = None
+            entry_dict.pop('price', None)
+
+    airports = []
+    if os.path.exists(OUTPUT_JSON_PATH):
+        with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
+            airports = json.load(f)
+
+    target_ap = next((a for a in airports if str(a.get('icao', '')).upper() == target_icao), None)
+
+    auto_switched_payware = False
+    if p_float != "__UNCHANGED__" and p_float is not None and p_float > 0 and norm_cat is None:
+        was_freeware = False
+        if entry_dict.get('category') in ('Freeware', 'Freeware / Flightsim.to'):
+            was_freeware = True
+        elif target_ap is not None:
+            cur_pt = str(target_ap.get('pricing_type') or '')
+            if not target_ap.get('is_payware') and cur_pt not in ('Payware', 'Asobo', 'Default'):
+                was_freeware = True
+            else:
+                for s in (target_ap.get('all_sources') or []):
+                    if not s.get('is_default') and not s.get('is_asobo_official') and s.get('pricing_type') not in ('Default', 'Asobo') and not s.get('is_fix_patch'):
+                        if not s.get('is_payware'):
+                            was_freeware = True
+                        break
+        else:
+            was_freeware = True
+
+        if was_freeware:
+            norm_cat = 'Payware'
+            auto_switched_payware = True
+
+    if norm_cat == 'Payware':
+        entry_dict['category'] = 'Payware'
+    elif norm_cat == 'Freeware':
+        entry_dict['category'] = 'Freeware'
+    elif norm_cat == '':
+        entry_dict.pop('category', None)
+
+    if entry_dict:
+        prices[target_icao] = entry_dict
+    else:
+        prices.pop(target_icao, None)
+
+    with open(CUSTOM_PRICES_JSON_PATH, 'w', encoding='utf-8') as f:
+        json.dump(prices, f, indent=2, ensure_ascii=False)
+
+    if target_ap is not None:
+        all_srcs = target_ap.get('all_sources') or []
+        addon_srcs = []
+        for s in all_srcs:
+            fn_s = str(s.get('folder_name') or '')
+            is_def = bool(s.get('is_default') or s.get('pricing_type') == 'Default' or fn_s.startswith('msfs-default-'))
+            is_aso = bool(s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or s.get('vendor') == 'Microsoft / Asobo' or fn_s.lower().startswith(('asobo-', 'microsoft-', 'fs20-asobo-', 'fs20-microsoft-', 'fs24-asobo-', 'fs24-microsoft-')))
+            if is_def or is_aso or s.get('is_fix_patch'):
+                continue
+            clean_fn = fn_s[:-9] if fn_s.lower().endswith('.disabled') else fn_s
+            m_data = read_package_manifest_safe(s.get('package_path', ''))
+            m_creator = extract_manifest_creator(m_data) or s.get('manifest_creator', '')
+            if m_creator:
+                s['manifest_creator'] = m_creator
+            v_clean = get_clean_vendor(clean_fn, m_data) if m_data else (s.get('vendor') or get_clean_vendor(clean_fn, {}))
+            s['vendor'] = v_clean
+            pt_new, is_pay_new = determine_pricing(
+                s.get('source_folder', 'Community'),
+                clean_fn,
+                v_clean,
+                m_data,
+                icao=target_icao,
+                custom_prices=prices,
+                package_path=s.get('package_path', '')
+            )
+            s['pricing_type'] = pt_new
+            s['is_payware'] = is_pay_new
+            addon_srcs.append(s)
+
+        primary_addon = next((s for s in addon_srcs if not s.get('is_disabled')), None) or (addon_srcs[0] if addon_srcs else None)
+        if primary_addon is not None:
+            target_ap['vendor'] = primary_addon.get('vendor', target_ap.get('vendor', ''))
+            if primary_addon.get('manifest_creator'):
+                target_ap['manifest_creator'] = primary_addon['manifest_creator']
+            # Update airport-level pricing_type if an addon is active OR if airport wasn't reverted to Default
+            has_active_addon = any(not s.get('is_disabled') for s in addon_srcs)
+            if has_active_addon or target_ap.get('pricing_type') not in ('Default', 'Asobo'):
+                target_ap['pricing_type'] = "Payware" if primary_addon.get('is_payware') else primary_addon.get('pricing_type', 'Freeware / Flightsim.to')
+                target_ap['is_payware'] = bool(primary_addon.get('is_payware'))
+                target_ap['is_asobo_official'] = False
+
+        clean_pkg_ap = str(target_ap.get('package_name') or '')
+        if clean_pkg_ap.lower().endswith('.disabled'):
+            clean_pkg_ap = clean_pkg_ap[:-9]
+        if primary_addon is not None:
+            fn_p = str(primary_addon.get('folder_name') or '')
+            clean_pkg_ap = fn_p[:-9] if fn_p.lower().endswith('.disabled') else fn_p
+
+        eff_pt = "Payware" if (primary_addon and primary_addon.get('is_payware')) else target_ap.get('pricing_type', 'Freeware / Flightsim.to')
+        est_p, is_cust_p = get_estimated_price(
+            target_icao,
+            clean_pkg_ap,
+            target_ap.get('vendor', ''),
+            eff_pt,
+            target_ap.get('english_type', 'Regional'),
+            bool(target_ap.get('is_asobo_official')),
+            prices
+        )
+        # If bundled and not custom price, preserve bundle share when Payware
+        if not is_cust_p and target_ap.get('is_bundle') and eff_pt == "Payware":
+            b_total = float(target_ap.get('bundle_total_price', 39.00))
+            b_cnt = max(1, int(target_ap.get('bundle_airport_count', 1)))
+            est_p = round(b_total / b_cnt, 2)
+        target_ap['price_eur'] = est_p
+        target_ap['is_custom_price'] = is_cust_p
+        target_ap['user_category_override'] = get_user_category_override(target_icao, prices)
+
+        compact_payload = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+        tmp_out = OUTPUT_JSON_PATH + '.tmp'
+        with open(tmp_out, 'w', encoding='utf-8') as f:
+            f.write(compact_payload)
+        os.replace(tmp_out, OUTPUT_JSON_PATH)
+
+    return target_ap, airports, auto_switched_payware
+
+def reconcile_cached_addons_metadata(airports):
+    """
+    Lightweight startup enrichment (<25ms):
+    - Syncs `operating_airlines`, `routes`, and `runways` against the 2026 static aviation databases
+      so cached `installed_airports.json` never retains stale OpenFlights routes or closed hub schedules.
+    - Populates `manifest_creator` and `user_category_override` on installed custom addons
+    - Auto-upgrades newly recognized commercial studios (e.g. Cloudsurf Asia WSSS) to Payware
+      in existing cached `installed_airports.json` unless overridden by the user in `custom_prices.json`.
+    Returns True if any airport entry was updated.
+    """
+    if not isinstance(airports, list) or not airports:
+        return False
+    ensure_airlines_and_routes_loaded()
+    airlines_db = _AIRLINES_DB_CACHE or {}
+    routes_db = _ROUTES_DB_CACHE or {}
+    runways_db = _RUNWAYS_DB_CACHE or {}
+    prices = load_custom_prices()
+    changed = False
+    for ap in airports:
+        if not isinstance(ap, dict):
+            continue
+        icao = str(ap.get('icao') or '').upper().strip()
+        if not icao:
+            continue
+
+        new_op_al = airlines_db.get(icao, [])
+        if ap.get('operating_airlines') != new_op_al:
+            ap['operating_airlines'] = new_op_al
+            changed = True
+
+        new_rts = routes_db.get(icao, {})
+        if ap.get('routes') != new_rts:
+            ap['routes'] = new_rts
+            changed = True
+
+        if icao in runways_db and not ap.get('runways'):
+            ap['runways'] = runways_db[icao]
+            changed = True
+
+        if ap.get('is_default') or ap.get('pricing_type') == 'Default':
+            continue
+        u_ov = get_user_category_override(icao, prices)
+        if ap.get('user_category_override') != u_ov:
+            ap['user_category_override'] = u_ov
+            changed = True
+
+        sources = ap.get('all_sources')
+        if not isinstance(sources, list):
+            continue
+
+        addon_srcs = []
+        for s in sources:
+            fn_s = str(s.get('folder_name') or '')
+            if s.get('is_default') or s.get('pricing_type') == 'Default' or fn_s.startswith('msfs-default-'):
+                continue
+            if s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or s.get('vendor') == 'Microsoft / Asobo' or fn_s.lower().startswith(('asobo-', 'microsoft-', 'fs20-asobo-', 'fs20-microsoft-', 'fs24-asobo-', 'fs24-microsoft-')):
+                continue
+            if s.get('is_fix_patch'):
+                continue
+
+            clean_fn = fn_s[:-9] if fn_s.lower().endswith('.disabled') else fn_s
+            pkg_p = s.get('package_path', '')
+            m_data = read_package_manifest_safe(pkg_p)
+            mc = extract_manifest_creator(m_data)
+            if s.get('manifest_creator') != mc:
+                s['manifest_creator'] = mc
+                changed = True
+
+            new_vendor = get_clean_vendor(clean_fn, m_data) if m_data else (s.get('vendor') or get_clean_vendor(clean_fn, {}))
+            if new_vendor and s.get('vendor') != new_vendor:
+                s['vendor'] = new_vendor
+                changed = True
+
+            pt_new, is_pay_new = determine_pricing(
+                s.get('source_folder', 'Community'),
+                clean_fn,
+                s.get('vendor', new_vendor),
+                m_data,
+                icao=icao,
+                custom_prices=prices,
+                package_path=pkg_p
+            )
+            if s.get('pricing_type') != pt_new or bool(s.get('is_payware')) != bool(is_pay_new):
+                s['pricing_type'] = pt_new
+                s['is_payware'] = bool(is_pay_new)
+                changed = True
+            addon_srcs.append(s)
+
+        if addon_srcs:
+            primary_s = next((s for s in addon_srcs if not s.get('is_disabled')), None) or addon_srcs[0]
+            mc_ap = primary_s.get('manifest_creator', '')
+            if ap.get('manifest_creator') != mc_ap:
+                ap['manifest_creator'] = mc_ap
+                changed = True
+            has_active_addon = any(not s.get('is_disabled') for s in addon_srcs)
+            if has_active_addon or ap.get('pricing_type') not in ('Default', 'Asobo'):
+                new_ap_pt = "Payware" if primary_s.get('is_payware') else primary_s.get('pricing_type', 'Freeware / Flightsim.to')
+                new_ap_pay = bool(primary_s.get('is_payware'))
+                new_ap_ven = primary_s.get('vendor', ap.get('vendor', ''))
+                if ap.get('pricing_type') != new_ap_pt or bool(ap.get('is_payware')) != new_ap_pay or ap.get('vendor') != new_ap_ven:
+                    ap['pricing_type'] = new_ap_pt
+                    ap['is_payware'] = new_ap_pay
+                    ap['vendor'] = new_ap_ven
+                    fn_p = str(primary_s.get('folder_name') or '')
+                    clean_fn_p = fn_p[:-9] if fn_p.lower().endswith('.disabled') else fn_p
+                    est_p, is_cust_p = get_estimated_price(
+                        icao,
+                        clean_fn_p,
+                        new_ap_ven,
+                        new_ap_pt,
+                        ap.get('english_type', 'Regional'),
+                        False,
+                        prices
+                    )
+                    ap['price_eur'] = est_p
+                    ap['is_custom_price'] = is_cust_p
+                    changed = True
+
+    return changed
 
 def get_estimated_price(icao, folder_name, vendor, pricing_type, english_type, is_asobo, custom_prices):
     if icao in custom_prices:
@@ -2032,7 +2498,7 @@ def audit_all_gsx_profiles(gsx_dir=None, installed_airports=None):
 
     # Save cache file
     try:
-        audit_cache_file = os.path.join(BASE_DIR, 'gsx_audit.json')
+        audit_cache_file = os.path.join(USER_DATA_DIR, 'gsx_audit.json')
         with open(audit_cache_file, 'w', encoding='utf-8') as f:
             json.dump(audit_payload, f, indent=2)
     except Exception:
@@ -2465,18 +2931,19 @@ def load_airport_database():
     return _AIRPORT_DB_CACHE
 
 def get_clean_vendor(folder_name, manifest_data):
-    fn_lower = folder_name.lower()
+    fn_lower = (folder_name or '').lower().replace("’", "'").replace("`", "'")
 
     # Strip system prefixes (e.g. communityfs20-, fs24-, etc.)
     clean_fn = RE_CLEAN_PREFIX.sub('', fn_lower)
+    clean_fn_no_apos = clean_fn.replace("'", "")
 
     # 1. Check cleaned folder name against VENDOR_MAP first (Folder naming is almost always higher quality than manifest fields)
     for key, pretty_name in VENDOR_MAP.items():
         if len(key) <= 3:
             pat = VENDOR_SHORT_KEYS_RE.get(key)
-            if pat and pat.search(clean_fn):
+            if pat and (pat.search(clean_fn) or pat.search(clean_fn_no_apos)):
                 return pretty_name
-        elif key in clean_fn:
+        elif key in clean_fn or key in clean_fn_no_apos:
             return pretty_name
 
     # 2. Check manifest creator / author / manufacturer against VENDOR_MAP
@@ -2485,14 +2952,15 @@ def get_clean_vendor(folder_name, manifest_data):
         author = str(manifest_data.get('author', '')).strip()
         manufacturer = str(manifest_data.get('manufacturer', '')).strip()
 
-        c_check = f"{creator} {author} {manufacturer}".lower()
+        c_check = f"{creator} {author} {manufacturer}".lower().replace("’", "'").replace("`", "'")
+        c_check_no_apos = c_check.replace("'", "")
 
         for key, pretty_name in VENDOR_MAP.items():
             if len(key) <= 3:
                 pat = VENDOR_SHORT_KEYS_WORD_RE.get(key)
-                if pat and pat.search(c_check):
+                if pat and (pat.search(c_check) or pat.search(c_check_no_apos)):
                     return pretty_name
-            elif key in c_check:
+            elif key in c_check or key in c_check_no_apos:
                 return pretty_name
 
         # 3. Only accept manifest candidate if it has a real brand name (> 3 chars, not 2-3 letter dev initials like "HB", "AB", "MS")
@@ -2513,39 +2981,168 @@ def get_clean_vendor(folder_name, manifest_data):
 
     return 'Community Creator'
 
-def determine_pricing(source_folder, folder_name, vendor, manifest_data, icao=None, custom_prices=None):
-    if icao and custom_prices and icao in custom_prices:
-        val = custom_prices[icao]
-        if isinstance(val, dict) and val.get('category'):
-            user_cat = val['category']
-            if user_cat == 'Payware':
-                return "Payware", True
-            elif user_cat in ['Freeware', 'Freeware / Flightsim.to']:
-                return "Freeware / Flightsim.to", False
+def _matches_commercial_vendor(text_lower):
+    if not text_lower:
+        return False
+    norm_txt = str(text_lower).lower().replace("’", "'").replace("`", "'")
+    norm_no_apos = norm_txt.replace("'", "")
+    for p in COMMERCIAL_PAYWARE_VENDORS:
+        if len(p) <= 3:
+            pat = PAYWARE_SHORT_VENDOR_RE.get(p)
+            if pat and (pat.search(norm_txt) or pat.search(norm_no_apos)):
+                return True
+        elif p in norm_txt or p in norm_no_apos:
+            return True
+    return False
 
-    fn_lower = folder_name.lower()
-    v_lower = vendor.lower()
-    creator = (manifest_data.get('creator', '') if manifest_data else '').lower()
+def _is_real_commercial_business_json(file_path):
+    """
+    Distinguishes an authentic commercial MSFS Marketplace `Business.json` from the
+    boilerplate MSFS SDK `SimpleScenery` sample template (`ThirdPartyShortName: "mycompany"`,
+    `PriceInUSD: 0.25`, `ThirdPartyUaid: ""`, `releaseDate: "2020-1-1"`) left inside
+    many Flightsim.to freeware builds (such as Blackbean VTBS).
+    """
+    try:
+        with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
+            bdata = json.load(f)
+        if not isinstance(bdata, dict):
+            return False
+        short_name = str(bdata.get('ThirdPartyShortName') or bdata.get('thirdPartyShortName') or '').strip().lower()
+        uaid = str(bdata.get('ThirdPartyUaid') or bdata.get('thirdPartyUaid') or '').strip()
+        rel_date = str(bdata.get('releaseDate') or '').strip()
+        raw_price = bdata.get('PriceInUSD')
+        if raw_price is None:
+            raw_price = bdata.get('price')
+        price_val = float(raw_price) if raw_price is not None else 0.0
 
-    # Pure Asobo / MS default handcrafted sceneries
+        sdk_placeholder_names = {
+            '', 'mycompany', 'my_company', 'my company', 'companyname',
+            'default', 'sample', 'test', 'unknown', 'asobo', 'microsoft'
+        }
+        if short_name in sdk_placeholder_names:
+            return False
+        if rel_date in ('2020-1-1', '2020-01-01') and not uaid and price_val <= 1.0:
+            return False
+        return bool(uaid) or price_val > 1.0
+    except Exception:
+        return False
+
+def has_commercial_package_indicators(package_path, manifest_data=None):
+    """
+    Detects commercial MSFS Marketplace / DRM / Store installer indicators inside a scenery package:
+    - Encrypted `.fsarchive` containers (root, `scenery/`, or `content/`)
+    - Verified commercial `Business.json` entitlement descriptor (ignoring SDK sample templates)
+    - Store installer receipt metadata (`.orbx`, `orbx_*.json`, `contrail`, `inimanager`, `simmarket`, `aerosoft_one`)
+    """
+    if manifest_data and isinstance(manifest_data, dict):
+        rel_notes = str(manifest_data.get('release_notes', '') or '').lower()
+        if any(k in rel_notes for k in ('simmarket', 'orbxdirect', 'contrail', 'inimanager', 'aerosoft one')):
+            return True
+
+    if not package_path:
+        return False
+
+    inspect_dir = package_path
+    if not os.path.isdir(inspect_dir):
+        if inspect_dir.lower().endswith('.disabled') and os.path.isdir(inspect_dir[:-9]):
+            inspect_dir = inspect_dir[:-9]
+        elif os.path.isdir(inspect_dir + '.disabled'):
+            inspect_dir = inspect_dir + '.disabled'
+        else:
+            return False
+
+    try:
+        top_entries = os.listdir(inspect_dir)
+    except Exception:
+        return False
+
+    receipt_exact = {
+        'contrail.json', '.contrail', 'layout_contrail.json',
+        'inimanager.json', '.inimanager', 'manifest_inimanager.json',
+        'aerosoft_one.json', '.aerosoft_one', '.simmarket', 'manifest_store.json', '.fsstore'
+    }
+    for entry in top_entries:
+        el = entry.lower()
+        if el in ('business.json', 'business.json.disabled'):
+            if _is_real_commercial_business_json(os.path.join(inspect_dir, entry)):
+                return True
+            continue
+        if el in receipt_exact:
+            return True
+        if el.endswith(('.fsarchive', '.fsarchive.disabled', '.orbx')):
+            return True
+        if el.startswith(('orbx_', 'simmarket_', 'contrail_', 'inimanager_')) and el.endswith(('.json', '.txt', '.cfg', '.xml')):
+            return True
+
+    for sub in ('scenery', 'Scenery', 'scenery.disabled', 'content', 'Content'):
+        sub_dir = os.path.join(inspect_dir, sub)
+        if os.path.isdir(sub_dir):
+            try:
+                for f in os.listdir(sub_dir):
+                    if f.lower().endswith(('.fsarchive', '.fsarchive.disabled')):
+                        return True
+            except Exception:
+                pass
+
+    return False
+
+def determine_pricing(source_folder, folder_name, vendor, manifest_data, icao=None, custom_prices=None, package_path=None):
+    fn_lower = (folder_name or '').lower()
+    v_lower = (vendor or '').lower()
+    creator = str(manifest_data.get('creator', '') if isinstance(manifest_data, dict) else '').lower()
+    author = str(manifest_data.get('author', '') if isinstance(manifest_data, dict) else '').lower()
+    manufacturer = str(manifest_data.get('manufacturer', '') if isinstance(manifest_data, dict) else '').lower()
+    manifest_meta_lower = f"{creator} {author} {manufacturer}".strip()
+
+    # Pure Asobo / MS default handcrafted sceneries always remain Asobo
     if (
-        vendor == 'Microsoft / Asobo' 
-        or 'asobo studio' in creator
+        vendor == 'Microsoft / Asobo'
+        or 'asobo studio' in manifest_meta_lower
         or 'microsoft' in creator
         or any(fn_lower.startswith(p) for p in ['asobo-', 'microsoft-', 'fs20-asobo-', 'fs20-microsoft-', 'fs24-asobo-', 'fs24-microsoft-'])
     ):
         return "Asobo", False
 
-    s_lower = source_folder.lower()
+    # 1. Explicit user category override OR user custom price > 0 rule
+    if icao and custom_prices and icao in custom_prices:
+        val = custom_prices[icao]
+        if isinstance(val, dict):
+            user_cat = val.get('category')
+            if user_cat == 'Payware':
+                return "Payware", True
+            elif user_cat in ['Freeware', 'Freeware / Flightsim.to']:
+                return "Freeware / Flightsim.to", False
+            if 'price' in val:
+                try:
+                    if float(val['price']) > 0:
+                        return "Payware", True
+                except Exception:
+                    pass
+        elif isinstance(val, (int, float, str)):
+            try:
+                if float(val) > 0:
+                    return "Payware", True
+            except Exception:
+                pass
 
-    # Known Official Freeware Releases (Paderborn Aerosoft, iniBuilds AT98, KMKE & OMDU giveaways)
+    s_lower = (source_folder or '').lower()
+
+    # 2. Known Official Freeware Releases (Paderborn Aerosoft, iniBuilds AT98, KMKE & OMDU giveaways)
     if 'paderborn' in fn_lower:
         return "Freeware / Flightsim.to", False
     if icao in ['AT98', 'KMKE', 'OMDU'] and ('wolf' in fn_lower or 'at98' in fn_lower or 'milwaukee' in fn_lower or 'kmke' in fn_lower or 'skydive' in fn_lower or 'omdu' in fn_lower):
         return "Freeware / Flightsim.to", False
 
-    # 3rd-Party Payware Marketplace sceneries (France VFR, Gaya, Deimos, BMW, Orbx, Sim Design Group, etc.)
-    if any(p in fn_lower or p in v_lower or p in creator for p in COMMERCIAL_PAYWARE_VENDORS):
+    # 3. 3rd-Party Commercial Payware Studios (Cloudsurf Asia, Gaya, Orbx, FlyTampa, iniBuilds, SiamFlight, etc.)
+    if (
+        _matches_commercial_vendor(fn_lower)
+        or _matches_commercial_vendor(v_lower)
+        or _matches_commercial_vendor(manifest_meta_lower)
+    ):
+        return "Payware", True
+
+    # 4. Encrypted .fsarchive / Marketplace Business.json / Store receipt indicators inside package folder
+    if has_commercial_package_indicators(package_path, manifest_data):
         return "Payware", True
 
     if 'official' in s_lower or 'streamed' in s_lower:
@@ -2748,7 +3345,11 @@ def run_scan():
         for td in target_dirs:
             try:
                 items = os.listdir(td)
-                for item in items:
+            except OSError as exc:
+                print(f"[Scanner] Skipping inaccessible scan root '{td}': {exc}")
+                continue
+            for item in items:
+                try:
                     ipath = os.path.join(td, item)
                     if item == 'OneStore' or 'projectairports' in item.lower():
                         continue
@@ -2760,8 +3361,9 @@ def run_scan():
                         xml_active = content_xml_status.get(clean_f_low, content_xml_status.get(clean_f_norm, True))
                         is_disabled = item.lower().endswith('.disabled') or os.path.exists(os.path.join(ipath, 'manifest.json.disabled')) or not xml_active
                         all_packages.append((category_label, item, ipath, is_disabled))
-            except Exception:
-                pass
+                except OSError as exc:
+                    print(f"[Scanner] Skipping inaccessible package/mount point '{os.path.join(td, item)}': {exc}")
+                    continue
 
     # Dynamic discovery of StreamedPackages & Official packages listed in Content.xml
     def _normalize_streamed_pkg(f_name):
@@ -2824,7 +3426,11 @@ def run_scan():
         manifest_data = None
         
         inspect_path = full_path
-        if full_path and not os.path.isdir(full_path):
+        try:
+            if full_path and not os.path.isdir(full_path):
+                continue
+        except OSError as exc:
+            print(f"[Scanner] Skipping inaccessible package '{full_path}': {exc}")
             continue
 
         mpath = os.path.join(inspect_path, 'manifest.json')
@@ -2896,7 +3502,7 @@ def run_scan():
                     except Exception:
                         pass
                 if not has_bgl:
-                    for root, dirs, files in os.walk(inspect_path):
+                    for root, dirs, files in os.walk(inspect_path, onerror=lambda _e: None):
                         if any(fl.lower().endswith(('.bgl', '.bgl.disabled')) for fl in files):
                             has_bgl = True
                             break
@@ -3104,7 +3710,7 @@ def run_scan():
             if is_bundle_candidate and os.path.isdir(full_path):
                 try:
                     disk_bgl_icaos = set()
-                    for root, dirs, files in os.walk(full_path):
+                    for root, dirs, files in os.walk(full_path, onerror=lambda _e: None):
                         dirs[:] = [d for d in dirs if d.lower() not in ('texture', 'textures', 'materiallibs', 'sound', 'modellib', 'html_ui', 'model', 'effects', 'weather', 'visualeffects', 'ai')]
                         for f in files:
                             f_l = f.lower()
@@ -3167,8 +3773,12 @@ def run_scan():
             seen_in_pkg.add(icao)
 
             vendor = get_clean_vendor(clean_folder, manifest_data)
-            pricing_type, is_payware = determine_pricing(cat, clean_folder, vendor, manifest_data, icao=icao, custom_prices=custom_prices)
-            is_asobo_official = (pricing_type == "Asobo / MS" or vendor == "Microsoft / Asobo")
+            manifest_creator = extract_manifest_creator(manifest_data)
+            pricing_type, is_payware = determine_pricing(
+                cat, clean_folder, vendor, manifest_data,
+                icao=icao, custom_prices=custom_prices, package_path=inspect_path
+            )
+            is_asobo_official = (pricing_type in ("Asobo", "Asobo / MS") or vendor == "Microsoft / Asobo")
 
             raw_type = found_ap.get('type', 'airport')
             if raw_type == 'large_airport':
@@ -3206,7 +3816,7 @@ def run_scan():
                 icao_l = icao.lower()
                 has_active_bgl = False
                 has_disabled_bgl = False
-                for root, dirs, files in os.walk(full_path):
+                for root, dirs, files in os.walk(full_path, onerror=lambda _e: None):
                     for f in files:
                         f_l = f.lower()
                         if icao_l in f_l:
@@ -3217,12 +3827,15 @@ def run_scan():
                 if has_disabled_bgl and not has_active_bgl:
                     source_is_disabled = True
 
+            user_cat_override = get_user_category_override(icao, custom_prices)
+
             new_source = {
                 "folder_name": folder_name,
                 "package_path": full_path,
                 "source_folder": cat,
                 "match_source": match_source,
                 "vendor": vendor,
+                "manifest_creator": manifest_creator,
                 "pricing_type": pricing_type,
                 "is_payware": is_payware,
                 "is_asobo_official": is_asobo_official,
@@ -3252,6 +3865,8 @@ def run_scan():
                     "source_folder": cat,
                     "match_source": match_source,
                     "vendor": vendor,
+                    "manifest_creator": manifest_creator,
+                    "user_category_override": user_cat_override,
                     "pricing_type": pricing_type,
                     "is_payware": is_payware,
                     "is_asobo_official": is_asobo_official,
@@ -3567,6 +4182,8 @@ def run_scan():
                 item['is_asobo_official'] = False
 
             item['match_source'] = primary['match_source']
+            item['manifest_creator'] = primary.get('manifest_creator', item.get('manifest_creator', ''))
+            item['user_category_override'] = get_user_category_override(icao, custom_prices)
             item['version'] = primary.get('version', '')
             item['size_str'] = primary.get('size_str', '')
             item['world_update_name'] = primary.get('world_update_name') or get_world_update_name(icao, primary['folder_name'])
@@ -3731,7 +4348,17 @@ def run_scan():
                 "rating": ratings.get(d_icao, 0.0)
             }
 
+    visits_map = {}
+    try:
+        import dispatch_engine
+        visits_map = dispatch_engine.load_scenery_visits() or {}
+    except Exception:
+        visits_map = {}
+
     for icao, item in detected_map.items():
+        v_entry = visits_map.get(icao) if isinstance(visits_map, dict) else None
+        item['visit_count'] = int(v_entry.get('visit_count', 0)) if isinstance(v_entry, dict) else 0
+        item['last_visited_at'] = v_entry.get('last_visited_at') if isinstance(v_entry, dict) else None
         item['operating_airlines'] = AIRLINES_DB.get(icao, [])
         item['routes'] = ROUTES_DB.get(icao, {})
         item['runways'] = RUNWAYS_DB.get(icao, [])
@@ -3771,13 +4398,14 @@ def run_scan():
     with open(OUTPUT_JSON_PATH, 'w', encoding='utf-8') as f:
         f.write(compact_payload)
 
-    local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
-    if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
-        try:
-            with open(local_json, 'w', encoding='utf-8') as f:
-                f.write(compact_payload)
-        except Exception:
-            pass
+    if not getattr(sys, 'frozen', False):
+        local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
+        if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
+            try:
+                with open(local_json, 'w', encoding='utf-8') as f:
+                    f.write(compact_payload)
+            except Exception:
+                pass
 
     save_folder_size_cache(folder_size_cache)
     print(f"Scan complete: {len(detected_airports)} unique sceneries saved.")

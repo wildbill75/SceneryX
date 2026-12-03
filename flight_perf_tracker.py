@@ -20,6 +20,7 @@ import ctypes.wintypes
 import subprocess
 import webbrowser
 import threading
+import collections
 from datetime import datetime
 
 try:
@@ -30,15 +31,70 @@ except Exception:
     psutil = None
 
 try:
-    from SimConnect import SimConnect, RECV_EVENT_FRAME, PERIOD_SECOND
+    from SimConnect import SimConnect, RECV_EVENT_FRAME, PERIOD_SECOND, PERIOD_SIM_FRAME
     import SimConnect.scdefs as scdefs
+    from SimConnect.datadef import DataDefinition as _SCDataDefinition
+    try:
+        import SimConnect.scvars as _scvars
+        # Register valid MSFS SimConnect environment/time SimVars absent from pysimconnect's static scvars.json
+        # (prevents pysimconnect._closemsg KeyError: slice(None, 3, None) that silently aborts subscribe_simdata!)
+        for _sv_name, _sv_unit, _sv_settable in (
+            ("ZULU TIME", "seconds", False),
+            ("LOCAL TIME", "seconds", False),
+            ("ZULU YEAR", "number", False),
+            ("ZULU MONTH OF YEAR", "number", False),
+            ("ZULU DAY OF MONTH", "number", False),
+            ("SIMULATION RATE", "number", False),
+            ("ABSOLUTE TIME", "seconds", False),
+            ("FUEL WEIGHT PER GALLON", "pounds", False),
+            ("FUEL TANK LEFT MAIN CAPACITY", "gallons", False),
+            ("FUEL TANK RIGHT MAIN CAPACITY", "gallons", False),
+            ("FUEL TANK CENTER CAPACITY", "gallons", False),
+            ("FUEL TANK LEFT MAIN QUANTITY", "gallons", True),
+            ("FUEL TANK RIGHT MAIN QUANTITY", "gallons", True),
+            ("FUEL TANK CENTER QUANTITY", "gallons", True),
+        ):
+            if _sv_name not in _scvars.SIMVARS:
+                _scvars.SIMVARS[_sv_name] = {
+                    "name": _sv_name,
+                    "name_std": _sv_name,
+                    "units": _sv_unit,
+                    "units_std": _sv_unit,
+                    "indexed": False,
+                    "settable": bool(_sv_settable),
+                }
+    except Exception:
+        pass
     HAS_SIMCONNECT = True
 except Exception:
     HAS_SIMCONNECT = False
     SimConnect = None
     RECV_EVENT_FRAME = None
     PERIOD_SECOND = None
+    PERIOD_SIM_FRAME = None
     scdefs = None
+    _SCDataDefinition = None
+
+try:
+    from foqa_capture import FoqaFlightMonitor, LBS_TO_KG as _FOQA_LBS_TO_KG
+except Exception:
+    FoqaFlightMonitor = None
+    _FOQA_LBS_TO_KG = 0.45359237
+
+try:
+    import benchmark_analyzer
+except Exception:
+    benchmark_analyzer = None
+
+try:
+    import telemetry_radar
+except Exception:
+    telemetry_radar = None
+
+try:
+    import benchmark_report
+except Exception:
+    benchmark_report = None
 
 
 # Windows Memory API Structures
@@ -135,7 +191,7 @@ def find_msfs_pid():
         _last_tasklist_fallback_ts = now_ts
         try:
             cmd = ['tasklist', '/FO', 'CSV', '/NH', '/FI', 'IMAGENAME eq FlightSimulator*']
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=0.8)
+            out = subprocess.check_output(cmd, text=True, encoding='oem', errors='replace', stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=0.8)
             for line in out.splitlines():
                 parts = [p.strip(' "') for p in line.split('","')]
                 if len(parts) >= 2 and 'flightsimulator' in parts[0].lower():
@@ -270,7 +326,7 @@ def get_nvidia_gpu_telemetry():
                 '--query-gpu=memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,clocks.gr,utilization.memory',
                 '--format=csv,noheader,nounits'
             ]
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=0.8)
+            out = subprocess.check_output(cmd, text=True, encoding='utf-8', errors='replace', stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW, timeout=0.8)
             line = out.strip().splitlines()[0]
             parts = [v.strip() for v in line.split(',')]
             used = int(float(parts[0]))
@@ -374,13 +430,15 @@ def get_latest_autofps_data():
                 
                 raw_fps = int(fps_m.group(1)) if fps_m else None
                 fg_mode = mode_m.group(1) if mode_m else ''
-                # AutoFPS rapporte le FPS final affiché si > 55 avec FG 2X
-                if '2X' in fg_mode and raw_fps and raw_fps > 55:
+                # AutoFPS reports final displayed FPS when > 55 with FG 2X/3X/4X
+                m_fg_mult = re.search(r'(\d+)X', fg_mode, re.I)
+                fg_mult_val = int(m_fg_mult.group(1)) if m_fg_mult else 1
+                if fg_mult_val >= 2 and raw_fps and raw_fps > 55:
                     disp_fps = raw_fps
-                    base_fps = round(raw_fps / 2)
-                elif '2X' in fg_mode and raw_fps:
+                    base_fps = round(raw_fps / fg_mult_val)
+                elif fg_mult_val >= 2 and raw_fps:
                     base_fps = raw_fps
-                    disp_fps = raw_fps * 2
+                    disp_fps = raw_fps * fg_mult_val
                 else:
                     disp_fps = raw_fps
                     base_fps = raw_fps
@@ -953,7 +1011,8 @@ def match_simbrief_plan(sb_flight, ref_lat=None, ref_lon=None, arr_lat=None, arr
 
 def detect_flight_airports(samples=None, first_valid_gps=None, last_valid_gps=None,
                            first_ground_gps=None, last_ground_gps=None,
-                           initial_dep=None, initial_arr=None, locked_simbrief=None):
+                           initial_dep=None, initial_arr=None, locked_simbrief=None,
+                           skip_dispatch_lookup=False):
     """
     Résout les aéroports de départ et d'arrivée selon la règle métier :
     1. Si un OFP SimBrief est en mémoire interne et que son origine correspond à l'origine réelle de l'avion dans MSFS :
@@ -1004,7 +1063,30 @@ def detect_flight_airports(samples=None, first_valid_gps=None, last_valid_gps=No
         if s_dep and s_arr:
             return s_dep, s_arr, s_dep_name, s_arr_name, "SimBrief OFP"
 
-    # 2. Pas d'OFP SimBrief (ou OFP écarté car l'origine dans MSFS ne correspond pas)
+    # 2. Fallback sur la rotation Dispatch active (Mini-Batch 16D: évite les "UNKNOWN -> LFBD"!)
+    dispatch_dep, dispatch_arr, dispatch_dep_name, dispatch_arr_name = None, None, "", ""
+    if not skip_dispatch_lookup:
+        try:
+            import flight_remote_server as _frs
+            if hasattr(_frs, "get_dispatch_rotation_telemetry_snapshot"):
+                rot_snap = _frs.get_dispatch_rotation_telemetry_snapshot()
+                if isinstance(rot_snap, dict) and rot_snap.get("has_rotation"):
+                    r_legs = rot_snap.get("legs") or []
+                    act_i = int(rot_snap.get("active_flight_leg_index") or 0)
+                    if 0 <= act_i < len(r_legs):
+                        rlg = r_legs[act_i] or {}
+                        d_ic = str(rlg.get("dep_icao") or "").strip().upper()
+                        a_ic = str(rlg.get("arr_icao") or "").strip().upper()
+                        if len(d_ic) == 4 and d_ic not in ("DEP", "UNK", "UNKNOWN"):
+                            dispatch_dep = d_ic
+                            dispatch_dep_name = str(rlg.get("dep_name") or get_airport_city_name(d_ic) or d_ic)
+                        if len(a_ic) == 4 and a_ic not in ("ARR", "UNK", "UNKNOWN"):
+                            dispatch_arr = a_ic
+                            dispatch_arr_name = str(rlg.get("arr_name") or get_airport_city_name(a_ic) or a_ic)
+        except Exception:
+            pass
+
+    # 2b. Pas d'OFP SimBrief (ou OFP écarté car l'origine dans MSFS ne correspond pas)
     dep_icao, dep_name = None, ""
     dep_pt = first_ground_gps or first_valid_gps
     if not dep_pt and samples:
@@ -1014,7 +1096,9 @@ def detect_flight_airports(samples=None, first_valid_gps=None, last_valid_gps=No
                 break
 
     if dep_pt:
-        icao, name, dist = find_nearest_airport(dep_pt[0], dep_pt[1], max_dist_nm=18.0)
+        icao, name, dist = find_nearest_airport(dep_pt[0], dep_pt[1], max_dist_nm=12.0)
+        if not icao:
+            icao, name, dist = find_nearest_airport(dep_pt[0], dep_pt[1], max_dist_nm=18.0)
         if icao:
             dep_icao = icao
             dep_name = get_airport_city_name(icao, name) or name
@@ -1023,6 +1107,9 @@ def detect_flight_airports(samples=None, first_valid_gps=None, last_valid_gps=No
         if initial_dep and len(str(initial_dep)) == 4 and str(initial_dep).upper() not in ('DEP', 'UNK', 'UNKNOWN'):
             dep_icao = str(initial_dep).upper()
             dep_name = get_airport_city_name(dep_icao) or dep_icao
+        elif dispatch_dep:
+            dep_icao = dispatch_dep
+            dep_name = dispatch_dep_name or get_airport_city_name(dispatch_dep) or dispatch_dep
         else:
             dep_icao = "UNKNOWN"
             dep_name = "Unknown"
@@ -1049,11 +1136,47 @@ def detect_flight_airports(samples=None, first_valid_gps=None, last_valid_gps=No
         if is_corridor and prof_slug in ('direct', 'corridor') and opt_dep == dep_icao and opt_arr and len(str(opt_arr)) == 4 and str(opt_arr).upper() not in ('ARR', 'UNK', 'UNKNOWN'):
             arr_icao = str(opt_arr).upper()
             arr_name = get_airport_city_name(arr_icao) or arr_icao
+        elif dispatch_arr and (dep_icao == dispatch_dep or dep_icao == "UNKNOWN"):
+            arr_icao = dispatch_arr
+            arr_name = dispatch_arr_name or get_airport_city_name(dispatch_arr) or dispatch_arr
+        elif initial_arr and len(str(initial_arr)) == 4 and str(initial_arr).upper() not in ('ARR', 'UNK', 'UNKNOWN'):
+            arr_icao = str(initial_arr).upper()
+            arr_name = get_airport_city_name(arr_icao) or arr_icao
         else:
             arr_icao = "UNKNOWN"
             arr_name = "Unknown"
 
-    return dep_icao, arr_icao, dep_name, arr_name, "Auto-GPS"
+    if dep_icao == "UNKNOWN" and dispatch_dep and (not arr_icao or arr_icao == dispatch_arr):
+        dep_icao = dispatch_dep
+        dep_name = dispatch_dep_name or get_airport_city_name(dispatch_dep) or dispatch_dep
+
+    # Mini-Batch 16E STEP A (Tier 4): PILOT HUB logbook.db timestamp fallback if still UNKNOWN
+    if dep_icao == "UNKNOWN" or arr_icao == "UNKNOWN":
+        try:
+            import benchmark_analyzer as _ba
+            res_d, res_a, res_s = _ba.resolve_missing_route_icaos(
+                dep=dep_icao,
+                arr=arr_icao,
+                samples=samples,
+                session_info={
+                    "first_ground_gps": first_ground_gps,
+                    "first_valid_gps": first_valid_gps,
+                    "last_ground_gps": last_ground_gps,
+                    "last_valid_gps": last_valid_gps,
+                },
+                allow_live_dispatch=not skip_dispatch_lookup,
+            )
+            if dep_icao == "UNKNOWN" and res_d and res_d != "UNKNOWN":
+                dep_icao = res_d
+                dep_name = get_airport_city_name(res_d) or res_d
+            if arr_icao == "UNKNOWN" and res_a and res_a != "UNKNOWN":
+                arr_icao = res_a
+                arr_name = get_airport_city_name(res_a) or res_a
+        except Exception:
+            pass
+
+    det_src = "Dispatch Rotation" if (dispatch_dep and dep_icao == dispatch_dep and dispatch_arr and arr_icao == dispatch_arr) else "Auto-GPS"
+    return dep_icao, arr_icao, dep_name, arr_name, det_src
 
 def resolve_flight_context(lat=None, lon=None, on_ground=False, first_ground_gps=None, first_valid_gps=None, session_dep=None, session_arr=None, locked_simbrief=None):
     """
@@ -1175,7 +1298,7 @@ def get_current_lod_data(autofps_data=None):
         import flight_memory_engine
         mem = flight_memory_engine.get_memory_engine()
         if not mem.is_attached:
-            mem.attach()
+            mem.attach(read_only_handle=True)
         if mem.is_attached:
             t = mem.read_tlod()
             o = mem.read_olod()
@@ -1503,6 +1626,7 @@ class SimConnectTelemetryClient:
         self.base_fps = None
         self.displayed_fps = None
         self.fg_mode = "NATIVE"
+        self.fg_multiplier = 1
         self.frame_time_ms = None
         self.agl_ft = None
         self.vertical_speed_fpm = None
@@ -1510,17 +1634,59 @@ class SimConnectTelemetryClient:
         self.ground_speed_kts = None
         self.on_ground = None
         self.aircraft_title = None
+        self.atc_id = None
         self.lat = None
         self.lon = None
+        self.heading_true_deg = None
+        self.gross_weight_kg = None
         self.first_ground_gps = None
         self.first_valid_gps = None
         self.sim_rate = 1.0
+        self.effective_sim_rate = 1
+        self.measured_sim_rate_ratio = 1.0
+        self.absolute_time_sec = None
+        self._sim_rate_window = collections.deque(maxlen=12)
+        self._sim_rate_ratio_samples = collections.deque(maxlen=10)
+        self._prev_abs_time_sample = None
+        self._simvar_accel_since_mono = None
+        self._ratio_accel_since_mono = None
+        self._sim_rate_events_mapped = False
+        self._last_sim_rate_cap_mono = 0.0
+        self.sim_rate_cap_triggered_count = 0
+        self.zulu_time_sec = None
+        self.local_time_sec = None
+        self.zulu_year = None
+        self.zulu_month = None
+        self.zulu_day = None
+        self.parking_brake = None
+        self.num_engines = None
+        self.engine_combustion = [False, False, False, False]
+        self.engines_running = None
         self.is_paused = False
+        self.zulu_clock_frozen = False
+        self._last_zulu_sec_seen = None
+        self._last_zulu_advance_mono = 0.0
+        self._pause_events_mapped = False
+        self._native_pause_started_mono = None
+        self.native_pause_accum_sec = 0.0
         self._stop_event = threading.Event()
         self._thread = None
         self._accum_fps = 0.0
         self._frame_count = 0
         self._latest_instant_fps = None
+        # Adaptive FOQA telemetry channel (1 Hz cruise/ground <-> 15-20 Hz sub-1100ft final & rollout)
+        self.foqa_dd = None
+        self._foqa_req_id = None
+        self._foqa_high_rate = False
+        self._foqa_last_ingest_mono = 0.0
+        self._foqa_last_ra_ft = None
+        self._foqa_last_on_ground = None
+        self.fuel_total_kg = None
+        self.fuel_weight_per_gal_lbs = 6.7
+        self.fuel_cap_left_gal = None
+        self.fuel_cap_right_gal = None
+        self.fuel_cap_center_gal = None
+        self.foqa_monitor = FoqaFlightMonitor() if FoqaFlightMonitor is not None else None
 
     def start(self):
         if self._thread and self._thread.is_alive():
@@ -1540,9 +1706,16 @@ class SimConnectTelemetryClient:
             self.connected = False
             self.in_flight = False
             self.is_paused = False
+            self.zulu_clock_frozen = False
+            self._last_zulu_sec_seen = None
+            self._last_zulu_advance_mono = 0.0
+            self._pause_events_mapped = False
+            self._native_pause_started_mono = None
             self.frame_rate = None
             self.base_fps = None
             self.displayed_fps = None
+            self.fg_mode = "NATIVE"
+            self.fg_multiplier = 1
             self.frame_time_ms = None
             self.agl_ft = None
             self.vertical_speed_fpm = None
@@ -1550,14 +1723,44 @@ class SimConnectTelemetryClient:
             self.ground_speed_kts = None
             self.on_ground = None
             self.aircraft_title = None
+            self.atc_id = None
             self.lat = None
             self.lon = None
+            self.heading_true_deg = None
+            self.gross_weight_kg = None
             self.first_ground_gps = None
             self.first_valid_gps = None
             self.sim_rate = 1.0
+            self.effective_sim_rate = 1
+            self.measured_sim_rate_ratio = 1.0
+            self.absolute_time_sec = None
+            self._sim_rate_window.clear()
+            self._sim_rate_ratio_samples.clear()
+            self._prev_abs_time_sample = None
+            self._simvar_accel_since_mono = None
+            self._ratio_accel_since_mono = None
+            self._sim_rate_events_mapped = False
+            self.zulu_time_sec = None
+            self.local_time_sec = None
+            self.zulu_year = None
+            self.zulu_month = None
+            self.zulu_day = None
+            self.parking_brake = None
+            self.num_engines = None
+            self.engine_combustion = [False, False, False, False]
+            self.engines_running = None
             self._accum_fps = 0.0
             self._frame_count = 0
             self._latest_instant_fps = None
+            self._foqa_high_rate = False
+            self._foqa_last_ingest_mono = 0.0
+            self._foqa_last_ra_ft = None
+            self._foqa_last_on_ground = None
+            self.fuel_total_kg = None
+            self.fuel_weight_per_gal_lbs = 6.7
+            self.fuel_cap_left_gal = None
+            self.fuel_cap_right_gal = None
+            self.fuel_cap_center_gal = None
         if self.sc:
             try:
                 self.sc.Close()
@@ -1565,6 +1768,8 @@ class SimConnectTelemetryClient:
                 pass
             self.sc = None
         self.simdata_dd = None
+        self.foqa_dd = None
+        self._foqa_req_id = None
 
     def _on_frame(self, recv):
         try:
@@ -1583,29 +1788,210 @@ class SimConnectTelemetryClient:
             self.connected = False
             self.in_flight = False
             self.is_paused = False
+            self.zulu_clock_frozen = False
+            self._last_zulu_sec_seen = None
+            self._last_zulu_advance_mono = 0.0
+        try:
+            import sys as _sys
+            frs = _sys.modules.get("flight_remote_server")
+            if frs and hasattr(frs, "finalize_landed_leg_on_sim_exit"):
+                frs.finalize_landed_leg_on_sim_exit()
+        except Exception:
+            pass
         return True
 
     def _on_event(self, recv):
         try:
             ev_id = getattr(recv, 'uEventID', None)
             ev_data = getattr(recv, 'dwData', None)
+            trigger_simstop_finalize = False
             with self._lock:
-                if ev_id in (5, 6):  # EVENT_ID_PAUSE, EVENT_ID_PAUSE_EX1
-                    self.is_paused = bool(ev_data == 1)
+                if ev_id in (5, 6):  # EVENT_ID_PAUSE, EVENT_ID_PAUSE_EX1 (bitmask: 1=full, 2=FSX, 4=ESC menu, 8=Active Pause)
+                    self.is_paused = bool(ev_data and int(ev_data) != 0)
                 elif ev_id == 4:  # EVENT_ID_SIMSTOP
                     self.is_paused = True
+                    trigger_simstop_finalize = True
                 elif ev_id == 3:  # EVENT_ID_SIMSTART
                     self.is_paused = False
+                    self.zulu_clock_frozen = False
                     self.in_flight = True
                 elif ev_id == 2:  # EVENT_ID_SIM
                     if ev_data == 1:
                         self.is_paused = False
+                        self.zulu_clock_frozen = False
                         self.in_flight = True
                     elif ev_data == 0:
                         self.is_paused = True
+            if trigger_simstop_finalize:
+                try:
+                    import sys as _sys
+                    frs = _sys.modules.get("flight_remote_server")
+                    if frs and hasattr(frs, "finalize_landed_leg_on_sim_exit"):
+                        frs.finalize_landed_leg_on_sim_exit()
+                except Exception:
+                    pass
         except Exception:
             pass
         return True
+
+    def _on_foqa_simdata(self, sdata):
+        """
+        Adaptive FOQA SimConnect receiver callback (1 Hz in cruise/ground, 15-20 Hz
+        below 1100 ft RA & touchdown rollout). Never blocks or disrupts core OOOI loop.
+        """
+        if not sdata or self.foqa_monitor is None:
+            return
+        try:
+            now_m = time.monotonic()
+            raw_og = sdata.get("SIM ON GROUND")
+            og_bool = bool(raw_og) if raw_og is not None else self.on_ground
+            is_td_edge = (self._foqa_last_on_ground is False and og_bool is True)
+
+            # Throttle high-rate sim-frame bursts cleanly to ~20 Hz (45 ms), NEVER dropping touchdown edge
+            if self._foqa_high_rate and not is_td_edge and self._foqa_last_ingest_mono > 0.0:
+                if (now_m - self._foqa_last_ingest_mono) < 0.045:
+                    return
+
+            prev_m = self._foqa_last_ingest_mono
+            self._foqa_last_ingest_mono = now_m
+            self._foqa_last_on_ground = og_bool
+
+            with self._lock:
+                paused = bool(self.is_paused or self.zulu_clock_frozen)
+                eff_rate = float(self.sim_rate or 1.0)
+                if eff_rate <= 0.05 or eff_rate > 16.0:
+                    eff_rate = 1.0
+                in_flt = bool(self.in_flight)
+
+            if not in_flt:
+                return
+
+            dt_wall = (now_m - prev_m) if prev_m > 0.0 else 0.0
+            dt_sim = 0.0 if paused else max(0.0, min(2.0, dt_wall * eff_rate))
+
+            ra = sdata.get("RADIO HEIGHT")
+            if ra is None:
+                ra = sdata.get("PLANE ALT ABOVE GROUND")
+            if ra is not None:
+                try:
+                    self._foqa_last_ra_ft = float(ra)
+                except Exception:
+                    pass
+
+            # Normalize fuel weight (lbs -> kg)
+            fuel_kg = None
+            raw_fuel_lbs = sdata.get("FUEL TOTAL QUANTITY WEIGHT")
+            if raw_fuel_lbs is not None:
+                try:
+                    flbs = float(raw_fuel_lbs)
+                    if flbs > 0.0:
+                        fuel_kg = round(flbs * _FOQA_LBS_TO_KG, 1)
+                        with self._lock:
+                            self.fuel_total_kg = fuel_kg
+                except Exception:
+                    pass
+
+            # MSFS PLANE PITCH DEGREES is negative when nose UP; normalize to + = nose UP
+            pitch_norm = None
+            if sdata.get("PLANE PITCH DEGREES") is not None:
+                try:
+                    pitch_norm = -float(sdata["PLANE PITCH DEGREES"])
+                except Exception:
+                    pass
+
+            sample = {
+                "is_paused": paused,
+                "zulu_clock_frozen": self.zulu_clock_frozen,
+                "on_ground": og_bool,
+                "lat": sdata.get("PLANE LATITUDE"),
+                "lon": sdata.get("PLANE LONGITUDE"),
+                "alt_msl_ft": sdata.get("PLANE ALTITUDE"),
+                "agl_ft": sdata.get("PLANE ALT ABOVE GROUND"),
+                "radio_alt_ft": ra,
+                "heading_true_deg": sdata.get("PLANE HEADING DEGREES TRUE"),
+                "pitch_deg": pitch_norm,
+                "bank_deg": sdata.get("PLANE BANK DEGREES"),
+                "ias_kt": sdata.get("AIRSPEED INDICATED"),
+                "mach": sdata.get("AIRSPEED MACH"),
+                "gs_kt": sdata.get("GROUND VELOCITY"),
+                "vs_fpm": sdata.get("VERTICAL SPEED"),
+                "touchdown_normal_vel_fps": sdata.get("PLANE TOUCHDOWN NORMAL VELOCITY"),
+                "g_force": sdata.get("G FORCE"),
+                "accel_body_z_fps2": sdata.get("ACCELERATION BODY Z"),
+                "gear_pct": sdata.get("GEAR TOTAL PCT EXTENDED"),
+                "flaps_pct": sdata.get("TRAILING EDGE FLAPS LEFT PERCENT"),
+                "overspeed_warning": sdata.get("OVERSPEED WARNING"),
+                "flap_speed_exceeded": sdata.get("FLAP SPEED EXCEEDED"),
+                "gear_speed_exceeded": sdata.get("GEAR SPEED EXCEEDED"),
+                "aircraft_wind_x_kt": sdata.get("AIRCRAFT WIND X"),
+                "aircraft_wind_z_kt": sdata.get("AIRCRAFT WIND Z"),
+                "ambient_wind_vel_kt": sdata.get("AMBIENT WIND VELOCITY"),
+                "ambient_visibility_m": sdata.get("AMBIENT VISIBILITY"),
+                "ambient_in_cloud": sdata.get("AMBIENT IN CLOUD"),
+                "ambient_precip_state": sdata.get("AMBIENT PRECIP STATE"),
+                "fuel_total_kg": fuel_kg,
+            }
+            self.foqa_monitor.ingest_sample(sample, dt_sim)
+        except Exception:
+            pass
+
+    def _update_foqa_sampling_rate(self):
+        """Switches FOQA channel seamlessly between PERIOD_SECOND (1 Hz) and PERIOD_SIM_FRAME (~15-20 Hz)."""
+        if not self.sc or not self.foqa_dd or self._foqa_req_id is None or not scdefs or self.foqa_monitor is None:
+            return
+        try:
+            with self._lock:
+                paused = bool(self.is_paused or self.zulu_clock_frozen or not self.in_flight)
+                og = self._foqa_last_on_ground if self._foqa_last_on_ground is not None else self.on_ground
+                ra = self._foqa_last_ra_ft if self._foqa_last_ra_ft is not None else self.agl_ft
+                gs = self.ground_speed_kts
+                currently_high = self._foqa_high_rate
+
+            if paused:
+                want_high = False
+            elif currently_high:
+                # Hysteresis band (1250 ft RA climbout / 35 kt rollout stop) prevents rapid toggling
+                ra_v = float(ra) if ra is not None else 99999.0
+                gs_v = float(gs) if gs is not None else 0.0
+                want_high = bool((og is False and ra_v <= 1250.0) or (og is True and self.foqa_monitor.has_been_airborne and gs_v >= 35.0))
+            else:
+                want_high = self.foqa_monitor.should_use_high_rate(og, ra, gs, is_paused=paused)
+
+            if want_high != currently_high:
+                period = PERIOD_SIM_FRAME if (want_high and PERIOD_SIM_FRAME is not None) else PERIOD_SECOND
+                flags = scdefs.DATA_REQUEST_FLAG_CHANGED | scdefs.DATA_REQUEST_FLAG_TAGGED
+                self.sc.RequestDataOnSimObject(
+                    self._foqa_req_id,
+                    self.foqa_dd.id,
+                    scdefs.OBJECT_ID_USER,
+                    period,
+                    flags,
+                    0,
+                    2 if want_high else 1,
+                    0,
+                )
+                with self._lock:
+                    self._foqa_high_rate = bool(want_high)
+        except Exception:
+            pass
+
+    def get_foqa_snapshot(self):
+        if self.foqa_monitor is None:
+            return None
+        return self.foqa_monitor.get_snapshot()
+
+    def set_foqa_context(self, **kwargs):
+        if self.foqa_monitor is not None:
+            self.foqa_monitor.set_context(**kwargs)
+
+    def reset_foqa_monitor(self, **kwargs):
+        if self.foqa_monitor is not None:
+            self.foqa_monitor.reset(**kwargs)
+
+    def mark_foqa_gate_in(self):
+        if self.foqa_monitor is None:
+            return None
+        return self.foqa_monitor.mark_gate_in(fuel_kg=self.fuel_total_kg)
 
     def _run_loop(self):
         while not self._stop_event.is_set():
@@ -1645,7 +2031,7 @@ class SimConnectTelemetryClient:
                     except Exception:
                         pass
 
-                    # Souscription aux SimVars de vol
+                    # Souscription aux SimVars de vol (incluant OOOI multi-moteurs 1..4 & Date Zulu SimConnect)
                     try:
                         simvars = [
                             {"name": "PLANE ALT ABOVE GROUND", "units": "feet"},
@@ -1654,16 +2040,109 @@ class SimConnectTelemetryClient:
                             {"name": "GROUND VELOCITY", "units": "knots"},
                             {"name": "SIM ON GROUND", "units": "bool"},
                             {"name": "SIMULATION RATE", "units": "number"},
+                            {"name": "ABSOLUTE TIME", "units": "seconds"},
                             {"name": "PLANE LATITUDE", "units": "degrees"},
                             {"name": "PLANE LONGITUDE", "units": "degrees"},
+                            {"name": "ZULU TIME", "units": "seconds"},
+                            {"name": "LOCAL TIME", "units": "seconds"},
+                            {"name": "ZULU YEAR", "units": "number"},
+                            {"name": "ZULU MONTH OF YEAR", "units": "number"},
+                            {"name": "ZULU DAY OF MONTH", "units": "number"},
+                            {"name": "BRAKE PARKING INDICATOR", "units": "bool"},
+                            {"name": "NUMBER OF ENGINES", "units": "number"},
+                            {"name": "GENERAL ENG COMBUSTION:1", "units": "bool"},
+                            {"name": "GENERAL ENG COMBUSTION:2", "units": "bool"},
+                            {"name": "GENERAL ENG COMBUSTION:3", "units": "bool"},
+                            {"name": "GENERAL ENG COMBUSTION:4", "units": "bool"},
+                            {"name": "PLANE HEADING DEGREES TRUE", "units": "degrees"},
+                            {"name": "FUEL TOTAL QUANTITY WEIGHT", "units": "pounds"},
+                            {"name": "FUEL WEIGHT PER GALLON", "units": "pounds"},
+                            {"name": "FUEL TANK LEFT MAIN CAPACITY", "units": "gallons"},
+                            {"name": "FUEL TANK RIGHT MAIN CAPACITY", "units": "gallons"},
+                            {"name": "FUEL TANK CENTER CAPACITY", "units": "gallons"},
+                            {"name": "TOTAL WEIGHT", "units": "pounds"},
+                            {"name": "ATC ID"},
                             {"name": "TITLE"}
                         ]
                         simdata_dd = sc.subscribe_simdata(simvars, period=PERIOD_SECOND)
                     except Exception:
-                        simdata_dd = None
+                        try:
+                            # Fallback minimal si un SimVar étendu n'est pas supporté par le simulateur
+                            base_simvars = [
+                                {"name": "PLANE ALT ABOVE GROUND", "units": "feet"},
+                                {"name": "VERTICAL SPEED", "units": "feet/minute"},
+                                {"name": "AIRSPEED INDICATED", "units": "knots"},
+                                {"name": "GROUND VELOCITY", "units": "knots"},
+                                {"name": "SIM ON GROUND", "units": "bool"},
+                                {"name": "SIMULATION RATE", "units": "number"},
+                                {"name": "ABSOLUTE TIME", "units": "seconds"},
+                                {"name": "PLANE LATITUDE", "units": "degrees"},
+                                {"name": "PLANE LONGITUDE", "units": "degrees"},
+                                {"name": "ZULU TIME", "units": "seconds"},
+                                {"name": "LOCAL TIME", "units": "seconds"},
+                                {"name": "TITLE"}
+                            ]
+                            simdata_dd = sc.subscribe_simdata(base_simvars, period=PERIOD_SECOND)
+                        except Exception:
+                            simdata_dd = None
+
+                    # Fault-isolated FOQA adaptive subscription (starts at 1 Hz; steps up to ~15-20 Hz below 1100 ft RA)
+                    foqa_dd = None
+                    foqa_req_id = None
+                    if _SCDataDefinition is not None and scdefs is not None and self.foqa_monitor is not None:
+                        try:
+                            foqa_simvars = [
+                                {"name": "PLANE LATITUDE", "units": "degrees"},
+                                {"name": "PLANE LONGITUDE", "units": "degrees"},
+                                {"name": "PLANE ALTITUDE", "units": "feet"},
+                                {"name": "PLANE ALT ABOVE GROUND", "units": "feet"},
+                                {"name": "RADIO HEIGHT", "units": "feet"},
+                                {"name": "PLANE HEADING DEGREES TRUE", "units": "degrees"},
+                                {"name": "PLANE PITCH DEGREES", "units": "degrees"},
+                                {"name": "PLANE BANK DEGREES", "units": "degrees"},
+                                {"name": "AIRSPEED INDICATED", "units": "knots"},
+                                {"name": "AIRSPEED MACH", "units": "mach"},
+                                {"name": "GROUND VELOCITY", "units": "knots"},
+                                {"name": "VERTICAL SPEED", "units": "feet/minute"},
+                                {"name": "PLANE TOUCHDOWN NORMAL VELOCITY", "units": "feet/second"},
+                                {"name": "G FORCE", "units": "GForce"},
+                                {"name": "ACCELERATION BODY Z", "units": "feet per second squared"},
+                                {"name": "SIM ON GROUND", "units": "bool"},
+                                {"name": "GEAR TOTAL PCT EXTENDED", "units": "percent"},
+                                {"name": "TRAILING EDGE FLAPS LEFT PERCENT", "units": "percent"},
+                                {"name": "OVERSPEED WARNING", "units": "bool"},
+                                {"name": "FLAP SPEED EXCEEDED", "units": "bool"},
+                                {"name": "GEAR SPEED EXCEEDED", "units": "bool"},
+                                {"name": "AIRCRAFT WIND X", "units": "knots"},
+                                {"name": "AIRCRAFT WIND Z", "units": "knots"},
+                                {"name": "AMBIENT WIND VELOCITY", "units": "knots"},
+                                {"name": "AMBIENT VISIBILITY", "units": "meters"},
+                                {"name": "AMBIENT IN CLOUD", "units": "bool"},
+                                {"name": "AMBIENT PRECIP STATE", "units": "mask"},
+                                {"name": "FUEL TOTAL QUANTITY WEIGHT", "units": "pounds"},
+                            ]
+                            foqa_dd = _SCDataDefinition.create(sc, foqa_simvars)
+                            foqa_req_id = next(sc._reqid_iter)
+                            foqa_dd.add_receiver(sc, foqa_req_id, self._on_foqa_simdata)
+                            sc.RequestDataOnSimObject(
+                                foqa_req_id,
+                                foqa_dd.id,
+                                scdefs.OBJECT_ID_USER,
+                                PERIOD_SECOND,
+                                scdefs.DATA_REQUEST_FLAG_CHANGED | scdefs.DATA_REQUEST_FLAG_TAGGED,
+                                0,
+                                1,
+                                0,
+                            )
+                        except Exception:
+                            foqa_dd = None
+                            foqa_req_id = None
 
                     self.sc = sc
                     self.simdata_dd = simdata_dd
+                    self.foqa_dd = foqa_dd
+                    self._foqa_req_id = foqa_req_id
+                    self._foqa_high_rate = False
                     with self._lock:
                         self.connected = True
                         self._accum_fps = 0.0
@@ -1675,12 +2154,20 @@ class SimConnectTelemetryClient:
 
             # Boucle active de réception de télémétrie
             last_calc_time = time.time()
+            last_foqa_rate_check = 0.0
             try:
                 while not self._stop_event.is_set():
-                    self.sc.receive(timeout_seconds=0.05)
-                    time.sleep(0.01)
+                    if self._foqa_high_rate:
+                        self.sc.receive(timeout_seconds=0.02)
+                        time.sleep(0.005)
+                    else:
+                        self.sc.receive(timeout_seconds=0.05)
+                        time.sleep(0.01)
 
                     now = time.time()
+                    if now - last_foqa_rate_check >= 0.25:
+                        self._update_foqa_sampling_rate()
+                        last_foqa_rate_check = now
                     if now - last_calc_time >= 0.5:
                         with self._lock:
                             if self._frame_count > 0:
@@ -1695,7 +2182,7 @@ class SimConnectTelemetryClient:
                                 self.base_fps = round(avg_fps)
                                 self.frame_time_ms = round(1000.0 / avg_fps, 1)
 
-                                # Vérifier l'état Frame Generation (OFXR en VR, DLSSG en 2D)
+                                # Check Frame Generation / Multi-Frame Generation (OFXR in VR, DLSSG 2X/3X/4X or FSR 3 in 2D)
                                 fg_active = False
                                 fg_mult = 1
                                 fg_label = "NATIVE"
@@ -1706,7 +2193,6 @@ class SimConnectTelemetryClient:
                                     is_ofxr, _ = FlightMemoryEngine.is_ofxr_running()
                                     ofxr_m = str(st_trk.get("ofxr_mode", "OFF")).upper()
 
-                                    # Est-on en mode VR ?
                                     is_vr = False
                                     try:
                                         from flight_memory_engine import get_memory_engine
@@ -1723,17 +2209,21 @@ class SimConnectTelemetryClient:
                                     elif not is_vr:
                                         import flight_rig_optimizer
                                         user_cfg = flight_rig_optimizer.detect_msfs_user_cfg()
-                                        if user_cfg.get("frame_generation", False):
+                                        cfg_mult = int(user_cfg.get("fg_multiplier", 1) or 1)
+                                        if user_cfg.get("frame_generation", False) and cfg_mult >= 2:
                                             fg_active = True
-                                            fg_mult = 2
-                                            fg_label = "DLSSG (2X)"
+                                            fg_mult = cfg_mult
+                                            fg_label = str(user_cfg.get("fg_label") or f"NVIDIA DLSSG ({fg_mult}X)")
                                 except Exception:
                                     pass
 
-                                if fg_active:
+                                if fg_active and fg_mult >= 2:
                                     self.displayed_fps = round(avg_fps * fg_mult)
                                 else:
                                     self.displayed_fps = self.base_fps
+                                    fg_mult = 1
+                                    fg_label = "NATIVE"
+                                self.fg_multiplier = fg_mult
                                 self.fg_mode = fg_label
 
                                 self._accum_fps = 0.0
@@ -1752,15 +2242,196 @@ class SimConnectTelemetryClient:
                                     self.ground_speed_kts = round(float(sdata['GROUND VELOCITY']))
                                 if 'SIM ON GROUND' in sdata and sdata['SIM ON GROUND'] is not None:
                                     self.on_ground = bool(sdata['SIM ON GROUND'])
+                                pending_sim_rate_cap = None
                                 if 'SIMULATION RATE' in sdata and sdata['SIMULATION RATE'] is not None:
                                     try:
-                                        self.sim_rate = round(float(sdata['SIMULATION RATE']), 2)
+                                        sr_raw = round(float(sdata['SIMULATION RATE']), 2)
+                                        self.sim_rate = sr_raw
+                                        if sr_raw > 4.0:
+                                            pending_sim_rate_cap = sr_raw
                                     except Exception:
                                         pass
+                                if 'ABSOLUTE TIME' in sdata and sdata['ABSOLUTE TIME'] is not None:
+                                    try:
+                                        abs_t = float(sdata['ABSOLUTE TIME'])
+                                        self.absolute_time_sec = abs_t
+                                        now_m_sr = time.monotonic()
+                                        if self.is_paused or self.zulu_clock_frozen or not self.in_flight:
+                                            self._sim_rate_window.clear()
+                                            self._sim_rate_ratio_samples.clear()
+                                            self._prev_abs_time_sample = None
+                                            self._simvar_accel_since_mono = None
+                                            self._ratio_accel_since_mono = None
+                                            self.measured_sim_rate_ratio = 1.0
+                                        else:
+                                            if self._prev_abs_time_sample is not None:
+                                                prev_m, prev_a = self._prev_abs_time_sample
+                                                dw = now_m_sr - prev_m
+                                                da = abs_t - prev_a
+                                                # Anti-Spike Clean Tick Filter (Mini-Batch 16D):
+                                                # Accept ONLY clean continuous ticks (0.25s <= dw <= 2.5s) with
+                                                # physically plausible advancement (0 < da <= dw * 8.0).
+                                                # Rejects MSFS freezes, unpause jumps, alt-tab bursts & clock resyncs!
+                                                if 0.25 <= dw <= 2.5:
+                                                    if 0.0 < da <= (dw * 8.0):
+                                                        self._sim_rate_ratio_samples.append(da / dw)
+                                                    elif da <= 0.01:
+                                                        self._sim_rate_ratio_samples.append(0.0)
+                                                    # If da > dw * 8.0 -> clock resync / burst spike -> strictly ignored!
+                                                    self._prev_abs_time_sample = (now_m_sr, abs_t)
+                                                elif dw > 2.5:
+                                                    # Stall / freeze / menu pause gap -> reset anchor without polluting ratio window
+                                                    self._prev_abs_time_sample = (now_m_sr, abs_t)
+                                            else:
+                                                self._prev_abs_time_sample = (now_m_sr, abs_t)
+
+                                            if len(self._sim_rate_ratio_samples) >= 5:
+                                                sr_sorted = sorted(self._sim_rate_ratio_samples)
+                                                mid_i = len(sr_sorted) // 2
+                                                med_r = sr_sorted[mid_i] if (len(sr_sorted) % 2 == 1) else 0.5 * (sr_sorted[mid_i - 1] + sr_sorted[mid_i])
+                                                self.measured_sim_rate_ratio = round(float(med_r), 2)
+                                            else:
+                                                self.measured_sim_rate_ratio = 1.0
+                                    except Exception:
+                                        pass
+                                # Sustained Anti-Spike Confirmation (Mini-Batch 16D):
+                                # SimVar >= 1.75 requires >= 5.0s continuous; rolling median ratio >= 1.75 requires >= 12.0s continuous!
+                                now_m_cf = time.monotonic()
+                                if self.is_paused or self.zulu_clock_frozen or not self.in_flight:
+                                    self._simvar_accel_since_mono = None
+                                    self._ratio_accel_since_mono = None
+                                    self.effective_sim_rate = 1
+                                else:
+                                    sr_sv = float(self.sim_rate or 1.0)
+                                    sr_med = float(self.measured_sim_rate_ratio or 1.0)
+                                    confirmed_sv = 1
+                                    if 1.75 <= sr_sv <= 32.0:
+                                        if self._simvar_accel_since_mono is None:
+                                            self._simvar_accel_since_mono = now_m_cf
+                                        if (now_m_cf - self._simvar_accel_since_mono) >= 5.0:
+                                            confirmed_sv = 4 if sr_sv >= 3.0 else 2
+                                    else:
+                                        self._simvar_accel_since_mono = None
+
+                                    confirmed_med = 1
+                                    if 1.75 <= sr_med <= 8.0 and len(self._sim_rate_ratio_samples) >= 5:
+                                        if self._ratio_accel_since_mono is None:
+                                            self._ratio_accel_since_mono = now_m_cf
+                                        if (now_m_cf - self._ratio_accel_since_mono) >= 12.0:
+                                            confirmed_med = 4 if sr_med >= 3.0 else 2
+                                    else:
+                                        self._ratio_accel_since_mono = None
+
+                                    self.effective_sim_rate = max(confirmed_sv, confirmed_med)
                                 if 'PLANE LATITUDE' in sdata and sdata['PLANE LATITUDE'] is not None:
                                     self.lat = float(sdata['PLANE LATITUDE'])
                                 if 'PLANE LONGITUDE' in sdata and sdata['PLANE LONGITUDE'] is not None:
                                     self.lon = float(sdata['PLANE LONGITUDE'])
+                                if 'ZULU TIME' in sdata and sdata['ZULU TIME'] is not None:
+                                    try:
+                                        new_z = float(sdata['ZULU TIME'])
+                                        now_m = time.monotonic()
+                                        if self._last_zulu_sec_seen is None or abs(new_z - self._last_zulu_sec_seen) > 0.005:
+                                            self._last_zulu_sec_seen = new_z
+                                            self._last_zulu_advance_mono = now_m
+                                            self.zulu_clock_frozen = False
+                                        elif self.in_flight and (now_m - self._last_zulu_advance_mono) >= 2.5:
+                                            self.zulu_clock_frozen = True
+                                        self.zulu_time_sec = new_z
+                                    except Exception:
+                                        pass
+                                if 'LOCAL TIME' in sdata and sdata['LOCAL TIME'] is not None:
+                                    try:
+                                        self.local_time_sec = float(sdata['LOCAL TIME'])
+                                    except Exception:
+                                        pass
+                                if 'ZULU YEAR' in sdata and sdata['ZULU YEAR'] is not None:
+                                    try:
+                                        zy = int(round(float(sdata['ZULU YEAR'])))
+                                        if 1970 <= zy <= 2100:
+                                            self.zulu_year = zy
+                                    except Exception:
+                                        pass
+                                if 'ZULU MONTH OF YEAR' in sdata and sdata['ZULU MONTH OF YEAR'] is not None:
+                                    try:
+                                        zm = int(round(float(sdata['ZULU MONTH OF YEAR'])))
+                                        if 1 <= zm <= 12:
+                                            self.zulu_month = zm
+                                    except Exception:
+                                        pass
+                                if 'ZULU DAY OF MONTH' in sdata and sdata['ZULU DAY OF MONTH'] is not None:
+                                    try:
+                                        zd = int(round(float(sdata['ZULU DAY OF MONTH'])))
+                                        if 1 <= zd <= 31:
+                                            self.zulu_day = zd
+                                    except Exception:
+                                        pass
+                                if 'BRAKE PARKING INDICATOR' in sdata and sdata['BRAKE PARKING INDICATOR'] is not None:
+                                    try:
+                                        self.parking_brake = bool(float(sdata['BRAKE PARKING INDICATOR']) >= 0.5)
+                                    except Exception:
+                                        self.parking_brake = bool(sdata['BRAKE PARKING INDICATOR'])
+                                if 'NUMBER OF ENGINES' in sdata and sdata['NUMBER OF ENGINES'] is not None:
+                                    try:
+                                        self.num_engines = max(0, min(4, int(round(float(sdata['NUMBER OF ENGINES'])))))
+                                    except Exception:
+                                        pass
+                                eng_seen = False
+                                eng_list = list(self.engine_combustion)
+                                for e_idx in range(1, 5):
+                                    ek = f'GENERAL ENG COMBUSTION:{e_idx}'
+                                    if ek in sdata and sdata[ek] is not None:
+                                        eng_seen = True
+                                        try:
+                                            eng_list[e_idx - 1] = bool(float(sdata[ek]) >= 0.5)
+                                        except Exception:
+                                            eng_list[e_idx - 1] = bool(sdata[ek])
+                                if eng_seen:
+                                    self.engine_combustion = eng_list
+                                    eff_n = self.num_engines if (self.num_engines and self.num_engines > 0) else 4
+                                    self.engines_running = any(eng_list[:eff_n])
+                                if 'PLANE HEADING DEGREES TRUE' in sdata and sdata['PLANE HEADING DEGREES TRUE'] is not None:
+                                    try:
+                                        self.heading_true_deg = round(float(sdata['PLANE HEADING DEGREES TRUE']) % 360.0, 1)
+                                    except Exception:
+                                        pass
+                                if 'FUEL TOTAL QUANTITY WEIGHT' in sdata and sdata['FUEL TOTAL QUANTITY WEIGHT'] is not None:
+                                    try:
+                                        flbs_m = float(sdata['FUEL TOTAL QUANTITY WEIGHT'])
+                                        if flbs_m >= 0.0:
+                                            self.fuel_total_kg = round(flbs_m * 0.45359237, 1)
+                                    except Exception:
+                                        pass
+                                if 'FUEL WEIGHT PER GALLON' in sdata and sdata['FUEL WEIGHT PER GALLON'] is not None:
+                                    try:
+                                        fwpg = float(sdata['FUEL WEIGHT PER GALLON'])
+                                        if 4.5 <= fwpg <= 9.0:
+                                            self.fuel_weight_per_gal_lbs = round(fwpg, 3)
+                                    except Exception:
+                                        pass
+                                for _cap_sv, _cap_attr in (
+                                    ('FUEL TANK LEFT MAIN CAPACITY', 'fuel_cap_left_gal'),
+                                    ('FUEL TANK RIGHT MAIN CAPACITY', 'fuel_cap_right_gal'),
+                                    ('FUEL TANK CENTER CAPACITY', 'fuel_cap_center_gal'),
+                                ):
+                                    if _cap_sv in sdata and sdata[_cap_sv] is not None:
+                                        try:
+                                            _cv = float(sdata[_cap_sv])
+                                            if _cv >= 0.0:
+                                                setattr(self, _cap_attr, round(_cv, 2))
+                                        except Exception:
+                                            pass
+                                if 'TOTAL WEIGHT' in sdata and sdata['TOTAL WEIGHT'] is not None:
+                                    try:
+                                        tw_lbs = float(sdata['TOTAL WEIGHT'])
+                                        if tw_lbs > 0.0:
+                                            self.gross_weight_kg = round(tw_lbs * 0.45359237, 1)
+                                    except Exception:
+                                        pass
+                                if 'ATC ID' in sdata and sdata['ATC ID']:
+                                    aid_str = str(sdata['ATC ID']).strip()
+                                    if aid_str and aid_str.lower() != 'none':
+                                        self.atc_id = aid_str
                                 if 'TITLE' in sdata and sdata['TITLE']:
                                     t_str = str(sdata['TITLE']).strip()
                                     if t_str and t_str.lower() != 'none':
@@ -1775,7 +2446,27 @@ class SimConnectTelemetryClient:
                                     if self.first_valid_gps is None:
                                         self.first_valid_gps = (self.lat, self.lon)
                                     if (self.on_ground or (self.agl_ft is not None and self.agl_ft < 200)) and self.first_ground_gps is None:
-                                        self.first_ground_gps = (self.lat, self.lon)
+                                        # Guard against MSFS 2024 pre-spawn/world-map phantom coords: latch ground GPS only near a real airport!
+                                        _near_g_ic, _, _ = find_nearest_airport(self.lat, self.lon, max_dist_nm=18.0)
+                                        if _near_g_ic:
+                                            self.first_ground_gps = (self.lat, self.lon)
+
+                            # Passive MSFS ESC / Native Pause accumulator (> 5s intervals only, never touches MSFS clock)
+                            cur_sim_paused = bool(self.is_paused or self.zulu_clock_frozen)
+                            now_mono_p = time.monotonic()
+                            if self.connected and self.in_flight and cur_sim_paused:
+                                if self._native_pause_started_mono is None:
+                                    self._native_pause_started_mono = now_mono_p
+                            else:
+                                if self._native_pause_started_mono is not None:
+                                    el_p = now_mono_p - self._native_pause_started_mono
+                                    self._native_pause_started_mono = None
+                                    if el_p > 5.0:
+                                        self.native_pause_accum_sec += el_p
+                            cap_rate_to_enforce = self.sim_rate if (self.connected and self.in_flight and float(self.sim_rate or 1.0) > 4.0) else None
+
+                        if cap_rate_to_enforce is not None:
+                            self.enforce_sim_rate_ceiling(cap_rate_to_enforce)
 
                         last_calc_time = now
 
@@ -1785,13 +2476,21 @@ class SimConnectTelemetryClient:
 
     def get_data(self):
         with self._lock:
+            live_native_p = float(self.native_pause_accum_sec or 0.0)
+            if self._native_pause_started_mono is not None:
+                el_live = time.monotonic() - self._native_pause_started_mono
+                if el_live > 5.0:
+                    live_native_p += el_live
             return {
                 "connected": self.connected,
                 "in_flight": self.in_flight,
-                "is_paused": self.is_paused,
+                "is_paused": bool(self.is_paused or self.zulu_clock_frozen),
+                "zulu_clock_frozen": self.zulu_clock_frozen,
+                "native_pause_accum_sec": round(live_native_p, 1),
                 "base_fps": self.base_fps,
                 "displayed_fps": self.displayed_fps,
                 "fg_mode": getattr(self, "fg_mode", "NATIVE"),
+                "fg_multiplier": getattr(self, "fg_multiplier", 1),
                 "frame_time_ms": self.frame_time_ms,
                 "agl_ft": self.agl_ft,
                 "fpm": self.vertical_speed_fpm,
@@ -1799,12 +2498,249 @@ class SimConnectTelemetryClient:
                 "ground_speed_kts": self.ground_speed_kts,
                 "on_ground": self.on_ground,
                 "aircraft": self.aircraft_title,
+                "atc_id": self.atc_id,
                 "sim_rate": self.sim_rate,
+                "active_sim_rate": int(self.effective_sim_rate or 1),
+                "measured_sim_rate_ratio": round(float(self.measured_sim_rate_ratio or 1.0), 2),
+                "absolute_time_sec": self.absolute_time_sec,
+                "sim_rate_capped_count": int(self.sim_rate_cap_triggered_count or 0),
                 "lat": self.lat,
                 "lon": self.lon,
+                "heading_true_deg": self.heading_true_deg,
+                "zulu_time_sec": self.zulu_time_sec,
+                "local_time_sec": self.local_time_sec,
+                "zulu_year": self.zulu_year,
+                "zulu_month": self.zulu_month,
+                "zulu_day": self.zulu_day,
+                "parking_brake": self.parking_brake,
+                "num_engines": self.num_engines,
+                "engine_combustion": list(self.engine_combustion),
+                "engines_running": self.engines_running,
                 "first_ground_gps": self.first_ground_gps,
-                "first_valid_gps": self.first_valid_gps
+                "first_valid_gps": self.first_valid_gps,
+                "fuel_total_kg": self.fuel_total_kg,
+                "fuel_weight_per_gal_lbs": self.fuel_weight_per_gal_lbs,
+                "fuel_cap_left_gal": self.fuel_cap_left_gal,
+                "fuel_cap_right_gal": self.fuel_cap_right_gal,
+                "fuel_cap_center_gal": self.fuel_cap_center_gal,
+                "gross_weight_kg": self.gross_weight_kg,
+                "foqa_high_rate": self._foqa_high_rate,
+                "live_foqa_phase": self.foqa_monitor.phase if self.foqa_monitor is not None else "GROUND",
             }
+
+    def set_sim_zulu_time(self, hour: int, minute: int) -> bool:
+        """Attempts to set the simulator Zulu clock (HH:MM) via SimConnect events if connected."""
+        with self._lock:
+            sc = self.sc
+            connected = self.connected
+        if not connected or sc is None:
+            return False
+        try:
+            hh = max(0, min(23, int(hour)))
+            mm = max(0, min(59, int(minute)))
+            if hasattr(sc, "MapClientEventToSimEvent") and hasattr(sc, "TransmitClientEvent"):
+                ev_h = 9101
+                ev_m = 9102
+                sc.MapClientEventToSimEvent(ev_h, "ZULU_HOURS_SET")
+                sc.MapClientEventToSimEvent(ev_m, "ZULU_MINUTES_SET")
+                sc.TransmitClientEvent(0, ev_h, hh, 1, 0)
+                sc.TransmitClientEvent(0, ev_m, mm, 1, 0)
+                return True
+        except Exception as e:
+            print(f"[SimConnect] set_sim_zulu_time notice: {e}")
+        return False
+
+    @staticmethod
+    def classify_effective_sim_rate(raw_rate=1.0, ratio=1.0, paused: bool = False) -> int:
+        """Classifies universal active sim rate cleanly into 1, 2 (1.6 <= r < 3.0), or 4 (r >= 3.0)."""
+        if paused:
+            return 1
+        try:
+            rr = float(raw_rate or 1.0)
+        except Exception:
+            rr = 1.0
+        try:
+            rt = float(ratio or 1.0)
+        except Exception:
+            rt = 1.0
+        if rr < 0.5 or rr > 32.0:
+            rr = 1.0
+        if rt < 0.0 or rt > 24.0:
+            rt = 1.0
+        eff = max(rr, rt)
+        if eff >= 3.0:
+            return 4
+        if eff >= 1.6:
+            return 2
+        return 1
+
+    def enforce_sim_rate_ceiling(self, raw_rate=None, max_rate: float = 4.0) -> dict:
+        """
+        Hard x4 Sim-Rate ceiling enforcement: whenever MSFS SIMULATION RATE > 4.0 (e.g. 8x / 16x),
+        immediately sends non-blocking SIM_RATE_DECR steps down to 4x with a 1.0s cooldown.
+        NEVER writes or alters MSFS Zulu/Local clock SimVars.
+        """
+        now_m = time.monotonic()
+        with self._lock:
+            sc = self.sc
+            connected = self.connected
+            mapped = self._sim_rate_events_mapped
+            last_cap = self._last_sim_rate_cap_mono
+            cur_sr = float(raw_rate if raw_rate is not None else (self.sim_rate or 1.0))
+        if cur_sr <= float(max_rate):
+            return {"status": "ok", "capped": False, "sim_rate": cur_sr}
+        if (now_m - last_cap) < 1.0:
+            return {"status": "cooldown", "capped": False, "sim_rate": cur_sr}
+        if not connected or sc is None:
+            return {"status": "offline", "capped": False, "sim_rate": cur_sr}
+        try:
+            steps = max(1, min(3, int(math.ceil(math.log2(max(float(max_rate) + 0.01, cur_sr) / float(max_rate))))))
+            sent = False
+            if hasattr(sc, "MapClientEventToSimEvent") and hasattr(sc, "TransmitClientEvent"):
+                ev_decr = 9211
+                if not mapped:
+                    sc.MapClientEventToSimEvent(ev_decr, "SIM_RATE_DECR")
+                    with self._lock:
+                        self._sim_rate_events_mapped = True
+                obj_user = getattr(scdefs, "OBJECT_ID_USER", 0) if scdefs is not None else 0
+                prio = getattr(scdefs, "GROUP_PRIORITY_HIGHEST", 1) if scdefs is not None else 1
+                flag = getattr(scdefs, "EVENT_FLAG_GROUPID_IS_PRIORITY", 0x10000000) if scdefs is not None else 0x10000000
+                for _ in range(steps):
+                    sc.TransmitClientEvent(obj_user, ev_decr, 0, prio, flag)
+                sent = True
+            with self._lock:
+                self._last_sim_rate_cap_mono = now_m
+                if sent:
+                    self.sim_rate_cap_triggered_count = int(self.sim_rate_cap_triggered_count or 0) + 1
+            return {"status": "ok" if sent else "unsupported", "capped": sent, "steps": steps, "target_rate": 4, "from_rate": cur_sr}
+        except Exception as e:
+            print(f"[SimConnect] enforce_sim_rate_ceiling notice: {e}")
+            return {"status": "error", "capped": False, "message": str(e)}
+
+    def set_sim_pause(self, paused: bool) -> dict:
+        """
+        Triggers true MSFS simulation pause (PAUSE_ON / PAUSE_OFF + PAUSE_SET) via SimConnect
+        WITHOUT ever modifying MSFS Zulu/Local clock SimVars (Live Time & Weather untouched).
+        """
+        want_pause = bool(paused)
+        with self._lock:
+            sc = self.sc
+            connected = self.connected
+            mapped = self._pause_events_mapped
+        if not connected or sc is None:
+            return {"status": "offline", "sim_paused": want_pause, "sim_command_sent": False}
+        try:
+            if hasattr(sc, "MapClientEventToSimEvent") and hasattr(sc, "TransmitClientEvent") and scdefs is not None:
+                ev_on = 9201
+                ev_off = 9202
+                ev_set = 9203
+                if not mapped:
+                    sc.MapClientEventToSimEvent(ev_on, "PAUSE_ON")
+                    sc.MapClientEventToSimEvent(ev_off, "PAUSE_OFF")
+                    sc.MapClientEventToSimEvent(ev_set, "PAUSE_SET")
+                    with self._lock:
+                        self._pause_events_mapped = True
+                obj_user = getattr(scdefs, "OBJECT_ID_USER", 0)
+                prio = getattr(scdefs, "GROUP_PRIORITY_HIGHEST", 1)
+                flag = getattr(scdefs, "EVENT_FLAG_GROUPID_IS_PRIORITY", 0x10000000)
+                if want_pause:
+                    sc.TransmitClientEvent(obj_user, ev_on, 0, prio, flag)
+                    sc.TransmitClientEvent(obj_user, ev_set, 1, prio, flag)
+                else:
+                    sc.TransmitClientEvent(obj_user, ev_off, 0, prio, flag)
+                    sc.TransmitClientEvent(obj_user, ev_set, 0, prio, flag)
+                with self._lock:
+                    self.is_paused = want_pause
+                return {"status": "ok", "sim_paused": want_pause, "sim_command_sent": True}
+            return {"status": "unsupported", "sim_paused": want_pause, "sim_command_sent": False}
+        except Exception as e:
+            print(f"[SimConnect] set_sim_pause({want_pause}) notice: {e}")
+            return {"status": "error", "sim_paused": want_pause, "sim_command_sent": False, "message": str(e)}
+
+    def reposition_aircraft_to_saved_stand(self, lat: float, lon: float, heading_true_deg: float = None) -> dict:
+        """Optional safe ground-only stand reposition via SimConnect (strictly parked stationary on ground)."""
+        with self._lock:
+            sc = self.sc
+            connected = self.connected
+            og = self.on_ground
+            gs = float(self.ground_speed_kts or 0.0)
+        if not connected or sc is None:
+            return {"status": "error", "message": "SimConnect is not connected."}
+        if og is not True or gs >= 2.0:
+            return {"status": "error", "message": "Aircraft must be parked stationary on the ground to reposition."}
+        try:
+            if hasattr(sc, "set_simdatum"):
+                sc.set_simdatum("PLANE LATITUDE", float(lat), units="degrees")
+                sc.set_simdatum("PLANE LONGITUDE", float(lon), units="degrees")
+                if heading_true_deg is not None:
+                    sc.set_simdatum("PLANE HEADING DEGREES TRUE", float(heading_true_deg) % 360.0, units="degrees")
+                return {"status": "ok", "lat": float(lat), "lon": float(lon), "heading_true": heading_true_deg}
+            return {"status": "unsupported", "message": "SimConnect position write API not available in current binding."}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+
+    def inject_fuel_kg(self, target_fuel_kg: float) -> dict:
+        """
+        Safely restores saved remaining fuel symmetrically across Left/Right main wing tanks
+        (spilling excess into Center tank only when wing capacity is exceeded) while parked
+        stationary on the ground. NEVER writes to MSFS clock SimVars.
+        """
+        try:
+            tgt_kg = float(target_fuel_kg)
+        except Exception:
+            return {"status": "error", "injected": False, "message": "Invalid fuel amount."}
+        if tgt_kg <= 0.0:
+            return {"status": "error", "injected": False, "message": "Target fuel must be > 0 kg."}
+        with self._lock:
+            sc = self.sc
+            connected = self.connected
+            og = self.on_ground
+            gs = float(self.ground_speed_kts or 0.0)
+            wpg = float(self.fuel_weight_per_gal_lbs or 6.7)
+            cap_l = self.fuel_cap_left_gal
+            cap_r = self.fuel_cap_right_gal
+            cap_c = self.fuel_cap_center_gal
+        if not connected or sc is None:
+            return {"status": "offline", "injected": False, "message": "SimConnect is not connected."}
+        if og is not True or gs >= 1.0:
+            return {"status": "not_stationary_ground", "injected": False, "message": "Aircraft must be stationary on ground (GS < 1 kt)."}
+        try:
+            if not hasattr(sc, "set_simdatum"):
+                return {"status": "unsupported", "injected": False, "message": "SimConnect fuel write API unavailable."}
+            safe_wpg = max(5.0, min(8.5, wpg))
+            target_lbs = tgt_kg / 0.45359237
+            target_gal = target_lbs / safe_wpg
+            eff_cap_l = float(cap_l) if (cap_l is not None and float(cap_l) > 0.0) else 2060.0
+            eff_cap_r = float(cap_r) if (cap_r is not None and float(cap_r) > 0.0) else 2060.0
+            eff_cap_c = float(cap_c) if (cap_c is not None and float(cap_c) >= 0.0) else 2179.0
+
+            half_gal = target_gal / 2.0
+            wing_lim = min(eff_cap_l, eff_cap_r)
+            if half_gal <= wing_lim:
+                left_gal = half_gal
+                right_gal = half_gal
+                center_gal = 0.0
+            else:
+                left_gal = min(eff_cap_l, half_gal)
+                right_gal = min(eff_cap_r, half_gal)
+                rem_gal = max(0.0, target_gal - (left_gal + right_gal))
+                center_gal = min(eff_cap_c, rem_gal) if eff_cap_c > 0.0 else 0.0
+
+            sc.set_simdatum("FUEL TANK LEFT MAIN QUANTITY", round(left_gal, 2), units="gallons")
+            sc.set_simdatum("FUEL TANK RIGHT MAIN QUANTITY", round(right_gal, 2), units="gallons")
+            sc.set_simdatum("FUEL TANK CENTER QUANTITY", round(center_gal, 2), units="gallons")
+            return {
+                "status": "ok",
+                "injected": True,
+                "target_fuel_kg": round(tgt_kg, 1),
+                "target_gal": round(target_gal, 2),
+                "left_gal": round(left_gal, 2),
+                "right_gal": round(right_gal, 2),
+                "center_gal": round(center_gal, 2),
+            }
+        except Exception as e:
+            print(f"[SimConnect] inject_fuel_kg({tgt_kg}) notice: {e}")
+            return {"status": "error", "injected": False, "message": str(e)}
 
 SIMCONNECT_CLIENT = SimConnectTelemetryClient()
 SIMCONNECT_CLIENT.start()
@@ -1947,6 +2883,10 @@ def format_time_delta(seconds):
     return f"{m:02d}m {s:02d}s"
 
 def get_benchmarks_directory():
+    """
+    Mini-Batch 16D: Single canonical persistent Benchmark directory across dev & compiled (sys.frozen) SceneryX.exe.
+    NEVER resolves inside ephemeral PyInstaller _MEIPASS temp directories or arbitrary cwd!
+    """
     appdata = os.environ.get('APPDATA')
     if appdata:
         benchmarks_dir = os.path.join(appdata, 'SceneryX', 'benchmarks')
@@ -1956,39 +2896,409 @@ def get_benchmarks_directory():
     return benchmarks_dir
 
 
+def get_telemetry_error_log_path():
+    parent_dir = os.path.dirname(get_benchmarks_directory())
+    os.makedirs(parent_dir, exist_ok=True)
+    return os.path.join(parent_dir, "sceneryx_telemetry_error.log")
+
+
+def _log_telemetry_error(context: str, exc: Exception):
+    import traceback
+    try:
+        log_path = get_telemetry_error_log_path()
+        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        tb = traceback.format_exc()
+        with open(log_path, "a", encoding="utf-8") as lf:
+            lf.write(f"\n[{ts}] [{context}] {type(exc).__name__}: {exc}\n{tb}\n")
+    except Exception:
+        pass
+    print(f"[Telemetry][ERROR] {context}: {exc}")
+
+
+_BENCHMARK_MIGRATION_DONE = False
+
+
+def migrate_stranded_benchmarks_to_canonical(canonical_dir=None, force=False):
+    """
+    Non-destructively indexes/copies any stranded Report_* / benchmark_* files from alternate legacy
+    or compiled folders (dev workspace benchmarks/, exe_dir/benchmarks, _internal/benchmarks, %LOCALAPPDATA%)
+    into the single canonical persistent benchmarks directory so zero recorded flights ever vanish.
+    """
+    global _BENCHMARK_MIGRATION_DONE
+    if _BENCHMARK_MIGRATION_DONE and not force:
+        return {"migrated": 0, "canonical_dir": canonical_dir or get_benchmarks_directory()}
+
+    import shutil
+    dst_dir = os.path.abspath(canonical_dir or get_benchmarks_directory())
+    os.makedirs(dst_dir, exist_ok=True)
+    dst_norm = os.path.normcase(dst_dir)
+
+    candidates = []
+    local_app = os.environ.get("LOCALAPPDATA")
+    if local_app:
+        candidates.append(os.path.join(local_app, "SceneryX", "benchmarks"))
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidates.append(os.path.join(exe_dir, "benchmarks"))
+        candidates.append(os.path.join(exe_dir, "_internal", "benchmarks"))
+    else:
+        src_dir = os.path.dirname(os.path.abspath(__file__))
+        candidates.append(os.path.join(src_dir, "benchmarks"))
+
+    migrated = 0
+    seen = {dst_norm}
+    for cand in candidates:
+        if not cand or not os.path.isdir(cand):
+            continue
+        c_norm = os.path.normcase(os.path.abspath(cand))
+        if c_norm in seen:
+            continue
+        seen.add(c_norm)
+        try:
+            for fn in os.listdir(cand):
+                low = fn.lower()
+                if not (low.startswith("report_") or low.startswith("benchmark_")):
+                    continue
+                if not low.endswith((".csv", ".html", ".json")):
+                    continue
+                src_p = os.path.join(cand, fn)
+                dst_p = os.path.join(dst_dir, fn)
+                if os.path.isfile(src_p) and not os.path.exists(dst_p):
+                    shutil.copy2(src_p, dst_p)
+                    migrated += 1
+        except Exception as _me:
+            _log_telemetry_error(f"migrate_stranded_benchmarks({cand})", _me)
+
+    if canonical_dir is None:
+        _BENCHMARK_MIGRATION_DONE = True
+    return {"migrated": migrated, "canonical_dir": dst_dir}
+
+
+def _write_fallback_benchmark_html(csv_path, session_info, samples, err_msg=""):
+    """
+    Mini-Batch 16D Stage-2 Safety Net:
+    If the full 16A-16C HTML analyzer ever fails, writes a clean, valid Flat Matte fallback HTML + JSON
+    alongside the saved CSV so a monitored flight report NEVER vanishes from Benchmarks.
+    """
+    import html as _html
+    base = os.path.splitext(csv_path)[0]
+    html_path = base + ".html"
+    json_path = base + ".json"
+    si = dict(session_info or {})
+    dep = str(si.get("dep") or "DEP").upper()
+    arr = str(si.get("arr") or "ARR").upper()
+    ac = str(si.get("aircraft") or "Aircraft")
+    dur = str(si.get("duration") or "--")
+    fps_vals = [float(s["base_fps"]) for s in (samples or []) if s.get("base_fps") not in (None, "") and float(s.get("base_fps") or 0) > 0]
+    mt_vals = [float(s["main_thread_ms"]) for s in (samples or []) if s.get("main_thread_ms") not in (None, "") and float(s.get("main_thread_ms") or 0) > 0]
+    vram_vals = [float(s["vram_pct"]) for s in (samples or []) if s.get("vram_pct") not in (None, "")]
+    avg_fps = round(sum(fps_vals) / len(fps_vals), 1) if fps_vals else 0.0
+    min_fps = round(min(fps_vals), 1) if fps_vals else 0.0
+    avg_mt = round(sum(mt_vals) / len(mt_vals), 1) if mt_vals else 0.0
+    peak_vram = round(max(vram_vals), 1) if vram_vals else 0.0
+
+    safe_route = _html.escape(f"{dep} -> {arr}")
+    safe_ac = _html.escape(ac)
+    safe_dur = _html.escape(dur)
+    safe_err = _html.escape(str(err_msg or "Analyzer fallback mode"))
+    fallback_html = f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>SceneryX Flight Benchmark - {safe_route}</title>
+<style>
+body {{ margin:0; padding:28px; background:#0B1120; color:#F8FAFC; font-family:Inter,Segoe UI,sans-serif; }}
+.card {{ max-width:900px; margin:0 auto; background:#0F172A; border:1px solid #1E293B; border-radius:8px; padding:24px; }}
+.hdr {{ display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1E293B; padding-bottom:14px; margin-bottom:18px; }}
+.kpis {{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:18px; }}
+.kpi {{ background:#111827; border:1px solid #1E293B; border-radius:6px; padding:12px; }}
+.lbl {{ font-size:11px; color:#94A3B8; text-transform:uppercase; font-family:monospace; }}
+.val {{ font-size:20px; font-weight:800; color:#38BDF8; font-family:monospace; margin-top:4px; }}
+.note {{ background:#1E293B; color:#CBD5E1; padding:12px; border-radius:6px; font-size:12px; font-family:monospace; }}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="hdr">
+    <div>
+      <div style="font-size:11px;color:#94A3B8;font-family:monospace;font-weight:700;">SCENERYX PERFORMANCE BRIEFING (SAFE FALLBACK)</div>
+      <div style="font-size:22px;font-weight:800;margin-top:4px;">{safe_route}</div>
+      <div style="font-size:13px;color:#94A3B8;margin-top:2px;">{safe_ac} | Duration {safe_dur} | Samples {len(samples or [])}</div>
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi"><div class="lbl">Avg Base FPS</div><div class="val">{avg_fps}</div></div>
+    <div class="kpi"><div class="lbl">Min Base FPS</div><div class="val">{min_fps}</div></div>
+    <div class="kpi"><div class="lbl">Avg MainThread</div><div class="val">{avg_mt} ms</div></div>
+    <div class="kpi"><div class="lbl">Peak VRAM</div><div class="val">{peak_vram}%</div></div>
+  </div>
+  <div class="note">Raw CSV telemetry was safely archived to {_html.escape(os.path.basename(csv_path))}. Diagnostic note: {safe_err}</div>
+</div>
+</body>
+</html>"""
+    with open(html_path, "w", encoding="utf-8") as hf:
+        hf.write(fallback_html)
+    try:
+        fallback_json = {
+            "title": f"{dep} -> {arr}",
+            "session_info": si,
+            "aircraft_model": ac,
+            "route_display": f"{dep} - {arr}",
+            "csv_path": csv_path,
+            "kpi": {"avg_base_fps": avg_fps, "min_base_fps": min_fps, "avg_mt": avg_mt, "peak_vram_pct": peak_vram},
+            "analysis_v2": {
+                "schema_version": "16D.fallback",
+                "route": {"dep": dep, "arr": arr, "aircraft": ac},
+                "pacing_context": {"is_vr": bool(si.get("has_vr"))},
+                "phases": [{"phase_id": "GATE_APRON", "present": True, "base_fps_avg": avg_fps}],
+                "verdicts": [{"code": "FALLBACK_RAW_SAVED", "severity": "MEDIUM", "headline": "RAW TELEMETRY SAVED (FALLBACK HTML)"}],
+            },
+        }
+        with open(json_path, "w", encoding="utf-8") as jf:
+            json.dump(fallback_json, jf, ensure_ascii=False)
+    except Exception:
+        pass
+    return html_path
+
+
 def get_flight_network_info():
     """Safely retrieves cached or live network/internet telemetry diagnostics."""
     try:
-        from flight_rig_optimizer import detect_network_info
-        return detect_network_info()
+        import flight_rig_optimizer
+        cached_hw = getattr(flight_rig_optimizer, "_cached_hardware_specs", None)
+        if isinstance(cached_hw, dict) and cached_hw.get("network"):
+            return cached_hw["network"]
+        return flight_rig_optimizer.detect_network_info()
     except Exception:
         return {}
 
 
-def get_flight_graphics_profile():
-    """Safely retrieves active MSFS graphics profile snapshot for telemetry reports."""
+def get_flight_graphics_profile(is_vr=None):
+    """Safely retrieves active MSFS UserCfg.opt & graphics profile snapshot for telemetry reports."""
     try:
         import flight_rig_optimizer
-        return flight_rig_optimizer.get_active_profile_snapshot()
+        return flight_rig_optimizer.get_active_profile_snapshot(is_vr_override=is_vr)
     except Exception:
         return None
 
 
-def generate_graphics_profile_section(session_info):
+def compute_frame_pacing_metrics(samples, session_info=None):
     """
-    Generates a sleek, structured HTML section displaying the active MSFS graphics profile,
-    mode, headline parameter highlights, and a collapsible accordion containing all engine settings.
+    Computes 1% Low FPS (Displayed & Native), 99th-percentile Native Frame Time (ms),
+    effective Frame Generation / MFG multiplier, and coalesced Stutter Spikes (> 50 ms)
+    across Departure / Cruise / Arrival phases.
+    Uses streaming full-resolution stats when present on multi-hour decimated sessions.
     """
-    prof_data = (session_info or {}).get('graphics_profile')
+    session_info = session_info or {}
+    stream_stats = session_info.get("stream_stats") or {}
+
+    disp_vals = [float(v) for v in (stream_stats.get("disp_fps_all") or []) if v is not None and float(v) > 0]
+    base_vals = [float(v) for v in (stream_stats.get("base_fps_all") or []) if v is not None and float(v) > 0]
+    mt_vals = [float(v) for v in (stream_stats.get("mt_ms_all") or []) if v is not None and float(v) > 0]
+
+    if not disp_vals and samples:
+        disp_vals = [float(s.get("disp_fps") or s.get("displayed_fps")) for s in samples if not s.get("is_paused") and (s.get("disp_fps") is not None or s.get("displayed_fps") is not None) and float(s.get("disp_fps") or s.get("displayed_fps") or 0) > 0]
+    if not base_vals and samples:
+        base_vals = [float(s.get("base_fps")) for s in samples if not s.get("is_paused") and s.get("base_fps") is not None and float(s.get("base_fps") or 0) > 0]
+    if not mt_vals and samples:
+        mt_vals = [float(s.get("main_thread_ms")) for s in samples if not s.get("is_paused") and s.get("main_thread_ms") is not None and float(s.get("main_thread_ms") or 0) > 0]
+
+    def _calc_1pct_low(vals):
+        if not vals:
+            return "N/A"
+        s_vals = sorted(vals)
+        k = max(1, int(math.ceil(len(s_vals) * 0.01)))
+        return round(sum(s_vals[:k]) / k, 1)
+
+    def _calc_p99_high(vals):
+        if not vals:
+            return "N/A"
+        s_vals = sorted(vals)
+        idx = min(len(s_vals) - 1, max(0, int(math.floor(len(s_vals) * 0.99))))
+        return round(s_vals[idx], 1)
+
+    low_1pct_fps = _calc_1pct_low(disp_vals)
+    low_1pct_base_fps = _calc_1pct_low(base_vals)
+    p99_mt_ms = _calc_p99_high(mt_vals)
+
+    # Effective Frame Generation / MFG mode detection across samples
+    fg_counts = {}
+    for s in (samples or []):
+        fg_str = str(s.get("fg_mode") or "").strip()
+        if fg_str and fg_str.upper() not in ("", "NATIVE", "NONE", "OFF"):
+            fg_counts[fg_str] = fg_counts.get(fg_str, 0) + 1
+
+    ratio_mult = 1
+    if disp_vals and base_vals and len(disp_vals) == len(base_vals):
+        avg_d = sum(disp_vals) / len(disp_vals)
+        avg_b = sum(base_vals) / len(base_vals)
+        if avg_b > 0 and avg_d >= avg_b * 1.45:
+            ratio_mult = max(2, int(round(avg_d / avg_b)))
+
+    if fg_counts:
+        active_fg_label = max(fg_counts.items(), key=lambda kv: kv[1])[0]
+        m_m = re.search(r'(\d+)X', active_fg_label, re.I)
+        effective_fg_mult = int(m_m.group(1)) if m_m else max(2, ratio_mult)
+        is_fg_used = True
+    elif ratio_mult >= 2:
+        effective_fg_mult = ratio_mult
+        active_fg_label = f"Frame Gen ({ratio_mult}X)"
+        is_fg_used = True
+    else:
+        effective_fg_mult = 1
+        active_fg_label = "Native (1X)"
+        is_fg_used = False
+
+    # Phase-aware Stutter Spikes (> 50.0 ms native frame time outside pause)
+    raw_pts = stream_stats.get("stutter_points")
+    if raw_pts is None:
+        raw_pts = []
+        for idx_s, s in enumerate(samples or []):
+            if s.get("is_paused"):
+                continue
+            mt_v = s.get("main_thread_ms")
+            if mt_v is not None and float(mt_v) > 50.0:
+                el_v = s.get("elapsed")
+                try:
+                    el_sec = float(el_v)
+                except Exception:
+                    el_sec = idx_s * 0.5
+                raw_pts.append({
+                    "sample_idx": idx_s,
+                    "elapsed_sec": el_sec,
+                    "time_str": s.get("time_str") or str(s.get("elapsed") or "--"),
+                    "mt_ms": round(float(mt_v), 1),
+                    "agl_ft": s.get("agl_ft") if s.get("agl_ft") is not None else s.get("agl"),
+                    "on_ground": bool(s.get("on_ground", False)),
+                })
+
+    max_agl_obs = 0.0
+    peak_elapsed_sec = 0.0
+    total_elapsed_obs = 0.0
+    for idx_s, s in enumerate(samples or []):
+        a_v = s.get("agl_ft") if s.get("agl_ft") is not None else s.get("agl")
+        try:
+            el_s = float(s.get("elapsed"))
+        except Exception:
+            el_s = idx_s * 0.5
+        if el_s > total_elapsed_obs:
+            total_elapsed_obs = el_s
+        if a_v is not None and float(a_v) > max_agl_obs:
+            max_agl_obs = float(a_v)
+            peak_elapsed_sec = el_s
+    if stream_stats.get("max_agl_ft") and float(stream_stats["max_agl_ft"]) > max_agl_obs:
+        max_agl_obs = float(stream_stats["max_agl_ft"])
+        peak_elapsed_sec = float(stream_stats.get("peak_agl_elapsed_sec") or peak_elapsed_sec)
+    if stream_stats.get("total_elapsed_sec") and float(stream_stats["total_elapsed_sec"]) > total_elapsed_obs:
+        total_elapsed_obs = float(stream_stats["total_elapsed_sec"])
+
+    # Coalesce contiguous multi-tick spikes (within 2.2s or adjacent sample indices) into single stutter events
+    coalesced = []
+    for pt in raw_pts:
+        pt_el = float(pt.get("elapsed_sec", 0))
+        pt_idx = int(pt.get("sample_idx", -1))
+        if coalesced and (
+            (pt_el - float(coalesced[-1].get("last_elapsed_sec", -99))) <= 2.2
+            or (pt_idx >= 0 and pt_idx == int(coalesced[-1].get("last_sample_idx", -99)) + 1 and (pt_el - float(coalesced[-1].get("last_elapsed_sec", -99))) <= 3.5)
+        ):
+            prev = coalesced[-1]
+            prev["last_elapsed_sec"] = pt_el
+            prev["last_sample_idx"] = pt_idx
+            prev["ticks"] += 1
+            if float(pt.get("mt_ms", 0)) > prev["peak_ms"]:
+                prev["peak_ms"] = round(float(pt["mt_ms"]), 1)
+                prev["sample_idx"] = pt.get("sample_idx", prev["sample_idx"])
+                prev["time_str"] = pt.get("time_str", prev["time_str"])
+        else:
+            el_now = pt_el
+            agl_now = float(pt["agl_ft"]) if pt.get("agl_ft") is not None else 0.0
+            if max_agl_obs >= 2500.0:
+                cruise_floor = max(4500.0, max_agl_obs * 0.72) if max_agl_obs >= 6000.0 else max_agl_obs * 0.78
+                if agl_now >= cruise_floor:
+                    phase_lbl = "Cruise"
+                elif el_now <= max(peak_elapsed_sec, total_elapsed_obs * 0.35):
+                    phase_lbl = "Departure"
+                else:
+                    phase_lbl = "Arrival"
+            elif max_agl_obs >= 300.0:
+                if agl_now >= max_agl_obs * 0.75:
+                    phase_lbl = "Cruise"
+                elif el_now <= max(peak_elapsed_sec, total_elapsed_obs * 0.5):
+                    phase_lbl = "Departure"
+                else:
+                    phase_lbl = "Arrival"
+            else:
+                phase_lbl = "Departure"
+            coalesced.append({
+                "sample_idx": pt_idx,
+                "last_sample_idx": pt_idx,
+                "elapsed_sec": el_now,
+                "last_elapsed_sec": el_now,
+                "time_str": pt.get("time_str") or "--",
+                "peak_ms": round(float(pt.get("mt_ms", 0)), 1),
+                "agl_ft": pt.get("agl_ft"),
+                "phase": phase_lbl,
+                "ticks": 1,
+            })
+
+    stutter_dep = sum(1 for e in coalesced if e["phase"] == "Departure")
+    stutter_cruise = sum(1 for e in coalesced if e["phase"] == "Cruise")
+    stutter_arr = sum(1 for e in coalesced if e["phase"] == "Arrival")
+    stutter_total = len(coalesced)
+    worst_spike_ms = max((e["peak_ms"] for e in coalesced), default=0.0)
+    total_samples_logged = int(stream_stats.get("total_samples") or len(samples or []))
+
+    return {
+        "low_1pct_fps": low_1pct_fps,
+        "low_1pct_base_fps": low_1pct_base_fps,
+        "p99_mt_ms": p99_mt_ms,
+        "is_fg_used": is_fg_used,
+        "active_fg_label": active_fg_label,
+        "effective_fg_mult": effective_fg_mult,
+        "stutter_total": stutter_total,
+        "stutter_dep": stutter_dep,
+        "stutter_cruise": stutter_cruise,
+        "stutter_arr": stutter_arr,
+        "worst_spike_ms": worst_spike_ms,
+        "stutter_events": coalesced,
+        "total_samples_logged": total_samples_logged,
+    }
+
+
+def generate_graphics_profile_section(session_info, samples=None):
+    """
+    Generates a structured HTML section displaying:
+    1. Active MSFS UserCfg.opt configuration & headline badges (with accurate DLAA vs DLSS & MFG 2X/3X/4X)
+    2. 3-Column Comparison: Configured (UserCfg.opt) | Live In-Sim (Smart LOD / AutoFPS) | SceneryX Recommendation
+    3. Collapsible accordion containing all detailed engine settings.
+    """
+    session_info = session_info or {}
+    samples = samples or []
+    is_vr_session = bool(session_info.get("has_vr") or any(s.get("is_vr") for s in samples))
+    prof_data = session_info.get('graphics_profile')
     if not prof_data:
-        prof_data = get_flight_graphics_profile()
+        prof_data = get_flight_graphics_profile(is_vr=is_vr_session)
     if not prof_data or not prof_data.get('name'):
         return ""
 
-    prof_name = prof_data.get('name', 'Active Profile')
-    prof_mode = prof_data.get('mode', 'Standard Mode')
+    prof_name = prof_data.get('name', 'UserCfg.opt')
+    prof_mode = "VR Headset" if is_vr_session else prof_data.get('mode', '2D Desktop')
     highlights = prof_data.get('highlights', {})
     settings = prof_data.get('settings', [])
+    by_key = prof_data.get('settings_by_key') or {}
+
+    # Backfill settings_by_key if loading an older saved session_info dict
+    if not by_key and settings:
+        for item in settings:
+            ik = str(item.get("key") or "")
+            if ik:
+                by_key[ik] = {
+                    "key": ik,
+                    "name": item.get("name", ik),
+                    "value": str(item.get("value", "")),
+                    "clean_value": str(item.get("value", "")).split("•")[0].rstrip(" (").strip(),
+                    "rec_guidance": str(item.get("rec_guidance", "")),
+                }
 
     color_map = {
         'emerald': '#10b981',
@@ -1999,14 +3309,121 @@ def generate_graphics_profile_section(session_info):
         'slate': '#94a3b8'
     }
 
-    # Top headline cards (clean, prominent, easy to read at a glance)
+    # Top headline cards
     hl_cards_html = ""
     for hl_label, hl_val in highlights.items():
         hl_cards_html += f"""
         <div style="background:#0b0f19; border:1px solid rgba(51,65,85,0.6); border-radius:10px; padding:12px 14px;">
             <div style="color:#64748b; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px;">{hl_label}</div>
-            <div style="color:#f8fafc; font-size:15px; font-weight:800; margin-top:4px;">{hl_val}</div>
+            <div style="color:#f8fafc; font-size:14px; font-weight:800; margin-top:4px;">{hl_val}</div>
         </div>
+        """
+
+    # Compute Live In-Sim telemetry observations for the 3-column comparison
+    pacing_info = compute_frame_pacing_metrics(samples, session_info)
+    tlods_obs = [int(round(float(s['tlod']))) for s in samples if s.get('tlod') is not None]
+    olods_obs = [int(round(float(s['olod']))) for s in samples if s.get('olod') is not None]
+    vrams_obs = [float(s.get('vram_used', s.get('vram_used_mb', 0)) or 0) for s in samples]
+    vram_tot_mb = float(samples[0].get('vram_total', 16376) or 16376) if samples else 16376.0
+
+    smart_lod_info = session_info.get('smart_lod') or {}
+    smart_lod_on = bool(smart_lod_info.get('enabled'))
+    autofps_on = bool(session_info.get('autofps_active'))
+    lod_engine_lbl = "Smart LOD" if smart_lod_on else ("AutoFPS" if autofps_on else "Static")
+    cloud_status = str(session_info.get('cloud_events') or 'Nominal')
+
+    def _get_cfg_rec(k_2d, k_vr=None, default_cfg="--", default_rec="Hardware Sweet Spot"):
+        it = by_key.get(k_vr if (is_vr_session and k_vr and k_vr in by_key) else k_2d) or by_key.get(k_2d) or {}
+        c_v = it.get("clean_value") or it.get("value") or default_cfg
+        r_v = it.get("rec_guidance") or default_rec
+        return c_v, r_v
+
+    aa_cfg, aa_rec = _get_cfg_rec("anti_aliasing", "anti_aliasing_vr", highlights.get("Anti-Aliasing", "TAA"), "DLSS (Quality) or DLAA on Flagship 4K GPUs")
+    fg_cfg_tech, fg_rec_tech = _get_cfg_rec("frame_generation", "frame_generation_vr", "OFF", "NVIDIA DLSSG (2D) • OFF (VR)")
+    fg_cfg_mult, fg_rec_mult = _get_cfg_rec("framerate_multiplier", "framerate_multiplier_vr", "OFF", "2X Lowest Latency • 3X/4X High-Hz VRR (>=35-40 Base FPS)")
+    tlod_cfg, tlod_rec = _get_cfg_rec("tlod", "tlod_vr", highlights.get("Terrain LOD (TLOD)", "100"), "100–120 Ground ➔ 200–250 Cruise (Smart LOD)")
+    olod_cfg, olod_rec = _get_cfg_rec("olod", "olod_vr", highlights.get("Objects LOD (OLOD)", "100"), "100–120 Ground ➔ 150 Cruise")
+    cld_cfg, cld_rec = _get_cfg_rec("volumetric_clouds", "volumetric_clouds_vr", highlights.get("Volumetric Clouds", highlights.get("Clouds Quality", "High")), "High or Ultra (with Auto Cloud Recovery)")
+    tex_cfg, tex_rec = _get_cfg_rec("texture_resolution", "texture_resolution_vr", highlights.get("Texture Resolution", "High"), "Calibrated to Dedicated GPU VRAM")
+    fps_cfg, fps_rec = _get_cfg_rec("max_frame_rate", "max_frame_rate_vr", "OFF", "Reflex + VRR (MFG) or 1/2 Refresh Divisor")
+    vsync_cfg, vsync_rec = _get_cfg_rec("vsync", "vsync_vr", "OFF", "Bypassed by DX12 DLSSG (Reflex + VRR)")
+
+    if is_vr_session:
+        fg_configured_str = highlights.get("Frame Generation", fg_cfg_tech)
+        fg_rec_str = fg_rec_tech
+    elif str(fg_cfg_tech).upper().startswith("OFF"):
+        fg_configured_str = "OFF (Native 1X)"
+        fg_rec_str = f"{fg_rec_tech.split('•')[0].strip()} • {fg_rec_mult}"
+    else:
+        fg_configured_str = f"{fg_cfg_tech} • {fg_cfg_mult}"
+        fg_rec_str = fg_rec_mult
+
+    # Live In-Sim column strings
+    aa_live_str = f"{aa_cfg} ({prof_mode})"
+    if pacing_info["is_fg_used"]:
+        fg_live_str = f"<span style='color:#10b981; font-weight:800;'>{pacing_info['active_fg_label']}</span> ({pacing_info['effective_fg_mult']}X Output Active)"
+    elif is_vr_session and not str(fg_cfg_tech).upper().startswith("OFF"):
+        fg_live_str = "<span style='color:#38bdf8; font-weight:700;'>Native VR 1X</span> (2D FG Inactive in Headset)"
+    else:
+        fg_live_str = "Native 1X Render (No Frame Gen)"
+
+    if tlods_obs:
+        t_min, t_max, t_avg = min(tlods_obs), max(tlods_obs), int(round(sum(tlods_obs) / len(tlods_obs)))
+        if smart_lod_on or autofps_on or (t_max - t_min >= 5):
+            tlod_live_str = f"<span style='color:#ec4899; font-weight:800;'>Dynamic {t_min} ➔ {t_max}</span> (Avg {t_avg} • {lod_engine_lbl})"
+        else:
+            tlod_live_str = f"Static {t_avg} (LOD Engine Inactive)"
+    else:
+        tlod_live_str = f"{'Dynamic (' + lod_engine_lbl + ')' if (smart_lod_on or autofps_on) else 'Static ' + str(tlod_cfg)}"
+
+    if olods_obs:
+        o_min, o_max, o_avg = min(olods_obs), max(olods_obs), int(round(sum(olods_obs) / len(olods_obs)))
+        if smart_lod_on or autofps_on or (o_max - o_min >= 5):
+            olod_live_str = f"<span style='color:#a855f7; font-weight:800;'>Dynamic {o_min} ➔ {o_max}</span> (Avg {o_avg} • {lod_engine_lbl})"
+        else:
+            olod_live_str = f"Static {o_avg} (LOD Engine Inactive)"
+    else:
+        olod_live_str = f"{'Dynamic (' + lod_engine_lbl + ')' if (smart_lod_on or autofps_on) else 'Static ' + str(olod_cfg)}"
+
+    if "nominal" in cloud_status.lower():
+        cld_live_str = f"<span style='color:#10b981; font-weight:700;'>{cld_cfg} Maintained</span> (0 Recovery Drops)"
+    else:
+        cld_live_str = f"<span style='color:#f59e0b; font-weight:700;'>Dynamic Cloud Step-Down</span> ({cloud_status})"
+
+    if vrams_obs and max(vrams_obs) > 0:
+        pk_gb = round(max(vrams_obs) / 1024.0, 1)
+        tot_gb = round(vram_tot_mb / 1024.0, 1)
+        pk_pct = round((max(vrams_obs) / vram_tot_mb) * 100.0, 1) if vram_tot_mb else 0
+        tex_live_str = f"Peak Pool: <strong style='color:#38bdf8;'>{pk_gb} / {tot_gb} GB</strong> ({pk_pct}%)"
+    else:
+        tex_live_str = f"{tex_cfg} Texture Pool"
+
+    pacing_cfg_str = f"Cap: {fps_cfg} • V-Sync: {vsync_cfg}"
+    if not is_vr_session and "DLSSG" in str(fg_cfg_tech).upper():
+        pacing_live_str = "Reflex + VRR Active (Internal MSFS V-Sync Bypassed)"
+    else:
+        pacing_live_str = f"Cap: {fps_cfg} • V-Sync: {vsync_cfg}"
+    pacing_rec_str = vsync_rec if ("DLSSG" in str(fg_cfg_tech).upper() and not is_vr_session) else fps_rec
+
+    comp_rows_data = [
+        ("Anti-Aliasing & Upscaling", aa_cfg, aa_live_str, aa_rec),
+        ("Frame Generation & MFG", fg_configured_str, fg_live_str, fg_rec_str),
+        ("Terrain LOD (TLOD)", str(tlod_cfg), tlod_live_str, tlod_rec),
+        ("Objects LOD (OLOD)", str(olod_cfg), olod_live_str, olod_rec),
+        ("Volumetric Clouds", cld_cfg, cld_live_str, cld_rec),
+        ("Texture Resolution", tex_cfg, tex_live_str, tex_rec),
+        ("Frame Pacing & V-Sync", pacing_cfg_str, pacing_live_str, pacing_rec_str),
+    ]
+
+    comp_rows_html = ""
+    for p_name, p_cfg, p_live, p_rec in comp_rows_data:
+        comp_rows_html += f"""
+        <tr style="border-bottom:1px solid rgba(51,65,85,0.45);">
+            <td style="padding:9px 12px; color:#cbd5e1; font-weight:700; font-size:12px; white-space:nowrap;">{p_name}</td>
+            <td style="padding:9px 12px; color:#f8fafc; font-weight:700; font-size:12px;">{p_cfg}</td>
+            <td style="padding:9px 12px; color:#e2e8f0; font-size:12px;">{p_live}</td>
+            <td style="padding:9px 12px; color:#38bdf8; font-size:12px;">{p_rec}</td>
+        </tr>
         """
 
     # Collapsible list of all detailed engine settings
@@ -2033,8 +3450,9 @@ def generate_graphics_profile_section(session_info):
         <div class="chart-box" style="padding: 20px; margin-bottom: 24px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
                 <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-                    <div class="chart-title" style="margin-bottom:0; letter-spacing:0.5px;">ACTIVE GRAPHICS PROFILE & CALIBRATION</div>
+                    <div class="chart-title" style="margin-bottom:0; letter-spacing:0.5px;">GRAPHICS CONFIGURATION & IN-SIM CALIBRATION</div>
                     <span style="padding:4px 10px; border-radius:6px; background:#065f46; color:#a7f3d0; border:1px solid #059669; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px;">{prof_name}</span>
+                    <span style="padding:3px 8px; border-radius:6px; background:#0f172a; color:#38bdf8; border:1px solid rgba(56,189,248,0.35); font-size:10px; font-weight:700; text-transform:uppercase;">UserCfg.opt Verified</span>
                 </div>
                 <div style="font-size:11px; color:#94a3b8; font-weight:700; text-transform:uppercase; background:#0b0f19; border:1px solid rgba(51,65,85,0.6); border-radius:6px; padding:4px 10px;">
                     {prof_mode}
@@ -2042,8 +3460,25 @@ def generate_graphics_profile_section(session_info):
             </div>
             
             <!-- KEY HEADLINE SETTINGS -->
-            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:14px;">
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:16px;">
                 {hl_cards_html}
+            </div>
+
+            <!-- 3-STATE COMPARISON TABLE: CONFIGURED vs LIVE IN-SIM vs SCENERYX RECOMMENDATION -->
+            <div style="background:#080c14; border:1px solid rgba(51,65,85,0.55); border-radius:10px; overflow-x:auto; margin-bottom:14px;">
+                <table style="width:100%; border-collapse:collapse; text-align:left;">
+                    <thead>
+                        <tr style="background:#0b1120; border-bottom:1px solid rgba(51,65,85,0.75); color:#94a3b8; font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px;">
+                            <th style="padding:10px 12px; white-space:nowrap;">Graphics Parameter</th>
+                            <th style="padding:10px 12px; white-space:nowrap;">Configured (UserCfg.opt)</th>
+                            <th style="padding:10px 12px; white-space:nowrap;">Live In-Sim (Smart LOD / AutoFPS)</th>
+                            <th style="padding:10px 12px; white-space:nowrap;">SceneryX Recommendation</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {comp_rows_html}
+                    </tbody>
+                </table>
             </div>
 
             <!-- COLLAPSIBLE FULL PARAMETERS ACCORDION -->
@@ -2060,37 +3495,75 @@ def generate_graphics_profile_section(session_info):
     """
 
 
-def generate_automated_flight_narrative(samples, session_info):
+def analyze_benchmark_session(samples, session_info=None, csv_path=None):
+    """
+    16A Benchmark Analysis Engine wrapper:
+    5-phase flight segmentation, FPS-cap / Frame-Gen / VR-reprojection aware bottleneck analysis,
+    and Scenery X Airport DB (<= 35 NM) proximity bleed correlation.
+    """
+    if benchmark_analyzer is None:
+        return None
+    try:
+        return benchmark_analyzer.analyze_flight_benchmark(
+            samples=samples or [],
+            session_info=session_info or {},
+            csv_path=csv_path,
+        )
+    except Exception as _ba_err:
+        print(f"[Telemetry] analyze_benchmark_session warning: {_ba_err}")
+        return None
+
+
+def generate_automated_flight_narrative(samples, session_info, analysis_v2=None):
     """
     Generates an expert automated textual diagnostic of the flight,
-    explaining bottlenecks, VRAM pressure, and cache streaming activity.
+    using FPS-cap / Frame-Gen / VR-reprojection aware pacing verdicts,
+    5-phase telemetry summaries, VRAM & <= 35 NM scenery proximity bleed correlation,
+    and cache streaming activity.
     """
     if not samples:
         return "<p>Insufficient telemetry data to generate a diagnostic.</p>"
 
+    session_info = session_info or {}
+    pacing = compute_frame_pacing_metrics(samples, session_info)
+    if analysis_v2 is None:
+        analysis_v2 = analyze_benchmark_session(samples, session_info)
+
     vrams = [s.get('vram_used', s.get('vram_used_mb', 0)) for s in samples]
     commits = [s.get('msfs_commit', s.get('msfs_commit_mb', 0)) for s in samples]
     fps_list = [s.get('disp_fps', s.get('displayed_fps')) for s in samples if s.get('disp_fps') is not None or s.get('displayed_fps') is not None]
+    base_fps_list = [s.get('base_fps') for s in samples if s.get('base_fps') is not None]
     mt_list = [s.get('main_thread_ms') for s in samples if s.get('main_thread_ms') is not None]
     gpus = [s.get('gpu_util', s.get('gpu_util_pct', 0)) for s in samples]
+    cpus = [s.get('cpu_util', s.get('cpu_pct', 0)) for s in samples]
     tlods = [s.get('tlod') for s in samples if s.get('tlod') is not None]
     io_reads = [s.get('cache_read_mbps', 0) for s in samples]
 
     peak_vram = max(vrams) if vrams else 0
-    total_vram = samples[0].get('vram_total', 16376) if samples else 16376
+    total_vram = samples[0].get('vram_total', samples[0].get('vram_total_mb', 16376)) if samples else 16376
     vram_peak_pct = round((peak_vram / total_vram) * 100, 1) if total_vram else 0
     avg_vram = round(sum(vrams) / len(vrams), 0) if vrams else 0
 
     avg_fps = round(sum(fps_list) / len(fps_list), 1) if fps_list else "N/A"
+    avg_base_fps = round(sum(base_fps_list) / len(base_fps_list), 1) if base_fps_list else "N/A"
     avg_mt = round(sum(mt_list) / len(mt_list), 1) if mt_list else "N/A"
     avg_gpu = round(sum(gpus) / len(gpus), 1) if gpus else 0
-    avg_tlod = round(sum(tlods) / len(tlods), 0) if tlods else "Fixe"
+    avg_cpu = round(sum(cpus) / len(cpus), 1) if cpus else 0
+    avg_tlod = round(sum(tlods) / len(tlods), 0) if tlods else "Static"
     peak_io = round(max(io_reads), 1) if io_reads else 0.0
 
     # Route Optimization state detection
     opt_state = detect_route_optimization_state(session_info)
     is_optimized = opt_state.get('is_optimized', False)
     dis_count = opt_state.get('disabled_count', 0)
+
+    # Extract 16A structured diagnostics if available
+    a_ctx = (analysis_v2 or {}).get('pacing_context') or {}
+    a_findings = (analysis_v2 or {}).get('findings') or []
+    a_codes = set((analysis_v2 or {}).get('bottleneck_codes') or [])
+    a_scenery = (analysis_v2 or {}).get('scenery_correlation') or {}
+    a_phases = [p for p in ((analysis_v2 or {}).get('phases') or []) if p.get('present')]
+    cap_locked = bool((analysis_v2 or {}).get('cap_locked'))
 
     # LOD Engine Info (Smart LOD / AutoFPS)
     smart_lod_info = session_info.get('smart_lod') or {}
@@ -2101,13 +3574,21 @@ def generate_automated_flight_narrative(samples, session_info):
     autofps_cfg = session_info.get('autofps_config', {})
     cloud_status = session_info.get('cloud_events', 'Nominal')
 
+    smart_lod_mismatch = next((f for f in a_findings if f.get('code') == 'SMART_LOD_FG_MISMATCH'), None)
+    mismatch_note = ""
+    if smart_lod_mismatch:
+        mismatch_note = (
+            f" <span style='color:#f59e0b; font-weight:700;'>[Smart LOD / FG Notice: "
+            f"{smart_lod_mismatch.get('metric_summary', '')}]</span>"
+        )
+
     autofps_diag = ""
     if smart_lod_active:
         st_mode = smart_lod_info.get('mode', 'IFR').lower()
         t_fps = smart_lod_cfg.get(f'{st_mode}_target_fps', 40)
         min_tlod = smart_lod_cfg.get(f'{st_mode}_tlod_ground', 100)
         max_tlod = smart_lod_cfg.get(f'{st_mode}_tlod_cruise', 250)
-        autofps_diag = f"<li><strong style='color:#ffffff;'>LOD Management:</strong> Smart LOD Dynamic Engine Active (Target <strong style='color:#10b981;'>{t_fps} FPS</strong> / TLOD <span style='color:#ec4899; font-weight:bold;'>{min_tlod} ➔ {max_tlod}</span> / Average TLOD: <strong style='color:#ec4899;'>{avg_tlod}</strong>).</li>"
+        autofps_diag = f"<li><strong style='color:#ffffff;'>LOD Management:</strong> Smart LOD Dynamic Engine Active (Target <strong style='color:#10b981;'>{t_fps} FPS</strong> / TLOD <span style='color:#ec4899; font-weight:bold;'>{min_tlod} to {max_tlod}</span> / Average TLOD: <strong style='color:#ec4899;'>{avg_tlod}</strong>).{mismatch_note}</li>"
     elif autofps_active and autofps_cfg:
         tfps = autofps_cfg.get('target_fps_fg') or autofps_cfg.get('targetFps', '--')
         min_t = autofps_cfg.get('min_tlod') or autofps_cfg.get('minTLod', '--')
@@ -2118,39 +3599,113 @@ def generate_automated_flight_narrative(samples, session_info):
     else:
         autofps_diag = f"<li><strong style='color:#ffffff;'>LOD Management:</strong> Dynamic LOD engine inactive (static or fixed values / average TLOD: <strong style='color:#ec4899;'>{avg_tlod}</strong>).</li>"
 
-    # Main bottleneck diagnostic
-    if avg_gpu >= 96 and (avg_mt != "N/A" and avg_mt <= 25.0):
-        bottleneck_diag = '<strong style="color:#10b981;">Balanced GPU-Bound Profile:</strong> GPU ran at full capacity with optimal smoothness, without severe MainThread bottlenecks.'
-    elif avg_mt != "N/A" and avg_mt > 30.0:
-        bottleneck_diag = f'<strong style="color:#f59e0b;">MainThread Limited Profile (<span style="color:#f59e0b; font-weight:700;">{avg_mt} ms</span> avg):</strong> The main CPU thread was the limiting factor, typical of ground phases with complex avionics and dense scenery.'
-    else:
-        bottleneck_diag = '<strong style="color:#38bdf8;">Balanced Mixed Profile:</strong> Harmonious balance between CPU computation and graphics rendering.'
+    # 16A FPS-Cap & Frame-Gen / VR-Reprojection Aware Bottleneck Verdict (eliminates false MainThread alarms on locked caps)
+    cap_val = a_ctx.get('max_fps_cap')
+    budget_ms = a_ctx.get('target_frame_budget_ms')
+    fg_label_ctx = a_ctx.get('frame_gen_label') or pacing.get('active_fg_label') or 'Native 1X'
 
-    # VRAM & Paging Diagnostic
+    if cap_locked and cap_val:
+        cap_int = int(round(cap_val))
+        bottleneck_diag = (
+            f'<strong style="color:#10b981;">LOCKED AT TARGET CAP (Nominal Frame Pacing):</strong> '
+            f'Native render held <strong style="color:#10b981;">{avg_base_fps} / {cap_int} Base FPS</strong> '
+            f'(<span style="color:#38bdf8; font-weight:700;">{avg_mt} ms</span> avg vs {budget_ms} ms frame-cap budget, '
+            f'{fg_label_ctx}, {avg_gpu}% GPU) — frame time matches the active {cap_int} FPS ceiling with zero CPU MainThread deficit.'
+        )
+    elif 'TRUE_CPU_MAINTHREAD' in a_codes:
+        cpu_finding = next((f for f in a_findings if f.get('code') == 'TRUE_CPU_MAINTHREAD'), None)
+        cpu_detail = cpu_finding.get('detail') if cpu_finding else (
+            f'GPU retained headroom ({avg_gpu}% avg) while native frame time averaged {avg_mt} ms.'
+        )
+        bottleneck_diag = (
+            f'<strong style="color:#f59e0b;">CPU MainThread Deficit (<span style="color:#f59e0b; font-weight:700;">{avg_mt} ms</span> avg, {avg_gpu}% GPU):</strong> '
+            f'{cpu_detail}'
+        )
+    elif avg_gpu >= 93.0 and (avg_mt != "N/A" and avg_mt <= 28.0):
+        bottleneck_diag = f'<strong style="color:#10b981;">GPU-Bound High-Throughput Profile ({avg_gpu}% avg GPU):</strong> GPU operated at full capacity with brisk native frame times (<span style="color:#10b981; font-weight:700;">{avg_mt} ms</span>) and zero severe CPU saturation.'
+    elif avg_gpu >= 93.0 and (avg_mt != "N/A" and avg_mt > 28.0):
+        bottleneck_diag = f'<strong style="color:#38bdf8;">GPU-Bound Heavy Raster / AI Profile ({avg_gpu}% avg GPU, {avg_mt} ms native frame time):</strong> Native render rate was governed by heavy GPU shader/upscaling workload (e.g. 4K / DLAA / dense clouds) rather than CPU saturation ({avg_cpu}% avg CPU).'
+    elif avg_mt != "N/A" and avg_mt > 30.0 and not cap_val:
+        bottleneck_diag = f'<strong style="color:#f59e0b;">CPU / Simulation Pacing Limited (<span style="color:#f59e0b; font-weight:700;">{avg_mt} ms</span> avg native frame time, {avg_gpu}% GPU):</strong> GPU retained headroom while native simulation frame time exceeded 30 ms — typical of complex airliner avionics, AI traffic, and dense airport draw calls.'
+    else:
+        bottleneck_diag = f'<strong style="color:#38bdf8;">Balanced Mixed Profile ({avg_gpu}% GPU, {avg_cpu}% CPU):</strong> Harmonious balance between CPU simulation pacing and GPU graphics rendering.'
+
+    # VRAM & Paging Diagnostic (enriched with 16A <= 35 NM nearby scenery bleed correlation)
+    nearby_cnt = int(a_scenery.get('nearby_active_count') or 0)
+    bleed_summary = str(a_scenery.get('bleed_summary') or '').strip()
+    bleed_clause = f" {bleed_summary}" if (nearby_cnt > 0 and not a_scenery.get('isolation_enabled') and bleed_summary) else ""
+
     if vram_peak_pct >= 92.0:
-        vram_diag = f"<span style='color:#ef4444; font-weight:700;'>Paging Risk Alert:</span> VRAM peaked at <span style='color:#ef4444; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span>. Close to system RAM spillover threshold, potentially causing micro-stutters in external view."
+        vram_diag = (
+            f"<span style='color:#ef4444; font-weight:700;'>#1 VRAM SATURATION / PAGING RISK:</span> "
+            f"Rig VRAM peaked at <span style='color:#ef4444; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span> "
+            f"(>= 92% critical threshold, close to system RAM spillover).{bleed_clause}"
+        )
     elif vram_peak_pct >= 85.0:
-        vram_diag = f"<span style='color:#f59e0b; font-weight:700;'>Controlled High Zone:</span> Peak VRAM at <span style='color:#f59e0b; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span>. Sufficient safety headroom without triggering paged memory."
+        vram_diag = f"<span style='color:#f59e0b; font-weight:700;'>Controlled High Zone:</span> Peak VRAM at <span style='color:#f59e0b; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span>. Sufficient safety headroom without triggering paged memory.{bleed_clause}"
     else:
         if is_optimized and dis_count > 0:
             vram_diag = f"<span style='color:#10b981; font-weight:700;'>Excellent Video Headroom:</span> Peak VRAM contained at <span style='color:#10b981; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span>. SceneryX route isolation eliminated {dis_count} out-of-corridor scenery packages."
         else:
             vram_diag = f"<span style='color:#10b981; font-weight:700;'>Adequate Video Headroom:</span> Peak VRAM contained at <span style='color:#10b981; font-weight:700;'>{peak_vram:,.0f} MB ({vram_peak_pct}%)</span>. VRAM footprint was maintained within safe limits despite running all installed sceneries."
 
-    # Ground & airport impact diagnostic
-    milestones = analyze_flight_milestones(samples, session_info)
-    ground_notes = []
-    for m in milestones:
-        if 'Taxi Out' in m['phase'] or 'Taxi In' in m['phase']:
-            ground_notes.append(f"{m['phase']}: <strong style='color:#10b981;'>{m['fps']}</strong> (MainThread <strong style='color:#f59e0b;'>{m['mt']}</strong>)")
-        elif 'Approach' in m['phase'] or 'Approche' in m['phase']:
-            ground_notes.append(f"Final Approach: <strong style='color:#10b981;'>{m['fps']}</strong> (MainThread <strong style='color:#f59e0b;'>{m['mt']}</strong>)")
+    # 16A Scenery DB Proximity Correlation bullet (<= 35 NM)
+    scenery_diag = ""
+    if a_scenery:
+        orig_m = a_scenery.get('origin') or {}
+        dest_m = a_scenery.get('destination') or {}
+        ep_parts = []
+        if orig_m.get('icao'):
+            ep_parts.append(f"{orig_m['icao']} [{orig_m.get('source_type', 'DEFAULT')}, {orig_m.get('size_label', 'Default')}]")
+        if dest_m.get('icao') and dest_m.get('icao') != orig_m.get('icao'):
+            ep_parts.append(f"{dest_m['icao']} [{dest_m.get('source_type', 'DEFAULT')}, {dest_m.get('size_label', 'Default')}]")
+        if ep_parts or bleed_summary:
+            ep_txt = f"Route endpoints: <strong style='color:#e2e8f0;'>{' -> '.join(ep_parts)}</strong>. " if ep_parts else ""
+            scenery_diag = f"<li style='margin-bottom:6px;'><strong style='color:#ffffff;'>Scenery Proximity Correlation (&lt;= 35 NM):</strong> {ep_txt}{bleed_summary}</li>"
 
+    # 5-Phase Flight Breakdown summary (16A) with legacy milestone fallback
     ground_diag = ""
-    if ground_notes:
-        ground_diag = f"<li><strong style='color:#ffffff;'>Ground & Airport Behavior:</strong> {' / '.join(ground_notes)}.</li>"
+    if a_phases:
+        phase_notes = []
+        for p in a_phases:
+            p_fps = f"{p['base_fps_avg']} Base FPS" if p.get('base_fps_avg') is not None else "N/A"
+            p_mt = f"{p['mainthread_ms_avg']} ms" if p.get('mainthread_ms_avg') is not None else "N/A"
+            p_vr = f"{p['vram_pct_peak']}% VRAM" if p.get('vram_pct_peak') is not None else "N/A"
+            p_col = "#10b981" if p.get('health_status') == "OPTIMAL" else ("#f59e0b" if p.get('health_status') in ("STRESSED", "WARNING") else "#ef4444")
+            phase_notes.append(
+                f"{p['label']}: <strong style='color:#10b981;'>{p_fps}</strong> "
+                f"(MT <strong style='color:#38bdf8;'>{p_mt}</strong>, Peak <strong style='color:{p_col};'>{p_vr}</strong>, "
+                f"<span style='color:{p_col}; font-weight:700;'>{p.get('health_status', 'OPTIMAL')}</span>)"
+            )
+        ground_diag = f"<li style='margin-bottom:6px;'><strong style='color:#ffffff;'>Operational Phase Breakdown ({len(a_phases)}/5 active):</strong> {' / '.join(phase_notes)}.</li>"
+    else:
+        milestones = analyze_flight_milestones(samples, session_info)
+        ground_notes = []
+        for m in milestones:
+            if 'Taxi Out' in m['phase'] or 'Taxi In' in m['phase']:
+                ground_notes.append(f"{m['phase']}: <strong style='color:#10b981;'>{m['fps']}</strong> (Frame Time <strong style='color:#f59e0b;'>{m['mt']}</strong>)")
+            elif 'Approach' in m['phase'] or 'Approche' in m['phase']:
+                ground_notes.append(f"Final Approach: <strong style='color:#10b981;'>{m['fps']}</strong> (Frame Time <strong style='color:#f59e0b;'>{m['mt']}</strong>)")
+        if ground_notes:
+            ground_diag = f"<li style='margin-bottom:6px;'><strong style='color:#ffffff;'>Ground & Airport Behavior:</strong> {' / '.join(ground_notes)}.</li>"
 
     monitoring_duration = session_info.get('duration') or "00:00"
+    total_logged = pacing["total_samples_logged"]
+
+    # Smoothness, MFG, 1% Low & Stutter Spikes summary
+    if pacing["is_fg_used"] and avg_base_fps != "N/A":
+        fg_summary = f"<strong style='color:#10b981;'>{avg_fps} FPS displayed</strong> (<strong style='color:#38bdf8;'>{avg_base_fps} native FPS</strong> via <strong style='color:#38bdf8;'>{pacing['active_fg_label']}</strong>), 1% Low: <strong style='color:#10b981;'>{pacing['low_1pct_fps']} FPS</strong> ({pacing['low_1pct_base_fps']} native)"
+    else:
+        fg_summary = f"<strong style='color:#10b981;'>{avg_fps} FPS</strong> (Native 1X), 1% Low: <strong style='color:#10b981;'>{pacing['low_1pct_fps']} FPS</strong>"
+
+    if pacing["stutter_total"] == 0:
+        stutter_summary = "<span style='color:#10b981; font-weight:700;'>Zero stutter spikes (&gt; 50 ms)</span> recorded across Departure, Cruise, and Arrival."
+    else:
+        st_col = "#f59e0b" if pacing["stutter_total"] <= 5 else "#ef4444"
+        stutter_summary = (
+            f"<strong style='color:{st_col};'>{pacing['stutter_total']} stutter spike(s) &gt; 50 ms</strong> "
+            f"(Departure: <strong>{pacing['stutter_dep']}</strong>, Cruise: <strong>{pacing['stutter_cruise']}</strong>, Arrival: <strong>{pacing['stutter_arr']}</strong>, Worst spike: <strong style='color:{st_col};'>{pacing['worst_spike_ms']} ms</strong>)."
+        )
 
     # Network Streaming Diagnostic
     net_info = session_info.get('network')
@@ -2171,7 +3726,7 @@ def generate_automated_flight_narrative(samples, session_info):
     elif net_info and not net_info.get('is_connected'):
         net_diag = " <span style='color:#ef4444;'>No active internet connection detected during flight (offline mode).</span>"
 
-    # Dynamic recommendation based on Route Optimization state
+    # Dynamic recommendation based on Route Optimization state & nearby scenery correlation
     if is_optimized and dis_count > 0:
         recommendation_text = (
             f"Route corridor isolation was actively engaged during this flight (<strong style='color:#10b981;'>{dis_count} out-of-corridor sceneries unloaded</strong>), "
@@ -2179,19 +3734,26 @@ def generate_automated_flight_narrative(samples, session_info):
             "Keep corridor or direct route isolation active on subsequent flights to sustain smooth performance at complex airport hubs."
         )
     else:
+        nearby_icaos = a_scenery.get('nearby_active_icaos') or []
+        nearby_rec = (
+            f" Nearby active custom packs ({', '.join(nearby_icaos[:5])}) within 35 NM added concurrent VRAM load."
+            if nearby_icaos else ""
+        )
         recommendation_text = (
-            "This flight was conducted in Baseline mode without Scenery Isolation (all airport sceneries remained active in MSFS). "
-            f"To free up <strong style='color:#38bdf8;'>VRAM ({vram_peak_pct}% peak observed)</strong> and minimize <strong style='color:#f59e0b;'>MainThread</strong> stuttering on approach into dense areas, "
+            "This flight was conducted in Baseline mode without Scenery Isolation (all airport sceneries remained active in MSFS)."
+            f"{nearby_rec} To free up <strong style='color:#38bdf8;'>VRAM ({vram_peak_pct}% peak observed)</strong> and minimize frame-time spikes on approach into dense areas, "
             "consider activating SceneryX Route Corridor or Direct Isolation before your next flight."
         )
 
     narrative = f"""
     <div style="background:#0f172a; border:1px solid #1e293b; border-radius:12px; padding:18px 20px; margin-bottom:20px; line-height:1.65; font-size:13px; color:#f8fafc;">
         <ul style="list-style:none; padding-left:0; margin:0 0 14px 0;">
-            <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Flight Duration:</strong> Total recorded monitoring time of <strong style="color:#e2e8f0;">{monitoring_duration}</strong> ({len(samples)} logged telemetry samples).</li>
+            <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Flight Duration:</strong> Continuous session recording of <strong style="color:#e2e8f0;">{monitoring_duration}</strong> ({total_logged:,} logged telemetry samples).</li>
             <li style="margin-bottom:6px;"><strong style="color:#ffffff;">System Behavior & Bottleneck:</strong> {bottleneck_diag}</li>
+            <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Smoothness & Frame Pacing:</strong> {fg_summary} | Derived Native Frame Time: <strong style="color:#f59e0b;">{avg_mt} ms avg</strong> (99th Pct: {pacing['p99_mt_ms']} ms). <span style="color:#94a3b8; font-size:11.5px;">[Derived from 1000 / SimConnect Native FPS + GPU/CPU load heuristics — not internal DevMode thread hooks]</span></li>
+            <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Stutter Spike Audit (&gt; 50 ms):</strong> {stutter_summary}</li>
             <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Video Memory Footprint:</strong> {vram_diag}</li>
-            <li style="margin-bottom:6px;"><strong style="color:#ffffff;">Smoothness & Pacing:</strong> Global average of <strong style="color:#10b981;">{avg_fps} FPS</strong> with average MainThread of <strong style="color:#f59e0b;">{avg_mt} ms</strong>.</li>
+            {scenery_diag}
             {ground_diag}
             {autofps_diag}
             <li style="margin-bottom:0;"><strong style="color:#ffffff;">Cache & Streaming:</strong> Peak texture and model streaming throughput of <strong style="color:#06b6d4;">{peak_io} Mbps</strong> logged during flight transitions.{net_diag}</li>
@@ -2204,8 +3766,8 @@ def generate_automated_flight_narrative(samples, session_info):
     return narrative
 
 
-def generate_html_report(csv_path, session_info, samples):
-    html_path = csv_path.replace('.csv', '.html')
+def generate_html_report(csv_path, session_info, samples, precomputed_analysis_v2=None, db_path=None):
+    html_path = os.path.splitext(csv_path)[0] + '.html'
     os.makedirs(os.path.dirname(os.path.abspath(html_path)), exist_ok=True)
     
     times = [s.get('elapsed') or s.get('time_str') or str(s.get('elapsed_sec', '')) for s in samples]
@@ -2233,12 +3795,18 @@ def generate_html_report(csv_path, session_info, samples):
     base_fps_vals = [s['base_fps'] for s in samples if s.get('base_fps') is not None]
     mainthread_vals = [s['main_thread_ms'] for s in samples if s.get('main_thread_ms') is not None]
 
-    # Détection Frame Generation
-    is_fg_used = any(
-        (s.get('disp_fps') and s.get('base_fps') and s['disp_fps'] >= s['base_fps'] * 1.4)
-        or ('2X' in str(s.get('fg_mode', '')).upper())
-        for s in samples
-    )
+    # Full-resolution Frame Pacing, MFG (2X/3X/4X), 1% Low, and Stutter Spike (> 50 ms) metrics
+    pacing_metrics = compute_frame_pacing_metrics(samples, session_info)
+    is_fg_used = pacing_metrics["is_fg_used"]
+    active_fg_label = pacing_metrics["active_fg_label"]
+    low_1pct_fps = pacing_metrics["low_1pct_fps"]
+    low_1pct_base_fps = pacing_metrics["low_1pct_base_fps"]
+    p99_mt = pacing_metrics["p99_mt_ms"]
+    stutter_total = pacing_metrics["stutter_total"]
+    stutter_dep = pacing_metrics["stutter_dep"]
+    stutter_cruise = pacing_metrics["stutter_cruise"]
+    stutter_arr = pacing_metrics["stutter_arr"]
+    worst_spike_ms = pacing_metrics["worst_spike_ms"]
 
     avg_fps = round(sum(fps_vals) / len(fps_vals), 1) if fps_vals else "N/A"
     max_fps = max(fps_vals) if fps_vals else "N/A"
@@ -2380,6 +3948,37 @@ def generate_html_report(csv_path, session_info, samples):
         vr_intervals.append({"startIdx": vr_start_idx, "endIdx": len(samples) - 1})
     if pause_start_idx is not None:
         pause_intervals.append({"startIdx": pause_start_idx, "endIdx": len(samples) - 1})
+
+    # Log notable Stutter Spikes (> 50 ms) onto timeline & charts (spaced >= 10s to prevent marker overlap)
+    last_stutter_marker_el = -999.0
+    stutter_markers_added = 0
+    for st_ev in pacing_metrics.get("stutter_events", []):
+        st_el = float(st_ev.get("elapsed_sec", 0.0))
+        if (st_el - last_stutter_marker_el) >= 10.0 and stutter_markers_added < 16:
+            last_stutter_marker_el = st_el
+            stutter_markers_added += 1
+            # Map elapsed_sec to closest chart sample index (supports decimated long-haul arrays cleanly)
+            best_idx = 0
+            best_diff = 1e9
+            for idx_cand, s_cand in enumerate(samples):
+                try:
+                    c_el = float(s_cand.get("elapsed", idx_cand * 0.5))
+                    d_el = abs(c_el - st_el)
+                    if d_el < best_diff:
+                        best_diff = d_el
+                        best_idx = idx_cand
+                except Exception:
+                    pass
+            flight_events.append({
+                "idx": best_idx,
+                "time": st_ev.get("time_str", "--"),
+                "type": "STUTTER",
+                "badge": f"STUTTER ({st_ev.get('phase', 'Flight').upper()})",
+                "badge_color": "#ef4444",
+                "label": f"Spike {st_ev.get('peak_ms', 0):.0f} ms",
+                "alt": st_ev.get("agl_ft"),
+                "color": "#ef4444"
+            })
 
     for p in session_info.get('pause_events', []):
         dur_str = p.get('duration_str') or f"{p.get('duration_sec', 0)}s"
@@ -2628,7 +4227,7 @@ def generate_html_report(csv_path, session_info, samples):
                             <th style="padding:8px 14px; white-space:nowrap;">Avg TLOD</th>
                             <th style="padding:8px 14px; white-space:nowrap;">Avg OLOD</th>
                             <th style="padding:8px 14px; white-space:nowrap;">Avg FPS</th>
-                            <th style="padding:8px 14px; white-space:nowrap;">CPU MainThread</th>
+                            <th style="padding:8px 14px; white-space:nowrap;" title="Derived from SimConnect native frame rate (1000 / Base FPS)">Native Frame Time</th>
                             <th style="padding:8px 14px; white-space:nowrap;">Behavior & Impact</th>
                         </tr>
                     </thead>
@@ -2642,22 +4241,59 @@ def generate_html_report(csv_path, session_info, samples):
     else:
         milestones_section = ""
 
-    narrative_section = generate_automated_flight_narrative(samples, session_info)
-    profile_section = generate_graphics_profile_section(session_info)
+    analysis_v2 = precomputed_analysis_v2 if isinstance(precomputed_analysis_v2, dict) else analyze_benchmark_session(samples, session_info, csv_path=csv_path)
+    # Mini-Batch 16E STEP A: Sync healed dep/arr from 4-tier resolver back onto session_info & route_display
+    if isinstance(analysis_v2, dict):
+        _a2_rt = analysis_v2.get("route") or {}
+        _h_dep = str(_a2_rt.get("dep") or "").strip().upper()
+        _h_arr = str(_a2_rt.get("arr") or "").strip().upper()
+        _cur_d = str(session_info.get("dep") or "").strip().upper()
+        _cur_a = str(session_info.get("arr") or "").strip().upper()
+        _healed_any = False
+        if _h_dep and len(_h_dep) == 4 and _h_dep not in ("UNKNOWN", "UNK", "DEP") and _cur_d in ("", "UNKNOWN", "UNK", "DEP"):
+            session_info["dep"] = _h_dep
+            session_info["dep_name"] = get_airport_city_name(_h_dep) or _h_dep
+            _healed_any = True
+        if _h_arr and len(_h_arr) == 4 and _h_arr not in ("UNKNOWN", "UNK", "ARR") and _cur_a in ("", "UNKNOWN", "UNK", "ARR"):
+            session_info["arr"] = _h_arr
+            session_info["arr_name"] = get_airport_city_name(_h_arr) or _h_arr
+            _healed_any = True
+        if _healed_any or ("unknown" in str(session_info.get("route_display") or "").lower()):
+            _nd = str(session_info.get("dep") or "DEP").strip().upper()
+            _na = str(session_info.get("arr") or "ARR").strip().upper()
+            _dn = get_airport_city_name(_nd, session_info.get("dep_name"))
+            _an = get_airport_city_name(_na, session_info.get("arr_name"))
+            session_info["dep_name"] = _dn
+            session_info["arr_name"] = _an
+            _df = format_airport_route_item(_nd, _dn)
+            _af = format_airport_route_item(_na, _an)
+            route_display = f"{_df} - {_af}" if _na not in ("", "ARR", "UNKNOWN") else _df
+            session_info["route_display"] = route_display
 
-    # Format KPI Cards
+    narrative_section = generate_automated_flight_narrative(samples, session_info, analysis_v2=analysis_v2)
+    profile_section = generate_graphics_profile_section(session_info, samples=samples)
+
+    # Format 8 Symmetrical KPI Cards
     if is_fg_used and avg_base_fps != "N/A":
-        card_fps_title = "Average FPS (Frame Gen)"
-        card_fps_val = f'{avg_fps} <span style="font-size:16px;">FPS</span> <span style="font-size:15px; color:#38bdf8; font-weight:normal;">({avg_base_fps} base)</span>'
-        card_fps_sub = f"Peak: {max_fps} FPS ({max_base_fps} base) / Min: {min_fps} FPS ({min_base_fps} base)"
+        card_fps_title = f"Average FPS • {active_fg_label}"
+        card_fps_val = f'{avg_fps} <span style="font-size:16px;">FPS</span> <span style="font-size:14px; color:#38bdf8; font-weight:normal;">({avg_base_fps} base)</span>'
+        card_fps_sub = f"1% Low: {low_1pct_fps} FPS ({low_1pct_base_fps} base) • Peak: {max_fps} / Min: {min_fps}"
     else:
         card_fps_title = "Average FPS (Native)"
         card_fps_val = f'{avg_fps} <span style="font-size:16px;">FPS</span>'
-        card_fps_sub = f"Peak: {max_fps} FPS / Min: {min_fps} FPS"
+        card_fps_sub = f"1% Low: {low_1pct_fps} FPS • Peak: {max_fps} FPS / Min: {min_fps} FPS"
 
-    card_mt_title = "Average CPU MainThread"
+    card_mt_title = "Derived Native Frame Time"
     card_mt_val = f'{avg_mt} <span style="font-size:16px;">ms</span>'
-    card_mt_sub = f"Best: {min_mt} ms / Peak: {max_mt} ms"
+    card_mt_sub = f"99th Pct: {p99_mt} ms / Peak: {max_mt} ms • 1000 / Native FPS"
+
+    stutter_val_color = "#10b981" if stutter_total == 0 else ("#f59e0b" if stutter_total <= 5 else "#f43f5e")
+    card_stutter_title = "Stutter Spikes (> 50 ms)"
+    card_stutter_val = f'{stutter_total} <span style="font-size:16px;">spikes</span>'
+    if stutter_total > 0:
+        card_stutter_sub = f"Dep: {stutter_dep} / Cruise: {stutter_cruise} / Arr: {stutter_arr} • Max: {worst_spike_ms} ms"
+    else:
+        card_stutter_sub = "Dep: 0 / Cruise: 0 / Arr: 0 • Zero >50ms spikes"
 
     if avg_msfs_vram_gb:
         card_vram_title = "Average GPU VRAM (MSFS / Total)"
@@ -2941,6 +4577,12 @@ def generate_html_report(csv_path, session_info, samples):
                 <div class="card-title">{card_mt_title}</div>
                 <div class="card-val" style="color: #f59e0b;">{card_mt_val}</div>
                 <div class="card-sub">{card_mt_sub}</div>
+            </div>
+
+            <div class="card">
+                <div class="card-title">{card_stutter_title}</div>
+                <div class="card-val" style="color: {stutter_val_color};">{card_stutter_val}</div>
+                <div class="card-sub">{card_stutter_sub}</div>
             </div>
 
             <div class="card">
@@ -3351,7 +4993,7 @@ def generate_html_report(csv_path, session_info, samples):
                         pointRadius: 0
                     }},''' if any(s.get('base_fps') is not None for s in samples) else ''}
                     {{
-                        label: 'MainThread (ms)',
+                        label: 'Derived Frame Time (ms)',
                         data: {json.dumps([s.get('main_thread_ms') for s in samples])},
                         borderColor: '#f59e0b',
                         borderWidth: 1.8,
@@ -3377,7 +5019,7 @@ def generate_html_report(csv_path, session_info, samples):
                 scales: {{
                     x: {{ title: {{ display: true, text: 'Elapsed Time', color: '#94a3b8' }}, grid: {{ color: 'rgba(255,255,255,0.05)' }}, ticks: {{ color: '#94a3b8', maxTicksLimit: 12 }} }},
                     yFps: {{ type: 'linear', position: 'left', title: {{ display: true, text: 'FPS', color: '#10b981' }}, grid: {{ color: 'rgba(255,255,255,0.05)' }}, ticks: {{ color: '#10b981' }} }},
-                    yMs: {{ type: 'linear', position: 'right', title: {{ display: true, text: 'MainThread (ms)', color: '#f59e0b' }}, grid: {{ drawOnChartArea: false }}, ticks: {{ color: '#f59e0b' }} }},
+                    yMs: {{ type: 'linear', position: 'right', title: {{ display: true, text: 'Derived Frame Time (ms)', color: '#f59e0b' }}, grid: {{ drawOnChartArea: false }}, ticks: {{ color: '#f59e0b' }} }},
                     {f'''yRate: {{ type: 'linear', position: 'right', min: 1, max: 8, title: {{ display: true, text: 'Sim Rate (x)', color: '#eab308' }}, grid: {{ drawOnChartArea: false }}, ticks: {{ color: '#eab308', stepSize: 1 }} }},''' if has_sim_compression else ''}
                 }},
                 interaction: {{ mode: 'index', intersect: false }},
@@ -3581,6 +5223,49 @@ def generate_html_report(csv_path, session_info, samples):
 </body>
 </html>
 """
+    if benchmark_report is not None and isinstance(analysis_v2, dict):
+        kpi_cards_16c = [
+            {"title": card_fps_title, "val_html": card_fps_val, "sub": card_fps_sub, "color": "#10B981"},
+            {"title": card_mt_title, "val_html": card_mt_val, "sub": card_mt_sub, "color": "#F59E0B"},
+            {"title": card_stutter_title, "val_html": card_stutter_val, "sub": card_stutter_sub, "color": stutter_val_color},
+            {"title": card_vram_title, "val_html": card_vram_val, "sub": card_vram_sub, "color": "#38BDF8"},
+            {"title": card_ram_title, "val_html": card_ram_val, "sub": card_ram_sub, "color": "#C084FC"},
+            {"title": card_commit_title, "val_html": card_commit_val, "sub": card_commit_sub, "color": "#FB923C"},
+            {"title": card_power_title, "val_html": card_power_val, "sub": card_power_sub, "color": "#FACC15"},
+            {"title": card_thermals_title, "val_html": card_thermals_val, "sub": card_thermals_sub, "color": "#F87171"},
+        ]
+        chart_data_16c = {
+            "times": times,
+            "vr_intervals": vr_intervals,
+            "pause_intervals": pause_intervals,
+            "disp_fps": [s.get('disp_fps') for s in samples],
+            "base_fps": [s.get('base_fps') for s in samples],
+            "main_thread_ms": [s.get('main_thread_ms') for s in samples],
+            "sim_rate": sim_rate_vals if has_sim_compression else None,
+            "vram_vals": vram_vals,
+            "msfs_vram_vals": msfs_vram_vals if has_msfs_vram else None,
+            "msfs_ram_vals": msfs_ram_vals,
+            "msfs_commit_vals": msfs_commit_vals,
+            "gpu_temp_vals": gpu_temp_vals,
+            "cpu_temp_vals": cpu_temp_vals,
+            "agl_ft": [s.get('agl_ft') for s in samples],
+            "tlod": tlod_vals,
+            "olod": olod_vals if has_olod else None,
+            "smart_triggers": smart_triggers,
+            "io_reads_mbps": io_reads_mbps,
+        }
+        sl_events_16c = (smart_lod_perf or {}).get('events') if isinstance(smart_lod_perf, dict) else None
+        html = benchmark_report.render_flat_matte_html_report(
+            csv_path=csv_path,
+            session_info=session_info,
+            samples=samples,
+            analysis_v2=analysis_v2,
+            chart_data=chart_data_16c,
+            kpi_cards=kpi_cards_16c,
+            flight_events=flight_events,
+            smart_lod_events=sl_events_16c,
+        )
+
     try:
         with open(html_path, 'w', encoding='utf-8') as f:
             f.write(html)
@@ -3614,9 +5299,13 @@ def generate_html_report(csv_path, session_info, samples):
                 "kpi": {
                     "avg_fps": avg_fps, "max_fps": max_fps, "min_fps": min_fps,
                     "avg_base_fps": avg_base_fps, "max_base_fps": max_base_fps, "min_base_fps": min_base_fps,
+                    "low_1pct_fps": low_1pct_fps, "low_1pct_base_fps": low_1pct_base_fps,
+                    "active_fg_label": active_fg_label, "effective_fg_mult": pacing_metrics["effective_fg_mult"],
                     "card_fps_title": card_fps_title, "card_fps_val": card_fps_val, "card_fps_sub": card_fps_sub,
-                    "avg_mt": avg_mt, "min_mt": min_mt, "max_mt": max_mt,
+                    "avg_mt": avg_mt, "min_mt": min_mt, "max_mt": max_mt, "p99_mt": p99_mt,
                     "card_mt_title": card_mt_title, "card_mt_val": card_mt_val, "card_mt_sub": card_mt_sub,
+                    "stutter_total": stutter_total, "stutter_dep": stutter_dep, "stutter_cruise": stutter_cruise, "stutter_arr": stutter_arr, "worst_spike_ms": worst_spike_ms,
+                    "card_stutter_title": card_stutter_title, "card_stutter_val": card_stutter_val, "card_stutter_sub": card_stutter_sub,
                     "avg_vram_gb": avg_vram_gb, "min_vram_gb": min_vram_gb, "peak_vram_gb": peak_vram_gb, "total_vram_gb": total_vram_gb,
                     "card_vram_title": card_vram_title, "card_vram_val": card_vram_val, "card_vram_sub": card_vram_sub,
                     "card_ram_title": card_ram_title, "card_ram_val": card_ram_val, "card_ram_sub": card_ram_sub,
@@ -3651,19 +5340,61 @@ def generate_html_report(csv_path, session_info, samples):
                 "vr_intervals": vr_intervals,
                 "pause_intervals": pause_intervals,
                 "events": flight_events,
-                "csv_path": csv_path
+                "csv_path": csv_path,
+                "analysis_v2": analysis_v2
             }
             with open(json_path, 'w', encoding='utf-8') as jf:
                 json.dump(report_payload, jf, ensure_ascii=False)
         except Exception as je:
             print("Erreur écriture JSON report:", je)
 
+        # 16B: Persist companion/mod sidecar (Report_..._meta.json) & SQLite telemetry_runs history
+        if telemetry_radar is not None and isinstance(analysis_v2, dict):
+            try:
+                ext_procs = session_info.get('external_companions') or analysis_v2.get('external_companions') or []
+                heavy_mods = session_info.get('active_heavy_community_mods') or analysis_v2.get('active_heavy_community_mods') or []
+                telemetry_radar.write_report_meta_sidecar(csv_path, {
+                    "schema_version": analysis_v2.get("schema_version"),
+                    "timestamp": session_info.get("start_time", ""),
+                    "csv_path": os.path.abspath(csv_path) if csv_path else "",
+                    "route": analysis_v2.get("route") or {},
+                    "vr_active": bool((analysis_v2.get("pacing_context") or {}).get("is_vr") or session_info.get("has_vr")),
+                    "isolation_mode": (analysis_v2.get("scenery_correlation") or {}).get("isolation_mode", "ALL_ACTIVE"),
+                    "external_companions": ext_procs,
+                    "active_heavy_community_mods": heavy_mods,
+                    "verdicts": analysis_v2.get("verdicts") or [],
+                })
+                telemetry_radar.record_telemetry_run(
+                    analysis_v2=analysis_v2,
+                    session_info=session_info,
+                    csv_path=csv_path,
+                    external_companions=ext_procs,
+                    active_heavy_mods=heavy_mods,
+                    db_path=db_path,
+                )
+            except Exception as _tr_err:
+                print(f"[Telemetry] 16B sidecar/SQLite persistence notice: {_tr_err}")
+
         return html_path
     except Exception as e:
-        print("Erreur génération HTML:", e)
-        return None
+        _log_telemetry_error("generate_html_report", e)
+        try:
+            return _write_fallback_benchmark_html(csv_path, session_info, samples, err_msg=str(e))
+        except Exception as fe:
+            _log_telemetry_error("_write_fallback_benchmark_html", fe)
+            return None
 
 
+
+
+def upgrade_all_existing_benchmarks(target_dirs=None, create_legacy_backup=True, db_path=None):
+    if benchmark_report is None:
+        return {"status": "error", "message": "benchmark_report module unavailable", "upgraded_count": 0}
+    return benchmark_report.upgrade_all_existing_benchmarks(
+        target_dirs=target_dirs,
+        create_legacy_backup=create_legacy_backup,
+        db_path=db_path,
+    )
 
 
 def repair_existing_html_report(html_path):
@@ -3678,6 +5409,10 @@ def repair_existing_html_report(html_path):
     try:
         with open(html_path, 'r', encoding='utf-8', errors='ignore') as f:
             txt = f.read()
+
+        # 16C Flat Matte reports already ship clean DOM legends & tooltips — never mutate with legacy patches
+        if 'id="block-2-phases"' in txt:
+            return False
 
         modified = False
 
@@ -3816,6 +5551,73 @@ def repair_existing_html_report(html_path):
         return False
 
 
+def _attach_analysis_v2_to_payload(payload, csv_path, json_path):
+    """
+    Transparently hydrates `payload['analysis_v2']` in-memory (without mutating files on disk)
+    for any saved report that predates schema 16A or lacks `analysis_v2`.
+    """
+    if benchmark_analyzer is None or not isinstance(payload, dict):
+        return payload
+    existing = payload.get("analysis_v2")
+    if isinstance(existing, dict) and existing.get("schema_version") == benchmark_analyzer.SCHEMA_VERSION:
+        return payload
+    try:
+        actual_csv = csv_path if (csv_path and os.path.exists(csv_path)) else payload.get("csv_path")
+        if actual_csv and os.path.exists(actual_csv):
+            payload["analysis_v2"] = benchmark_analyzer.analyze_benchmark_csv_file(
+                actual_csv,
+                companion_json_path=json_path if (json_path and os.path.exists(json_path)) else None,
+            )
+            return payload
+
+        # Fallback: reconstruct normalized samples directly from chart arrays in payload
+        times_arr = payload.get("times") or []
+        fps_c = payload.get("fps_chart") or {}
+        perf_c = payload.get("perf_chart") or {}
+        lod_c = payload.get("lod_chart") or {}
+        io_c = payload.get("io_chart") or {}
+        disp_arr = fps_c.get("disp_fps") or []
+        base_arr = fps_c.get("base_fps") or []
+        mt_arr = fps_c.get("main_thread_ms") or []
+        vram_arr = perf_c.get("vram_vals") or []
+        msfs_vram_arr = perf_c.get("msfs_vram_vals") or []
+        agl_arr = lod_c.get("agl_ft") or []
+        tlod_arr = lod_c.get("tlod") or []
+        olod_arr = lod_c.get("olod") or []
+        io_arr = io_c.get("io_reads_mbps") or []
+        kpi = payload.get("kpi") or {}
+        total_vram_gb = kpi.get("total_vram_gb")
+        try:
+            vram_total_mb = float(total_vram_gb) * 1024.0 if total_vram_gb else 16376.0
+        except Exception:
+            vram_total_mb = 16376.0
+
+        n = max(len(times_arr), len(disp_arr), len(base_arr), len(vram_arr))
+        if n > 0:
+            recon = []
+            for idx in range(n):
+                recon.append({
+                    "elapsed": times_arr[idx] if idx < len(times_arr) else idx * 0.5,
+                    "disp_fps": disp_arr[idx] if idx < len(disp_arr) else None,
+                    "base_fps": base_arr[idx] if idx < len(base_arr) else None,
+                    "main_thread_ms": mt_arr[idx] if idx < len(mt_arr) else None,
+                    "vram_used": vram_arr[idx] if idx < len(vram_arr) else 0,
+                    "vram_total": vram_total_mb,
+                    "msfs_vram": msfs_vram_arr[idx] if idx < len(msfs_vram_arr) else 0,
+                    "agl_ft": agl_arr[idx] if idx < len(agl_arr) else None,
+                    "tlod": tlod_arr[idx] if idx < len(tlod_arr) else None,
+                    "olod": olod_arr[idx] if idx < len(olod_arr) else None,
+                    "cache_read_mbps": io_arr[idx] if idx < len(io_arr) else 0,
+                })
+            s_info = dict(payload.get("session_info") or {})
+            if not s_info.get("mode_display") and payload.get("mode_display"):
+                s_info["mode_display"] = payload["mode_display"]
+            payload["analysis_v2"] = benchmark_analyzer.analyze_flight_benchmark(recon, s_info)
+    except Exception as _a2_err:
+        print(f"[Telemetry] _attach_analysis_v2_to_payload warning: {_a2_err}")
+    return payload
+
+
 def load_report_payload(filename_or_path):
     """
     Loads complete report structured data for the in-app interactive modal.
@@ -3872,6 +5674,7 @@ def load_report_payload(filename_or_path):
                 elif payload.get('route_display'):
                     payload['route_display'] = str(payload['route_display']).replace(' ➔ ', ' - ')
 
+                _attach_analysis_v2_to_payload(payload, csv_path, json_path)
                 return payload
         except Exception as e:
             print("JSON report load error:", e)
@@ -3903,7 +5706,7 @@ def load_report_payload(filename_or_path):
 
             disp_fps = _extract_dataset_data('Displayed FPS', content)
             base_fps = _extract_dataset_data('Base FPS', content)
-            mt_ms = _extract_dataset_data('MainThread', content)
+            mt_ms = _extract_dataset_data('Frame Time', content) or _extract_dataset_data('MainThread', content)
             sim_rate = _extract_dataset_data('Simulation Rate', content)
 
             vram_vals = _extract_dataset_data('VRAM Total', content)
@@ -3951,7 +5754,7 @@ def load_report_payload(filename_or_path):
                     "sub": re.sub(r'<[^>]+>', '', s).strip()
                 })
 
-            return {
+            fallback_payload = {
                 "title": m_title.group(1) if m_title else os.path.basename(html_path),
                 "aircraft_display": aircraft_disp,
                 "route_display": route_disp,
@@ -3974,6 +5777,8 @@ def load_report_payload(filename_or_path):
                 "html_path": html_path,
                 "kpi": {}
             }
+            _attach_analysis_v2_to_payload(fallback_payload, csv_path, json_path)
+            return fallback_payload
         except Exception as err:
             print("load_report_payload fallback error:", err)
 
@@ -3996,13 +5801,35 @@ def recover_orphan_benchmarks(benchmarks_dir=None):
 
     recovered = []
     try:
-        csv_files = [f for f in os.listdir(benchmarks_dir) if f.startswith('benchmark_') and f.endswith('.csv')]
+        csv_files = [
+            f for f in os.listdir(benchmarks_dir)
+            if (f.startswith('Report_') or f.startswith('benchmark_')) and f.endswith('.csv')
+        ]
     except Exception as e:
-        print(f"[Telemetry] Error scanning benchmarks dir: {e}")
+        _log_telemetry_error("recover_orphan_benchmarks.listdir", e)
         return []
+
+    # Guard: never prematurely recover a CSV actively being written by an in-progress recording!
+    active_recording_csvs = set()
+    try:
+        if global_blackbox is not None and getattr(global_blackbox, 'is_running', False) and getattr(global_blackbox, 'current_csv_path', None):
+            active_recording_csvs.add(os.path.normcase(os.path.abspath(str(global_blackbox.current_csv_path))))
+    except Exception:
+        pass
+    try:
+        bb_meta = os.path.join(os.environ.get('APPDATA', ''), 'SceneryX', 'blackbox_session.json')
+        if os.path.isfile(bb_meta):
+            with open(bb_meta, 'r', encoding='utf-8', errors='ignore') as bbf:
+                bbd = json.load(bbf)
+            if isinstance(bbd, dict) and bbd.get('csv_path'):
+                active_recording_csvs.add(os.path.normcase(os.path.abspath(str(bbd['csv_path']))))
+    except Exception:
+        pass
 
     for csv_file in csv_files:
         csv_path = os.path.join(benchmarks_dir, csv_file)
+        if os.path.normcase(os.path.abspath(csv_path)) in active_recording_csvs:
+            continue
         html_file = csv_file[:-4] + '.html'
         html_path = os.path.join(benchmarks_dir, html_file)
 
@@ -4307,7 +6134,7 @@ def main():
                     main_thread_ms = sc_data.get('frame_time_ms')
                     agl_ft = sc_data.get('agl_ft')
                     fpm = sc_data.get('fpm')
-                    fg_mode = sc_data.get('fg_mode') or ('DLSSG (2X)' if (disp_fps and base_fps and disp_fps > base_fps) else 'NATIVE')
+                    fg_mode = sc_data.get('fg_mode') or (f"Frame Gen ({max(2, int(round(disp_fps / base_fps)))}X)" if (disp_fps and base_fps and base_fps > 0 and disp_fps >= base_fps * 1.45) else 'NATIVE')
                 else:
                     disp_fps = autofps.get('displayed_fps') if autofps else None
                     base_fps = autofps.get('base_fps') if autofps else None
@@ -4470,15 +6297,139 @@ def get_blackbox_checkpoint_paths():
     )
 
 
+def _load_samples_from_csv(csv_path):
+    """
+    Reconstructs in-memory chart samples and full-resolution streaming frame-pacing stats
+    directly from the recorded session CSV on disk (eliminating multi-MB JSON checkpoint rewrites).
+    """
+    samples_out = []
+    stream_stats = {
+        "total_samples": 0,
+        "disp_fps_all": [],
+        "base_fps_all": [],
+        "mt_ms_all": [],
+        "stutter_points": [],
+        "max_agl_ft": 0.0,
+        "peak_agl_elapsed_sec": 0.0,
+        "total_elapsed_sec": 0.0,
+    }
+    if not csv_path or not os.path.isfile(csv_path):
+        return samples_out, stream_stats
+
+    def _fval(v, default=None):
+        if v is None or v == "":
+            return default
+        try:
+            return float(v)
+        except Exception:
+            return default
+
+    def _ival(v, default=None):
+        fv = _fval(v, None)
+        return int(round(fv)) if fv is not None else default
+
+    try:
+        with open(csv_path, "r", encoding="utf-8", errors="ignore") as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if not row:
+                    continue
+                is_paused_row = bool(_ival(row.get("is_paused"), 0))
+                if is_paused_row:
+                    continue
+                el_sec = _fval(row.get("elapsed_sec"), 0.0) or 0.0
+                t_str = row.get("time_str") or format_time_delta(el_sec)
+                d_fps = _fval(row.get("displayed_fps"), None)
+                b_fps = _fval(row.get("base_fps"), None)
+                mt_v = _fval(row.get("main_thread_ms"), None)
+                tlod_v = _ival(row.get("tlod"), None)
+                olod_v = _ival(row.get("olod"), None)
+                agl_v = _ival(row.get("agl_ft"), None)
+                fpm_v = _ival(row.get("fpm"), None)
+                fg_m = str(row.get("fg_mode") or "").strip() or "NATIVE"
+
+                stream_stats["total_samples"] += 1
+                if el_sec > stream_stats["total_elapsed_sec"]:
+                    stream_stats["total_elapsed_sec"] = el_sec
+                if agl_v is not None and float(agl_v) > stream_stats["max_agl_ft"]:
+                    stream_stats["max_agl_ft"] = float(agl_v)
+                    stream_stats["peak_agl_elapsed_sec"] = el_sec
+                if d_fps is not None and d_fps > 0:
+                    stream_stats["disp_fps_all"].append(round(d_fps, 1))
+                if b_fps is not None and b_fps > 0:
+                    stream_stats["base_fps_all"].append(round(b_fps, 1))
+                if mt_v is not None and mt_v > 0:
+                    stream_stats["mt_ms_all"].append(round(mt_v, 1))
+                    if mt_v > 50.0:
+                        stream_stats["stutter_points"].append({
+                            "sample_idx": len(samples_out),
+                            "elapsed_sec": el_sec,
+                            "time_str": t_str,
+                            "mt_ms": round(mt_v, 1),
+                            "agl_ft": agl_v,
+                            "on_ground": bool(agl_v is not None and agl_v <= 80),
+                        })
+
+                samples_out.append({
+                    "elapsed": round(el_sec, 1),
+                    "time_str": t_str,
+                    "disp_fps": round(d_fps) if d_fps is not None else None,
+                    "base_fps": round(b_fps) if b_fps is not None else None,
+                    "main_thread_ms": round(mt_v, 1) if mt_v is not None else None,
+                    "tlod": tlod_v,
+                    "olod": olod_v,
+                    "agl": agl_v,
+                    "agl_ft": agl_v,
+                    "fpm": fpm_v,
+                    "fg_mode": fg_m,
+                    "on_ground": bool(agl_v is None or agl_v <= 80),
+                    "ground_speed_kts": 0,
+                    "cache_read_mbps": _fval(row.get("cache_read_mbps"), 0.0) or 0.0,
+                    "vram_used": _fval(row.get("vram_used_mb"), 0.0) or 0.0,
+                    "vram_total": _fval(row.get("vram_total_mb"), 16376.0) or 16376.0,
+                    "vram_pct": _fval(row.get("vram_pct"), 0.0) or 0.0,
+                    "msfs_vram": _fval(row.get("msfs_vram_mb"), 0.0) or 0.0,
+                    "gpu_util": _fval(row.get("gpu_util_pct"), 0.0) or 0.0,
+                    "gpu_temp": _fval(row.get("gpu_temp_c"), 0.0) or 0.0,
+                    "gpu_temp_c": _fval(row.get("gpu_temp_c"), 0.0) or 0.0,
+                    "cpu_util": _fval(row.get("msfs_cpu_pct"), 0.0) or 0.0,
+                    "cpu_util_pct": _fval(row.get("msfs_cpu_pct"), 0.0) or 0.0,
+                    "cpu_pct": _fval(row.get("msfs_cpu_pct"), 0.0) or 0.0,
+                    "cpu_temp": _fval(row.get("cpu_temp_c"), 0.0) or 0.0,
+                    "cpu_temp_c": _fval(row.get("cpu_temp_c"), 0.0) or 0.0,
+                    "gpu_power": _fval(row.get("gpu_power_w"), 0.0) or 0.0,
+                    "gpu_clock": _fval(row.get("gpu_clock_mhz"), 0.0) or 0.0,
+                    "gpu_bus": _fval(row.get("gpu_mem_bus_pct"), 0.0) or 0.0,
+                    "msfs_ram": _fval(row.get("msfs_ram_mb"), 0.0) or 0.0,
+                    "msfs_commit": _fval(row.get("msfs_commit_mb"), 0.0) or 0.0,
+                    "sys_ram_used": _fval(row.get("sys_ram_used_mb"), 0.0) or 0.0,
+                    "sys_ram_total": _fval(row.get("sys_ram_total_mb"), 0.0) or 0.0,
+                    "lat": None,
+                    "lon": None,
+                    "sim_rate": _fval(row.get("sim_rate"), 1.0) or 1.0,
+                    "is_vr": bool(_ival(row.get("is_vr"), 0)),
+                    "is_paused": False,
+                })
+                if len(samples_out) > 14400:
+                    samples_out = samples_out[::2]
+    except Exception as e:
+        print(f"[Telemetry] CSV sample reconstruction notice: {e}")
+    return samples_out, stream_stats
+
+
 class BlackboxSession:
     def __init__(self):
         self.is_running = False
         self.thread = None
         self._stop_event = threading.Event()
         self._suspend_for_resume = False
+        self._gate_in_lock = threading.Lock()
+        self._gate_in_flush_req = None
         self.current_flight_name = ""
         self.current_csv_path = None
         self.last_report_path = None
+        self.last_report_filename = None
+        self.last_report_saved_ts = 0.0
         self.session_initial_dep = None
         self.session_initial_arr = None
         self.session_first_ground_gps = None
@@ -4490,6 +6441,8 @@ class BlackboxSession:
             "flight_name": "",
             "displayed_fps": None,
             "base_fps": None,
+            "fg_mode": "NATIVE",
+            "fg_multiplier": 1,
             "main_thread_ms": None,
             "tlod": None,
             "olod": None,
@@ -4512,17 +6465,14 @@ class BlackboxSession:
             "autofps_active": False
         }
 
-    def _save_checkpoint(self, meta_dict, samples_list):
-        state_path, samples_path = get_blackbox_checkpoint_paths()
+    def _save_checkpoint(self, meta_dict, samples_list=None):
+        """Writes lightweight session metadata (< 2 KB) atomically; samples stream directly to CSV on disk."""
+        state_path, _ = get_blackbox_checkpoint_paths()
         try:
             tmp_state = state_path + ".tmp"
             with open(tmp_state, "w", encoding="utf-8") as f:
                 json.dump(meta_dict, f, ensure_ascii=False, indent=2)
             os.replace(tmp_state, state_path)
-            tmp_samples = samples_path + ".tmp"
-            with open(tmp_samples, "w", encoding="utf-8") as f:
-                json.dump(samples_list, f, ensure_ascii=False)
-            os.replace(tmp_samples, samples_path)
         except Exception as e:
             print(f"[Telemetry] Checkpoint write notice: {e}")
 
@@ -4572,14 +6522,17 @@ class BlackboxSession:
         try:
             with open(state_path, "r", encoding="utf-8") as f:
                 resume_state = json.load(f)
-            samples_list = []
-            if os.path.isfile(samples_path):
+            csv_p = resume_state.get("csv_path")
+            samples_list, csv_stream_stats = _load_samples_from_csv(csv_p) if (csv_p and os.path.isfile(csv_p)) else ([], None)
+            if not samples_list and os.path.isfile(samples_path):
                 try:
                     with open(samples_path, "r", encoding="utf-8") as sf:
                         samples_list = json.load(sf) or []
                 except Exception:
                     samples_list = []
             resume_state["samples"] = samples_list
+            if csv_stream_stats and csv_stream_stats.get("total_samples", 0) > 0:
+                resume_state["stream_stats"] = csv_stream_stats
             self._stop_event.clear()
             self._suspend_for_resume = False
             self.is_running = True
@@ -4615,20 +6568,21 @@ class BlackboxSession:
             with open(state_path, "r", encoding="utf-8") as f:
                 st = json.load(f)
             csv_p = st.get("csv_path")
-            samples_list = []
-            if os.path.isfile(samples_path):
+            samples_list, _ = _load_samples_from_csv(csv_p) if (csv_p and os.path.isfile(csv_p)) else ([], None)
+            if not samples_list and os.path.isfile(samples_path):
                 try:
                     with open(samples_path, "r", encoding="utf-8") as sf:
                         samples_list = json.load(sf) or []
                 except Exception:
                     samples_list = []
-            if generate_report and csv_p and os.path.isfile(csv_p) and len(samples_list) >= 6:
+            recorded_cnt = max(len(samples_list), int(st.get("samples_count", 0) or 0))
+            if generate_report and csv_p and os.path.isfile(csv_p) and recorded_cnt >= 6:
                 # Quickly resume and immediately stop so _worker runs the full report generator cleanly
                 self.resume_session()
                 res = self.stop()
                 report_file = (res or {}).get("report_path")
             else:
-                if csv_p and os.path.isfile(csv_p) and len(samples_list) < 6:
+                if csv_p and os.path.isfile(csv_p) and recorded_cnt < 6:
                     try:
                         os.remove(csv_p)
                     except Exception:
@@ -4655,6 +6609,7 @@ class BlackboxSession:
         self._clear_checkpoint()
         self._stop_event.clear()
         self._suspend_for_resume = False
+        self.last_report_path = None
         self.is_running = True
         self.current_flight_name = flight_name or f"{dep or 'DEP'}_{arr or 'ARR'}_{aircraft or 'Flight'}"
         self.thread = threading.Thread(target=self._worker, args=(flight_name, dep, arr, aircraft, None), daemon=True)
@@ -4664,11 +6619,16 @@ class BlackboxSession:
     def stop(self):
         if not self.is_running:
             self._clear_checkpoint()
-            return {"status": "not_running", "report_path": self.last_report_path}
+            return {
+                "status": "not_running",
+                "report_path": self.last_report_path,
+                "report_filename": self.last_report_filename,
+                "csv_path": self.current_csv_path,
+            }
         self._suspend_for_resume = False
         self._stop_event.set()
         if self.thread and self.thread.is_alive():
-            self.thread.join(timeout=10.0)
+            self.thread.join(timeout=35.0)
         self._clear_checkpoint()
         self.is_running = False
         self.session_initial_dep = None
@@ -4694,8 +6654,42 @@ class BlackboxSession:
         return {
             "status": "stopped",
             "report_path": self.last_report_path,
+            "report_filename": self.last_report_filename,
+            "last_report_saved_ts": self.last_report_saved_ts,
             "csv_path": self.current_csv_path
         }
+
+    def flush_leg_snapshot_on_gate_in(
+        self,
+        dep_icao=None,
+        arr_icao=None,
+        aircraft=None,
+        keep_monitoring_next_leg=True,
+        timeout_sec=25.0,
+    ):
+        """
+        Mini-Batch 16D Gate IN Auto-Save:
+        Automatically flushes and generates the completed leg's .csv + .html Benchmark Report
+        while Telemetry Monitoring is active, and seamlessly rolls over a fresh buffer for Leg 2+.
+        """
+        if not self.is_running or not self.thread or not self.thread.is_alive():
+            return {"status": "not_running", "html_path": None, "csv_path": None, "filename": None}
+        done_ev = threading.Event()
+        req = {
+            "dep": str(dep_icao or "").strip().upper() or None,
+            "arr": str(arr_icao or "").strip().upper() or None,
+            "aircraft": str(aircraft or "").strip() or None,
+            "keep_running": bool(keep_monitoring_next_leg),
+            "done_event": done_ev,
+            "result": None,
+        }
+        with self._gate_in_lock:
+            self._gate_in_flush_req = req
+        done_ev.wait(timeout=float(timeout_sec or 25.0))
+        res = req.get("result")
+        if isinstance(res, dict):
+            return res
+        return {"status": "timeout", "html_path": self.last_report_path, "csv_path": self.current_csv_path, "filename": self.last_report_filename}
 
     def get_telemetry(self):
         msfs = get_msfs_process()
@@ -4708,6 +6702,9 @@ class BlackboxSession:
         telemetry = dict(self.latest_telemetry)
         telemetry["is_tracking"] = self.is_running
         telemetry["is_paused"] = sc_data.get("is_paused", False)
+        telemetry["last_report_path"] = self.last_report_path
+        telemetry["last_report_filename"] = self.last_report_filename
+        telemetry["last_report_saved_ts"] = self.last_report_saved_ts
         if not self.is_running:
             telemetry["elapsed_sec"] = 0
             telemetry["elapsed_str"] = "00:00"
@@ -4780,6 +6777,8 @@ class BlackboxSession:
         if sc_connected and sc_data.get("base_fps") is not None:
             telemetry["displayed_fps"] = sc_data.get("displayed_fps")
             telemetry["base_fps"] = sc_data.get("base_fps")
+            telemetry["fg_mode"] = sc_data.get("fg_mode", "NATIVE")
+            telemetry["fg_multiplier"] = sc_data.get("fg_multiplier", 1)
             telemetry["main_thread_ms"] = sc_data.get("frame_time_ms")
             if autofps:
                 telemetry["tlod"] = autofps.get("tlod")
@@ -4787,6 +6786,7 @@ class BlackboxSession:
         elif autofps:
             telemetry["displayed_fps"] = autofps.get("displayed_fps") or autofps.get("disp_fps")
             telemetry["base_fps"] = autofps.get("base_fps")
+            telemetry["fg_mode"] = autofps.get("fg_mode") or "NATIVE"
             telemetry["main_thread_ms"] = autofps.get("main_thread_ms")
             telemetry["tlod"] = autofps.get("tlod")
             telemetry["olod"] = autofps.get("olod")
@@ -4863,6 +6863,8 @@ class BlackboxSession:
         if sc_connected and sc_data.get("base_fps") is not None:
             telemetry["displayed_fps"] = sc_data.get("displayed_fps")
             telemetry["base_fps"] = sc_data.get("base_fps")
+            telemetry["fg_mode"] = sc_data.get("fg_mode", "NATIVE")
+            telemetry["fg_multiplier"] = sc_data.get("fg_multiplier", 1)
             telemetry["main_thread_ms"] = sc_data.get("frame_time_ms")
             if autofps:
                 telemetry["tlod"] = autofps.get("tlod")
@@ -4870,6 +6872,7 @@ class BlackboxSession:
         elif autofps:
             telemetry["displayed_fps"] = autofps.get("displayed_fps") or autofps.get("disp_fps")
             telemetry["base_fps"] = autofps.get("base_fps")
+            telemetry["fg_mode"] = autofps.get("fg_mode") or "NATIVE"
             telemetry["main_thread_ms"] = autofps.get("main_thread_ms")
             telemetry["tlod"] = autofps.get("tlod")
             telemetry["olod"] = autofps.get("olod")
@@ -5015,6 +7018,18 @@ class BlackboxSession:
                 ])
 
         samples = list(resume_state.get("samples") or []) if resume_state else []
+        prev_stream = (resume_state or {}).get("stream_stats") or {}
+        stream_stats = {
+            "total_samples": int(prev_stream.get("total_samples", len(samples)) or len(samples)),
+            "disp_fps_all": list(prev_stream.get("disp_fps_all") or [float(s["disp_fps"]) for s in samples if s.get("disp_fps") is not None and float(s["disp_fps"]) > 0]),
+            "base_fps_all": list(prev_stream.get("base_fps_all") or [float(s["base_fps"]) for s in samples if s.get("base_fps") is not None and float(s["base_fps"]) > 0]),
+            "mt_ms_all": list(prev_stream.get("mt_ms_all") or [float(s["main_thread_ms"]) for s in samples if s.get("main_thread_ms") is not None and float(s["main_thread_ms"]) > 0]),
+            "stutter_points": list(prev_stream.get("stutter_points") or []),
+            "max_agl_ft": float(prev_stream.get("max_agl_ft", 0.0) or 0.0),
+            "peak_agl_elapsed_sec": float(prev_stream.get("peak_agl_elapsed_sec", 0.0) or 0.0),
+            "total_elapsed_sec": float(prev_stream.get("total_elapsed_sec", 0.0) or 0.0),
+        }
+        sample_stride = 1
         start_time = time.time()
         last_worker_time = start_time
         elapsed_active_sec = float(resume_state.get("elapsed_active_sec", 0.0)) if resume_state else 0.0
@@ -5026,7 +7041,9 @@ class BlackboxSession:
         last_tick_time = None
         had_msfs = bool(resume_state.get("had_msfs", False)) if resume_state else False
         had_flight = bool(resume_state.get("had_flight", False)) if resume_state else False
+        established_flight_ticks = 10 if had_flight else 0
         no_flight_ticks = 0
+        sc_lost_ticks = 0
 
         # Suivi GPS continu et détection appareil
         sc_seed = SIMCONNECT_CLIENT.get_data() if SIMCONNECT_CLIENT else {}
@@ -5042,6 +7059,25 @@ class BlackboxSession:
         best_detected_aircraft = resume_state.get("best_detected_aircraft") if resume_state else None
         ctx = {}
         route_str = (resume_state or {}).get("route_display") or f"{initial_dep or 'DEP'} ➔ {initial_arr or 'UNKNOWN'}"
+
+        # 16B: Scan active heavy Community mods once at session start & launch 8s low-priority companion sampler
+        active_heavy_mods = list((resume_state or {}).get("active_heavy_community_mods") or [])
+        if not active_heavy_mods and telemetry_radar is not None:
+            try:
+                active_heavy_mods = telemetry_radar.scan_active_heavy_community_mods()
+            except Exception:
+                active_heavy_mods = []
+        _is_ground_phase_box = [True]
+        companion_sampler = None
+        if telemetry_radar is not None:
+            try:
+                companion_sampler = telemetry_radar.CompanionProcessSampler(
+                    interval_sec=8.0,
+                    is_ground_phase_fn=lambda: _is_ground_phase_box[0],
+                )
+                companion_sampler.start()
+            except Exception:
+                companion_sampler = None
 
         def _build_checkpoint_meta():
             return {
@@ -5063,7 +7099,8 @@ class BlackboxSession:
                 "last_valid_gps": list(last_valid_gps) if last_valid_gps else None,
                 "last_ground_gps": list(last_ground_gps) if last_ground_gps else None,
                 "best_detected_aircraft": best_detected_aircraft or aircraft,
-                "samples_count": len(samples),
+                "samples_count": max(int(stream_stats["total_samples"]), len(samples)),
+                "active_heavy_community_mods": active_heavy_mods,
                 "updated_at": time.time()
             }
 
@@ -5100,7 +7137,8 @@ class BlackboxSession:
                 mt_ms = sc_data.get('frame_time_ms')
                 agl = sc_data.get('agl_ft')
                 fpm = sc_data.get('fpm')
-                fg_mode = sc_data.get('fg_mode') or ('DLSSG (2X)' if (disp_fps and base_fps and disp_fps > base_fps) else 'NATIVE')
+                fg_mode = sc_data.get('fg_mode') or (f"Frame Gen ({max(2, int(round(disp_fps / base_fps)))}X)" if (disp_fps and base_fps and base_fps > 0 and disp_fps >= base_fps * 1.45) else 'NATIVE')
+                fg_mult_live = sc_data.get('fg_multiplier', 1)
             else:
                 disp_fps = (autofps.get('displayed_fps') or autofps.get('disp_fps')) if autofps else None
                 base_fps = autofps.get('base_fps') if autofps else None
@@ -5108,18 +7146,29 @@ class BlackboxSession:
                 agl = autofps.get('agl_ft') if autofps else None
                 fpm = autofps.get('fpm') if autofps else None
                 fg_mode = autofps.get('fg_mode') if autofps else None
+                fg_mult_live = 1
 
-            # Track simulator & flight lifecycle
+            # Track simulator & established flight lifecycle
+            # CRITICAL: Never arm had_flight from `agl > 0` alone! In MSFS 2024 (Walkaround / Avatar / EFB),
+            # AGL is > 0 before TITLE arrives, which previously triggered a false 5.0s (11-sample) auto-stop.
             if msfs is not None or sc_connected:
                 had_msfs = True
 
-            if (sc_connected and (in_flight or (detected_aircraft and detected_aircraft != "Not detected"))) or (agl is not None and agl > 0):
-                had_flight = True
+            has_real_aircraft = bool(
+                sc_connected
+                and in_flight
+                and detected_aircraft
+                and str(detected_aircraft).strip() not in ("", "None", "Not detected")
+            )
+            if has_real_aircraft and not is_paused:
+                established_flight_ticks += 1
+                if established_flight_ticks >= 10:  # >= 5.0s of confirmed active aircraft in-sim
+                    had_flight = True
 
             # -----------------------------------------------------------------
             # AUTO-STOP CONDITIONS
-            # 1. MSFS quit completely
-            # 2. Player quit flight (returned to main menu) - ONLY when NOT paused!
+            # 1. MSFS process completely exited
+            # 2. Player genuinely returned to main menu (>= 15s grace, never while paused or during brief reloads)
             # -----------------------------------------------------------------
             if had_msfs and (msfs is None and not sc_connected):
                 print("[Telemetry] Auto-stopping: MSFS process completely closed.")
@@ -5127,18 +7176,22 @@ class BlackboxSession:
 
             if had_flight:
                 if not sc_connected:
-                    print("[Telemetry] Auto-stopping: SimConnect disconnected after flight.")
-                    break
-                elif is_paused and (detected_aircraft and detected_aircraft != "Not detected"):
-                    # SIMULATOR IS PAUSED during active flight: NEVER auto-stop during pause!
-                    no_flight_ticks = 0
-                elif not in_flight or not detected_aircraft or detected_aircraft == "Not detected":
-                    no_flight_ticks += 1
-                    if no_flight_ticks >= 12:  # 6 seconds grace period
-                        print("[Telemetry] Auto-stopping: Flight ended / returned to main menu.")
+                    sc_lost_ticks += 1
+                    if msfs is None or sc_lost_ticks >= 30:  # 15s reconnect grace if MSFS is still running
+                        print("[Telemetry] Auto-stopping: SimConnect disconnected after flight.")
                         break
                 else:
-                    no_flight_ticks = 0
+                    sc_lost_ticks = 0
+                    if is_paused:
+                        # SIMULATOR IS PAUSED during active flight: NEVER auto-stop during pause!
+                        no_flight_ticks = 0
+                    elif not has_real_aircraft:
+                        no_flight_ticks += 1
+                        if no_flight_ticks >= 30:  # 15 seconds continuous menu state grace period
+                            print("[Telemetry] Auto-stopping: Flight ended / returned to main menu.")
+                            break
+                    else:
+                        no_flight_ticks = 0
 
             # Accumulation du temps de vol réel actif (uniquement hors pause)
             if not is_paused:
@@ -5255,6 +7308,8 @@ class BlackboxSession:
                 "flight_name": self.current_flight_name,
                 "displayed_fps": disp_fps,
                 "base_fps": base_fps,
+                "fg_mode": fg_mode or "NATIVE",
+                "fg_multiplier": fg_mult_live,
                 "main_thread_ms": mt_ms,
                 "tlod": tlod,
                 "olod": olod,
@@ -5356,50 +7411,187 @@ class BlackboxSession:
             except Exception:
                 pass
 
-            samples.append({
-                'elapsed': elapsed,
-                'time_str': time_formatted,
-                'disp_fps': disp_fps,
-                'base_fps': base_fps,
-                'main_thread_ms': mt_ms,
-                'tlod': tlod,
-                'olod': olod,
-                'agl': agl,
-                'agl_ft': agl,
-                'fpm': fpm,
-                'on_ground': sc_data.get('on_ground', False if (agl is not None and agl > 80) else True),
-                'ground_speed_kts': sc_data.get('ground_speed_kts') or sc_data.get('airspeed_kts') or 0,
-                'cache_read_mbps': cache_read_mbps,
-                'vram_used': v_used,
-                'vram_total': v_total,
-                'vram_pct': v_pct,
-                'msfs_vram': msfs_vram,
-                'gpu_util': gpu.get('gpu_util_pct', 0),
-                'gpu_temp': gpu.get('gpu_temp_c', 0),
-                'gpu_temp_c': gpu.get('gpu_temp_c', 0),
-                'cpu_util': round(system_cpu_pct, 1),
-                'cpu_util_pct': round(system_cpu_pct, 1),
-                'cpu_pct': round(system_cpu_pct, 1),
-                'cpu_temp': cpu_calc_temp,
-                'cpu_temp_c': cpu_calc_temp,
-                'gpu_power': gpu.get('gpu_power_w', 0),
-                'gpu_clock': gpu.get('gpu_clock_mhz', 0),
-                'gpu_bus': gpu.get('gpu_mem_bus_pct', 0),
-                'msfs_ram': msfs.get('ram_mb', 0) if msfs else 0,
-                'msfs_commit': msfs.get('commit_mb', 0) if msfs else 0,
-                'sys_ram_used': sys_ram_used,
-                'sys_ram_total': sys_ram_total,
-                'lat': lat,
-                'lon': lon,
-                'sim_rate': sim_rate,
-                'is_vr': is_vr,
-                'is_paused': False
-            })
+            # Full-resolution streaming pacing stats (exact 1% Low & Stutter Spikes > 50 ms even on 10h+ flights)
+            stream_stats["total_samples"] += 1
+            if elapsed > stream_stats["total_elapsed_sec"]:
+                stream_stats["total_elapsed_sec"] = elapsed
+            if agl is not None and float(agl) > stream_stats["max_agl_ft"]:
+                stream_stats["max_agl_ft"] = float(agl)
+                stream_stats["peak_agl_elapsed_sec"] = elapsed
+            if disp_fps is not None and float(disp_fps) > 0:
+                stream_stats["disp_fps_all"].append(float(disp_fps))
+            if base_fps is not None and float(base_fps) > 0:
+                stream_stats["base_fps_all"].append(float(base_fps))
+            if mt_ms is not None and float(mt_ms) > 0:
+                stream_stats["mt_ms_all"].append(float(mt_ms))
+                if float(mt_ms) > 50.0:
+                    stream_stats["stutter_points"].append({
+                        "sample_idx": len(samples),
+                        "elapsed_sec": elapsed,
+                        "time_str": time_formatted,
+                        "mt_ms": round(float(mt_ms), 1),
+                        "agl_ft": agl,
+                        "on_ground": bool(sc_data.get('on_ground', False if (agl is not None and agl > 80) else True)),
+                    })
 
-            if len(samples) % 4 == 1:
-                self._save_checkpoint(_build_checkpoint_meta(), samples)
+            if stream_stats["total_samples"] % sample_stride == 0:
+                samples.append({
+                    'elapsed': elapsed,
+                    'time_str': time_formatted,
+                    'disp_fps': disp_fps,
+                    'base_fps': base_fps,
+                    'fg_mode': fg_mode or 'NATIVE',
+                    'main_thread_ms': mt_ms,
+                    'tlod': tlod,
+                    'olod': olod,
+                    'agl': agl,
+                    'agl_ft': agl,
+                    'fpm': fpm,
+                    'on_ground': sc_data.get('on_ground', False if (agl is not None and agl > 80) else True),
+                    'ground_speed_kts': sc_data.get('ground_speed_kts') or sc_data.get('airspeed_kts') or 0,
+                    'cache_read_mbps': cache_read_mbps,
+                    'vram_used': v_used,
+                    'vram_total': v_total,
+                    'vram_pct': v_pct,
+                    'msfs_vram': msfs_vram,
+                    'gpu_util': gpu.get('gpu_util_pct', 0),
+                    'gpu_temp': gpu.get('gpu_temp_c', 0),
+                    'gpu_temp_c': gpu.get('gpu_temp_c', 0),
+                    'cpu_util': round(system_cpu_pct, 1),
+                    'cpu_util_pct': round(system_cpu_pct, 1),
+                    'cpu_pct': round(system_cpu_pct, 1),
+                    'cpu_temp': cpu_calc_temp,
+                    'cpu_temp_c': cpu_calc_temp,
+                    'gpu_power': gpu.get('gpu_power_w', 0),
+                    'gpu_clock': gpu.get('gpu_clock_mhz', 0),
+                    'gpu_bus': gpu.get('gpu_mem_bus_pct', 0),
+                    'msfs_ram': msfs.get('ram_mb', 0) if msfs else 0,
+                    'msfs_commit': msfs.get('commit_mb', 0) if msfs else 0,
+                    'sys_ram_used': sys_ram_used,
+                    'sys_ram_total': sys_ram_total,
+                    'lat': lat,
+                    'lon': lon,
+                    'sim_rate': sim_rate,
+                    'is_vr': is_vr,
+                    'is_paused': False
+                })
+                # Bound in-memory chart samples on ultra-long flights (> 2h at 0.5s = 14,400 samples) without RAM bloat
+                if len(samples) > 14400:
+                    samples = samples[::2]
+                    sample_stride *= 2
+
+            if stream_stats["total_samples"] % 10 == 1:
+                self._save_checkpoint(_build_checkpoint_meta())
+
+            _is_ground_phase_box[0] = bool(sc_data.get('on_ground', False if (agl is not None and agl > 80) else True))
+
+            # Mini-Batch 16D: Check for automatic Gate IN leg snapshot & buffer rollover request!
+            pending_gi_req = None
+            with self._gate_in_lock:
+                if self._gate_in_flush_req is not None:
+                    pending_gi_req = self._gate_in_flush_req
+                    self._gate_in_flush_req = None
+
+            if pending_gi_req is not None:
+                gi_res = {"status": "insufficient_samples", "html_path": None, "csv_path": csv_path, "filename": None}
+                try:
+                    if samples and len(samples) >= 6:
+                        gi_companions = []
+                        if companion_sampler is not None:
+                            try:
+                                gi_companions = companion_sampler.get_summary()
+                            except Exception:
+                                gi_companions = []
+                        gi_html, gi_csv = self._finalize_segment_2stage(
+                            benchmarks_dir=benchmarks_dir,
+                            csv_path=csv_path,
+                            samples=list(samples),
+                            stream_stats=dict(stream_stats),
+                            timestamp_str=timestamp_str,
+                            elapsed_active_sec=elapsed_active_sec,
+                            total_paused_sec=total_paused_sec,
+                            pause_events=list(pause_events),
+                            mode_str=mode_str,
+                            is_corridor=is_corridor,
+                            dis_count=dis_count,
+                            ctx=ctx,
+                            autofps_cfg=autofps_cfg,
+                            autofps_is_active=autofps_is_active,
+                            best_detected_aircraft=pending_gi_req.get("aircraft") or best_detected_aircraft or aircraft,
+                            first_valid_gps=first_valid_gps,
+                            last_valid_gps=last_valid_gps,
+                            first_ground_gps=first_ground_gps,
+                            last_ground_gps=last_ground_gps,
+                            initial_dep=pending_gi_req.get("dep") or initial_dep,
+                            initial_arr=pending_gi_req.get("arr") or initial_arr,
+                            locked_simbrief_ofp=locked_simbrief_ofp,
+                            external_companions=gi_companions,
+                            active_heavy_mods=active_heavy_mods,
+                            dep_override=pending_gi_req.get("dep"),
+                            arr_override=pending_gi_req.get("arr"),
+                            open_in_browser=False,
+                        )
+                        gi_res = {
+                            "status": "ok" if gi_html else "csv_only",
+                            "html_path": gi_html,
+                            "csv_path": gi_csv,
+                            "filename": os.path.basename(gi_html) if gi_html else None,
+                        }
+                        if pending_gi_req.get("keep_running"):
+                            # Seamlessly roll over a clean buffer + fresh CSV for Leg 2+!
+                            timestamp_str = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+                            next_dep = pending_gi_req.get("arr") or "DEP"
+                            next_ac_slug = sanitize_aircraft_slug(best_detected_aircraft or aircraft)
+                            csv_path = os.path.join(benchmarks_dir, f"Report_{next_dep}_UNKNOWN_{next_ac_slug}_{timestamp_str}.csv")
+                            self.current_csv_path = csv_path
+                            with open(csv_path, 'w', newline='', encoding='utf-8') as nf:
+                                csv.writer(nf).writerow([
+                                    'timestamp', 'elapsed_sec', 'time_str', 'mode',
+                                    'displayed_fps', 'base_fps', 'main_thread_ms',
+                                    'tlod', 'olod', 'agl_ft', 'fpm', 'fg_mode',
+                                    'cache_read_mbps', 'cache_read_mbs',
+                                    'vram_used_mb', 'vram_total_mb', 'vram_pct',
+                                    'gpu_util_pct', 'gpu_temp_c', 'gpu_power_w', 'gpu_clock_mhz', 'gpu_mem_bus_pct',
+                                    'msfs_ram_mb', 'msfs_commit_mb', 'msfs_cpu_pct',
+                                    'sys_ram_used_mb', 'sys_ram_total_mb',
+                                    'msfs_vram_mb', 'sim_rate', 'is_vr', 'is_paused',
+                                    'cpu_temp_c'
+                                ])
+                            samples.clear()
+                            stream_stats = {
+                                "total_samples": 0, "disp_fps_all": [], "base_fps_all": [], "mt_ms_all": [],
+                                "stutter_points": [], "max_agl_ft": 0.0, "peak_agl_elapsed_sec": 0.0, "total_elapsed_sec": 0.0,
+                            }
+                            sample_stride = 1
+                            elapsed_active_sec = 0.0
+                            total_paused_sec = 0.0
+                            pause_events = []
+                            first_ground_gps = last_ground_gps
+                            first_valid_gps = last_valid_gps
+                            initial_dep = next_dep
+                            initial_arr = "UNKNOWN"
+                            origin_validated = False
+                            locked_simbrief_ofp = None
+                        else:
+                            samples.clear()
+                except Exception as _gi_exc:
+                    _log_telemetry_error("flush_leg_snapshot_on_gate_in", _gi_exc)
+                    gi_res = {"status": "error", "error": str(_gi_exc), "html_path": None, "csv_path": csv_path, "filename": None}
+                finally:
+                    pending_gi_req["result"] = gi_res
+                    pending_gi_req["done_event"].set()
+                if not pending_gi_req.get("keep_running"):
+                    break
 
             self._stop_event.wait(0.5)
+
+        external_companions = []
+        if companion_sampler is not None:
+            try:
+                companion_sampler.stop()
+                external_companions = companion_sampler.get_summary()
+            except Exception:
+                external_companions = []
 
         if self._suspend_for_resume:
             self._save_checkpoint(_build_checkpoint_meta(), samples)
@@ -5410,117 +7602,36 @@ class BlackboxSession:
         self._clear_checkpoint()
 
         if samples and len(samples) >= 6:
-            last_sc = SIMCONNECT_CLIENT.get_data() if SIMCONNECT_CLIENT else {}
-            final_aircraft = best_detected_aircraft or last_sc.get('aircraft') or aircraft or "Aircraft not detected"
-
-            # -------------------------------------------------------------
-            # DÉTECTION FINALE DU DÉPART ET DE L'ARRIVÉE
-            # Si SimBrief existe, on le récupère. Sinon, détection GPS à l'arrêt.
-            # -------------------------------------------------------------
-            final_dep, final_arr, dep_name, arr_name, source = detect_flight_airports(
+            self._finalize_segment_2stage(
+                benchmarks_dir=benchmarks_dir,
+                csv_path=csv_path,
                 samples=samples,
+                stream_stats=stream_stats,
+                timestamp_str=timestamp_str,
+                elapsed_active_sec=elapsed_active_sec,
+                total_paused_sec=total_paused_sec,
+                pause_events=pause_events,
+                mode_str=mode_str,
+                is_corridor=is_corridor,
+                dis_count=dis_count,
+                ctx=ctx,
+                autofps_cfg=autofps_cfg,
+                autofps_is_active=autofps_is_active,
+                best_detected_aircraft=best_detected_aircraft or aircraft,
                 first_valid_gps=first_valid_gps,
                 last_valid_gps=last_valid_gps,
                 first_ground_gps=first_ground_gps,
                 last_ground_gps=last_ground_gps,
                 initial_dep=initial_dep,
                 initial_arr=initial_arr,
-                locked_simbrief=locked_simbrief_ofp
+                locked_simbrief_ofp=locked_simbrief_ofp,
+                external_companions=external_companions,
+                active_heavy_mods=active_heavy_mods,
+                open_in_browser=(not self._stop_event.is_set()),
             )
-
-            final_aircraft_slug = sanitize_aircraft_slug(final_aircraft)
-            final_prefix = f"{final_dep}_{final_arr}_{final_aircraft_slug}"
-            final_csv_filename = f"Report_{final_prefix}_{timestamp_str}.csv"
-            final_csv_path = os.path.join(benchmarks_dir, final_csv_filename)
-
-            # Renommer le fichier CSV avec les aéroports réels et l'appareil détecté
-            if csv_path != final_csv_path and os.path.exists(csv_path):
-                try:
-                    if os.path.exists(final_csv_path):
-                        os.remove(final_csv_path)
-                    os.rename(csv_path, final_csv_path)
-                    csv_path = final_csv_path
-                    self.current_csv_path = final_csv_path
-                    print(f"[Telemetry] Report CSV finalized as: {final_csv_filename} ({source})")
-                except Exception as e:
-                    print(f"[Telemetry] Could not rename report CSV: {e}")
-
-            # Route & mode formatting
-            dep_fmt = format_airport_route_item(final_dep, dep_name)
-            arr_fmt = format_airport_route_item(final_arr, arr_name)
-            if final_arr and final_arr != 'ARR':
-                route_display = f"{dep_fmt} - {arr_fmt}"
-            elif final_dep and final_dep != 'DEP':
-                route_display = dep_fmt
-            else:
-                route_display = f"{dep_fmt} - {arr_fmt}"
-
-            ac_info = resolve_aircraft_info(final_aircraft)
-            final_aircraft_model = ac_info['model']
-            final_aircraft_dev = ac_info['developer']
-
-            opt_state = detect_route_optimization_state()
-            if is_corridor and dis_count > 0:
-                mode_disp = ctx.get('mode_display', mode_str)
-            elif "SimBrief" in source or opt_state.get('has_simbrief'):
-                mode_disp = "SIMBRIEF OFP - NO SCENERY OPTIMIZATION"
-            else:
-                mode_disp = "FREE FLIGHT - NO SCENERY OPTIMIZATION"
-
-            cloud_status = check_autofps_cloud_events()
-
-            smart_lod_info = {}
-            try:
-                from flight_lod_controller import get_smart_lod_controller
-                s_ctrl = get_smart_lod_controller()
-                if s_ctrl:
-                    smart_lod_info = s_ctrl.get_status()
-                    smart_lod_info['events'] = s_ctrl.get_trigger_events()
-            except Exception:
-                pass
-
-            session_info = {
-                'mode_str': mode_str,
-                'is_corridor': is_corridor and (dis_count > 0),
-                'disabled_count': dis_count if is_corridor else 0,
-                'start_time': timestamp_str,
-                'duration': format_time_delta(round(elapsed_active_sec, 1)),
-                'aircraft': final_aircraft,
-                'aircraft_model': final_aircraft_model,
-                'aircraft_developer': final_aircraft_dev,
-                'route_display': route_display,
-                'mode_display': mode_disp,
-                'dep': final_dep,
-                'arr': final_arr,
-                'dep_name': dep_name,
-                'arr_name': arr_name,
-                'detection_source': source,
-                'autofps_config': autofps_cfg,
-                'autofps_active': autofps_is_active or is_autofps_active(),
-                'cloud_events': cloud_status,
-                'smart_lod': smart_lod_info,
-                'network': get_flight_network_info(),
-                'graphics_profile': get_flight_graphics_profile(),
-                'pause_events': pause_events,
-                'total_paused_sec': round(total_paused_sec, 1),
-                'total_paused_str': format_time_delta(round(total_paused_sec, 1)),
-                'has_vr': any(s.get('is_vr') for s in samples),
-                'max_sim_rate': max(((s.get('sim_rate') or 1.0) for s in samples), default=1.0)
-            }
-            try:
-                html_file = generate_html_report(csv_path, session_info, samples)
-                self.last_report_path = html_file
-                if not self._stop_event.is_set():
-                    try:
-                        import webbrowser
-                        webbrowser.open(f"file:///{os.path.abspath(html_file)}")
-                    except Exception as err:
-                        print(f"[Telemetry] Auto-stop browser report open notice: {err}")
-            except Exception as e:
-                print(f"[Telemetry] Error generating HTML report: {e}")
         else:
             try:
-                if os.path.exists(csv_path):
+                if csv_path and os.path.exists(csv_path):
                     os.remove(csv_path)
             except Exception:
                 pass
@@ -5531,6 +7642,229 @@ class BlackboxSession:
         self.latest_telemetry["is_paused"] = False
         self.latest_telemetry["elapsed_sec"] = 0
         self.latest_telemetry["elapsed_str"] = "00:00"
+
+    def _finalize_segment_2stage(
+        self,
+        benchmarks_dir,
+        csv_path,
+        samples,
+        stream_stats,
+        timestamp_str,
+        elapsed_active_sec,
+        total_paused_sec,
+        pause_events,
+        mode_str,
+        is_corridor,
+        dis_count,
+        ctx,
+        autofps_cfg,
+        autofps_is_active,
+        best_detected_aircraft,
+        first_valid_gps,
+        last_valid_gps,
+        first_ground_gps,
+        last_ground_gps,
+        initial_dep,
+        initial_arr,
+        locked_simbrief_ofp,
+        external_companions,
+        active_heavy_mods,
+        dep_override=None,
+        arr_override=None,
+        open_in_browser=False,
+    ):
+        """
+        Mini-Batch 16D Crash-Proof Atomic 2-Stage Benchmark Save:
+          Stage 1: Finalize & atomically flush Report_*.csv + Report_*_meta.json BEFORE any 16A-16C analyzer runs.
+          Stage 2: Generate Flat Matte HTML report inside try/except with guaranteed fallback HTML & error logging.
+        """
+        last_sc = SIMCONNECT_CLIENT.get_data() if SIMCONNECT_CLIENT else {}
+        final_aircraft = best_detected_aircraft or last_sc.get('aircraft') or "Aircraft not detected"
+
+        final_dep, final_arr, dep_name, arr_name, source = detect_flight_airports(
+            samples=samples,
+            first_valid_gps=first_valid_gps,
+            last_valid_gps=last_valid_gps,
+            first_ground_gps=first_ground_gps,
+            last_ground_gps=last_ground_gps,
+            initial_dep=dep_override or initial_dep,
+            initial_arr=arr_override or initial_arr,
+            locked_simbrief=locked_simbrief_ofp,
+            skip_dispatch_lookup=bool(dep_override and arr_override),
+        )
+        if dep_override and len(str(dep_override)) == 4 and str(dep_override).upper() not in ("DEP", "UNK", "UNKNOWN"):
+            final_dep = str(dep_override).upper()
+            dep_name = get_airport_city_name(final_dep) or final_dep
+            source = "Gate IN Auto-Save"
+        if arr_override and len(str(arr_override)) == 4 and str(arr_override).upper() not in ("ARR", "UNK", "UNKNOWN"):
+            final_arr = str(arr_override).upper()
+            arr_name = get_airport_city_name(final_arr) or final_arr
+            source = "Gate IN Auto-Save"
+
+        final_aircraft_slug = sanitize_aircraft_slug(final_aircraft)
+        final_prefix = f"{final_dep}_{final_arr}_{final_aircraft_slug}"
+        final_csv_filename = f"Report_{final_prefix}_{timestamp_str}.csv"
+        final_csv_path = os.path.join(benchmarks_dir, final_csv_filename)
+
+        # STAGE 1: Guaranteed Atomic CSV Finalization + Pre-Analysis _meta.json
+        os.makedirs(benchmarks_dir, exist_ok=True)
+        if csv_path and csv_path != final_csv_path and os.path.exists(csv_path):
+            try:
+                if os.path.exists(final_csv_path):
+                    os.remove(final_csv_path)
+                os.replace(csv_path, final_csv_path)
+                csv_path = final_csv_path
+                self.current_csv_path = final_csv_path
+                print(f"[Telemetry] Stage 1 CSV finalized: {final_csv_filename} ({source})")
+            except Exception as e:
+                _log_telemetry_error("stage1_csv_rename", e)
+        elif not csv_path or not os.path.exists(csv_path):
+            # Reconstruct CSV directly from in-memory samples if file was somehow absent
+            csv_path = final_csv_path
+            try:
+                tmp_csv = csv_path + ".tmp"
+                with open(tmp_csv, "w", newline="", encoding="utf-8") as cf:
+                    w = csv.writer(cf)
+                    w.writerow([
+                        'timestamp', 'elapsed_sec', 'time_str', 'mode',
+                        'displayed_fps', 'base_fps', 'main_thread_ms',
+                        'tlod', 'olod', 'agl_ft', 'fpm', 'fg_mode',
+                        'cache_read_mbps', 'cache_read_mbs',
+                        'vram_used_mb', 'vram_total_mb', 'vram_pct',
+                        'gpu_util_pct', 'gpu_temp_c', 'gpu_power_w', 'gpu_clock_mhz', 'gpu_mem_bus_pct',
+                        'msfs_ram_mb', 'msfs_commit_mb', 'msfs_cpu_pct',
+                        'sys_ram_used_mb', 'sys_ram_total_mb',
+                        'msfs_vram_mb', 'sim_rate', 'is_vr', 'is_paused',
+                        'cpu_temp_c'
+                    ])
+                    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                    for s in samples:
+                        w.writerow([
+                            now_str, s.get('elapsed', 0), s.get('time_str', '00m 00s'), mode_str,
+                            s.get('disp_fps', ''), s.get('base_fps', ''), s.get('main_thread_ms', ''),
+                            s.get('tlod', ''), s.get('olod', ''), s.get('agl_ft', s.get('agl', '')),
+                            s.get('fpm', ''), s.get('fg_mode', 'NATIVE'),
+                            s.get('cache_read_mbps', 0), 0,
+                            s.get('vram_used', 0), s.get('vram_total', 16376), s.get('vram_pct', 0),
+                            s.get('gpu_util', 0), s.get('gpu_temp_c', 0), s.get('gpu_power', 0),
+                            s.get('gpu_clock', 0), s.get('gpu_bus', 0),
+                            s.get('msfs_ram', 0), s.get('msfs_commit', 0), s.get('cpu_util', 0),
+                            s.get('sys_ram_used', 0), s.get('sys_ram_total', 0),
+                            s.get('msfs_vram', 0), s.get('sim_rate', 1.0), int(bool(s.get('is_vr'))), 0,
+                            s.get('cpu_temp_c', 0),
+                        ])
+                    cf.flush()
+                    os.fsync(cf.fileno())
+                os.replace(tmp_csv, csv_path)
+                self.current_csv_path = csv_path
+            except Exception as e:
+                _log_telemetry_error("stage1_csv_reconstruct", e)
+
+        # Write pre-analysis _meta.json atomically BEFORE running any heavy analyzer!
+        try:
+            pre_meta_path = os.path.splitext(csv_path)[0] + "_meta.json"
+            tmp_meta = pre_meta_path + ".tmp"
+            with open(tmp_meta, "w", encoding="utf-8") as mf:
+                json.dump({
+                    "schema_version": "16D.1",
+                    "timestamp": timestamp_str,
+                    "csv_path": os.path.abspath(csv_path),
+                    "route": {"dep": final_dep, "arr": final_arr, "aircraft": final_aircraft},
+                    "detection_source": source,
+                    "samples_count": len(samples),
+                    "vr_active": any(s.get('is_vr') for s in samples),
+                    "external_companions": external_companions or [],
+                    "active_heavy_community_mods": active_heavy_mods or [],
+                }, mf, ensure_ascii=False, indent=2)
+                mf.flush()
+                os.fsync(mf.fileno())
+            os.replace(tmp_meta, pre_meta_path)
+        except Exception as e:
+            _log_telemetry_error("stage1_meta_write", e)
+
+        # Route & mode formatting
+        dep_fmt = format_airport_route_item(final_dep, dep_name)
+        arr_fmt = format_airport_route_item(final_arr, arr_name)
+        route_display = f"{dep_fmt} - {arr_fmt}" if (final_arr and final_arr != 'ARR') else dep_fmt
+
+        ac_info = resolve_aircraft_info(final_aircraft)
+        opt_state = detect_route_optimization_state()
+        if is_corridor and dis_count > 0:
+            mode_disp = ctx.get('mode_display', mode_str)
+        elif "SimBrief" in source or opt_state.get('has_simbrief'):
+            mode_disp = "SIMBRIEF OFP - NO SCENERY OPTIMIZATION"
+        else:
+            mode_disp = "FREE FLIGHT - NO SCENERY OPTIMIZATION"
+
+        smart_lod_info = {}
+        try:
+            from flight_lod_controller import get_smart_lod_controller
+            s_ctrl = get_smart_lod_controller()
+            if s_ctrl:
+                smart_lod_info = s_ctrl.get_status()
+                smart_lod_info['events'] = s_ctrl.get_trigger_events()
+        except Exception:
+            pass
+
+        has_vr_session = any(s.get('is_vr') for s in samples)
+        session_info = {
+            'mode_str': mode_str,
+            'is_corridor': is_corridor and (dis_count > 0),
+            'disabled_count': dis_count if is_corridor else 0,
+            'start_time': timestamp_str,
+            'duration': format_time_delta(round(elapsed_active_sec, 1)),
+            'aircraft': final_aircraft,
+            'aircraft_model': ac_info['model'],
+            'aircraft_developer': ac_info['developer'],
+            'route_display': route_display,
+            'mode_display': mode_disp,
+            'dep': final_dep,
+            'arr': final_arr,
+            'dep_name': dep_name,
+            'arr_name': arr_name,
+            'detection_source': source,
+            'autofps_config': autofps_cfg,
+            'autofps_active': autofps_is_active or is_autofps_active(),
+            'cloud_events': check_autofps_cloud_events(),
+            'smart_lod': smart_lod_info,
+            'network': get_flight_network_info(),
+            'graphics_profile': get_flight_graphics_profile(is_vr=has_vr_session),
+            'pause_events': pause_events,
+            'total_paused_sec': round(total_paused_sec, 1),
+            'total_paused_str': format_time_delta(round(total_paused_sec, 1)),
+            'has_vr': has_vr_session,
+            'max_sim_rate': max(((s.get('sim_rate') or 1.0) for s in samples), default=1.0),
+            'stream_stats': stream_stats,
+            'external_companions': external_companions,
+            'active_heavy_community_mods': active_heavy_mods
+        }
+
+        # STAGE 2: Protected Diagnostic HTML Generation (Guaranteed Valid Fallback on ANY Error!)
+        html_file = None
+        try:
+            html_file = generate_html_report(csv_path, session_info, samples)
+            if not html_file or not os.path.isfile(html_file):
+                raise RuntimeError("generate_html_report returned empty or missing HTML path")
+        except Exception as e:
+            _log_telemetry_error("stage2_generate_html_report", e)
+            try:
+                html_file = _write_fallback_benchmark_html(csv_path, session_info, samples, err_msg=str(e))
+            except Exception as fe:
+                _log_telemetry_error("stage2_fallback_html", fe)
+                html_file = None
+
+        if html_file and os.path.isfile(html_file):
+            self.last_report_path = html_file
+            self.last_report_filename = os.path.basename(html_file)
+            self.last_report_saved_ts = time.time()
+            if open_in_browser:
+                try:
+                    import webbrowser
+                    webbrowser.open(f"file:///{os.path.abspath(html_file)}")
+                except Exception as err:
+                    print(f"[Telemetry] Auto-stop browser report open notice: {err}")
+
+        return html_file, csv_path
 
 
 BLACKBOX = BlackboxSession()

@@ -1,0 +1,174 @@
+{
+  "version": "2.0.0",
+  "note": "Drop any custom <badge_id>.png here to override its default <badge_id>.svg automatically.",
+  "badges": [
+    {
+      "id": "greased_it",
+      "title": "Silk Touchdown",
+      "category": "Precision",
+      "secret": false,
+      "default_asset": "greased_it.svg"
+    },
+    {
+      "id": "centerline_laser",
+      "title": "Centerline Laser",
+      "category": "Precision",
+      "secret": false,
+      "default_asset": "centerline_laser.svg"
+    },
+    {
+      "id": "stabilized_streak",
+      "title": "By The Book",
+      "category": "Precision",
+      "secret": false,
+      "default_asset": "stabilized_streak.svg"
+    },
+    {
+      "id": "grade_s_hat_trick",
+      "title": "Gold Standard",
+      "category": "Precision",
+      "secret": false,
+      "default_asset": "grade_s_hat_trick.svg"
+    },
+    {
+      "id": "swiss_watch",
+      "title": "Slot Master",
+      "category": "Precision",
+      "secret": false,
+      "default_asset": "swiss_watch.svg"
+    },
+    {
+      "id": "turnaround_pro",
+      "title": "Quick Turn",
+      "category": "Line Duty",
+      "secret": false,
+      "default_asset": "turnaround_pro.svg"
+    },
+    {
+      "id": "triple_sector",
+      "title": "Three-Sector Day",
+      "category": "Line Duty",
+      "secret": false,
+      "default_asset": "triple_sector.svg"
+    },
+    {
+      "id": "iron_duty_4leg",
+      "title": "Four-Sector Ironman",
+      "category": "Line Duty",
+      "secret": false,
+      "default_asset": "iron_duty_4leg.svg"
+    },
+    {
+      "id": "line_veteran_25",
+      "title": "Line Regular",
+      "category": "Line Duty",
+      "secret": false,
+      "default_asset": "line_veteran_25.svg"
+    },
+    {
+      "id": "cat_b_initiate",
+      "title": "Technical Approach",
+      "category": "Challenging",
+      "secret": false,
+      "default_asset": "cat_b_initiate.svg"
+    },
+    {
+      "id": "cat_c_captain",
+      "title": "Special PIC Qualified",
+      "category": "Challenging",
+      "secret": false,
+      "default_asset": "cat_c_captain.svg"
+    },
+    {
+      "id": "mountain_island_5",
+      "title": "Terrain & Windshear",
+      "category": "Challenging",
+      "secret": false,
+      "default_asset": "mountain_island_5.svg"
+    },
+    {
+      "id": "corsica_med_ace",
+      "title": "Mediterranean Visuals",
+      "category": "Challenging",
+      "secret": false,
+      "default_asset": "corsica_med_ace.svg"
+    },
+    {
+      "id": "night_owl",
+      "title": "Red-Eye Crew",
+      "category": "Weather & Night",
+      "secret": false,
+      "default_asset": "night_owl.svg"
+    },
+    {
+      "id": "crosswind_15",
+      "title": "Rudder Work",
+      "category": "Weather & Night",
+      "secret": false,
+      "default_asset": "crosswind_15.svg"
+    },
+    {
+      "id": "ifr_soup",
+      "title": "Low Visibility",
+      "category": "Weather & Night",
+      "secret": false,
+      "default_asset": "ifr_soup.svg"
+    },
+    {
+      "id": "golden_hour",
+      "title": "Chasing Dusk",
+      "category": "Weather & Night",
+      "secret": false,
+      "default_asset": "golden_hour.svg"
+    },
+    {
+      "id": "first_unboxed",
+      "title": "Box Opener",
+      "category": "Discovery",
+      "secret": false,
+      "default_asset": "first_unboxed.svg"
+    },
+    {
+      "id": "payware_explorer_10",
+      "title": "Library Explorer",
+      "category": "Discovery",
+      "secret": false,
+      "default_asset": "payware_explorer_10.svg"
+    },
+    {
+      "id": "payware_connoisseur_25",
+      "title": "Addon Connoisseur",
+      "category": "Discovery",
+      "secret": false,
+      "default_asset": "payware_connoisseur_25.svg"
+    },
+    {
+      "id": "globe_hopper_10",
+      "title": "Border Crosser",
+      "category": "Discovery",
+      "secret": false,
+      "default_asset": "globe_hopper_10.svg"
+    },
+    {
+      "id": "fleet_versatile",
+      "title": "Multi-Rated",
+      "category": "Discovery",
+      "secret": false,
+      "default_asset": "fleet_versatile.svg"
+    },
+    {
+      "id": "wise_go_around",
+      "title": "Good Airman Decision",
+      "category": "Secret",
+      "secret": true,
+      "default_asset": "wise_go_around.svg"
+    },
+    {
+      "id": "midnight_cat_c",
+      "title": "Into The Dark Abyss",
+      "category": "Secret",
+      "secret": true,
+      "default_asset": "midnight_cat_c.svg"
+    }
+  ]
+}

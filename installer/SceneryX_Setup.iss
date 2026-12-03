@@ -9,11 +9,11 @@
 #endif
 
 #ifndef MyAppVersion
-  #define MyAppVersion "PRO_1.1.1"
+  #define MyAppVersion "PRO_2.0.0"
 #endif
 
 #ifndef ReleaseName
-  #define ReleaseName "SceneryX_PRO_1.1.1"
+  #define ReleaseName "SceneryX_PRO_2.0.0"
 #endif
 
 #define MyAppPublisher "Sidestick Priority"

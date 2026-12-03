@@ -1,0 +1,89 @@
+{
+  "schema_version": "2026.1",
+  "description": "Curated 2026 Carrier Hub Restructuring & Airport Transition Overrides for SceneryX 2.0 (automatically merged by scripts/update_aviation_db.py).",
+
+  "hub_route_overrides_2026": {
+    "LFPO": {
+      "Air France": {
+        "mode": "exact_replace",
+        "bidirectional_strict": true,
+        "destinations": ["LFKJ", "LFKB", "LFKC", "LFKF"],
+        "comment": "Since late March 2026, Air France ended domestic La Navette & international operations at LFPO, transferring Orly routes to Transavia France (TVF) and keeping strictly the 4 Corsica PSO routes."
+      },
+      "Transavia France": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["LFBO", "LFMN", "LFML", "LFBZ", "LFBP", "LFMP", "LFTH", "LFRB"]
+      },
+      "Corsair International": {
+        "mode": "exclude",
+        "bidirectional": true,
+        "destinations": ["LFBD", "LFBO", "LFML", "LFRS"],
+        "comment": "Purges TGV-Air / non-bookable mainland positioning segments so Corsair at LFPO strictly serves Overseas & West Africa."
+      }
+    },
+    "LFPG": {
+      "Air France": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["LFBO", "LFMN", "LFML", "LFBD", "LFLL", "LFRS", "LFBZ", "LFMP", "LFMT", "LFLC", "LFRB", "LFKJ", "LFKB", "LFKC", "LFKF"]
+      }
+    },
+    "EGKK": {
+      "TUI Airways": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["GCTS", "GCLP", "GCRR", "GCFV", "LEPA", "LEIB", "LEMH", "LEAL", "LEMG", "LPFR", "LPMA", "LGIR", "LGRP", "LGKR", "LGKO", "LGZA", "LCPH", "LCLK", "LTAI", "LTBS", "HEGN", "GVAC", "MMUN", "MKJS", "TBPB", "MDPC", "KMLB"]
+      }
+    },
+    "EGCC": {
+      "TUI Airways": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["GCTS", "GCLP", "GCRR", "GCFV", "LEPA", "LEIB", "LEMH", "LEAL", "LEMG", "LPFR", "LPMA", "LGIR", "LGRP", "LGKR", "LGKO", "LGZA", "LCPH", "LCLK", "LTAI", "LTBS", "HEGN", "GVAC", "MMUN", "MKJS", "TBPB", "MDPC", "KMLB"]
+      }
+    },
+    "EGBB": {
+      "TUI Airways": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["GCTS", "GCLP", "GCRR", "GCFV", "LEPA", "LEIB", "LEAL", "LEMG", "LPFR", "LGIR", "LGRP", "LGKR", "LCPH", "LTAI", "LTBS", "HEGN", "GVAC", "MMUN", "MKJS", "MDPC", "KMLB"]
+      }
+    },
+    "EGGD": {
+      "TUI Airways": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["GCTS", "GCLP", "GCRR", "GCFV", "LEPA", "LEIB", "LEAL", "LEMG", "LPFR", "LGIR", "LGRP", "LGKR", "LCPH", "LTAI", "LTBS", "HEGN"]
+      }
+    },
+    "EGGW": {
+      "TUI Airways": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["GCTS", "GCRR", "GCFV", "LEPA", "LEIB", "LGIR", "LGRP", "LGKR", "LCPH", "LTBS"]
+      }
+    },
+    "VABB": {
+      "Akasa Air": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["VOBL", "VIDP", "VOGA", "VAAH", "VECC", "VOMM", "VOHS", "VEBS", "VEBN", "OTHH", "OEJN", "OERK", "OMAA", "OKKK"]
+      }
+    },
+    "VOBL": {
+      "Akasa Air": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["VABB", "VIDP", "VOGA", "VAAH", "VECC", "VOHS", "VEBN", "VASU", "VAPO", "OMAA"]
+      }
+    },
+    "VIDP": {
+      "Akasa Air": {
+        "mode": "ensure_included",
+        "bidirectional": true,
+        "destinations": ["VABB", "VOBL", "VOGA", "VAAH", "VAPO", "VEBN", "VOHS"]
+      }
+    }
+  }
+}

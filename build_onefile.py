@@ -15,9 +15,11 @@ pyinstaller_cmd = [
     f"--icon={ICON_PATH}",
     f"--distpath={BASE_DIR}",
     f"--add-data={os.path.join(BASE_DIR, 'airports.json')};.",
+    f"--add-data={os.path.join(BASE_DIR, 'airlines_2026.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'airport_airlines.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'airport_routes.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'airport_runways.json')};.",
+    f"--add-data={os.path.join(BASE_DIR, 'airport_runway_thresholds.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'installed_airports.json')};.",
     f"--add-data={ICON_PATH};.",
     f"--add-data={os.path.join(BASE_DIR, 'web')};web",
@@ -26,6 +28,9 @@ pyinstaller_cmd = [
     "--collect-all=SimConnect",
     "--collect-all=pystray",
     "--collect-all=PIL",
+    "--hidden-import=logbook_db",
+    "--hidden-import=msfs_lifecycle",
+    "--hidden-import=sqlite3",
     os.path.join(BASE_DIR, "main.py")
 ]
 

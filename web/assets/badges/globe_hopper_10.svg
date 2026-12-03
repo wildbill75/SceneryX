@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Meridian Globe Patch: Border Crosser (10 Countries) -->
+        <circle cx="32" cy="32" r="25" fill="#172438" stroke="#38BDF8" stroke-width="2.2"/>
+        <circle cx="32" cy="32" r="19" fill="#0B1320" stroke="#1E3A5F" stroke-width="1.8"/>
+        <!-- Latitude / Longitude Grid -->
+        <ellipse cx="32" cy="32" rx="9" ry="19" stroke="#334155" stroke-width="1.8"/>
+        <line x1="13" y1="32" x2="51" y2="32" stroke="#334155" stroke-width="1.8"/>
+        <path d="M16,23 Q32,27 48,23" stroke="#334155" stroke-width="1.5"/>
+        <path d="M16,41 Q32,37 48,41" stroke="#334155" stroke-width="1.5"/>
+        <!-- Great-Circle Flight Arc -->
+        <path d="M17,40 Q32,15 47,24" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="17" cy="40" r="2.6" fill="#10B981"/>
+        <circle cx="47" cy="24" r="2.6" fill="#F8FAFC"/>
+</svg>

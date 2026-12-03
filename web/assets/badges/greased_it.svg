@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Winged Horizontal Patch: Silk Touchdown -->
+        <polygon points="4,22 20,16 32,12 44,16 60,22 54,32 46,35 32,48 18,35 10,32" fill="#132A45" stroke="#38BDF8" stroke-width="2.2" stroke-linejoin="round"/>
+        <polygon points="10,24 22,20 32,17 42,20 54,24 49,30 32,42 15,30" fill="#0B192C"/>
+        <!-- Wing feather bars -->
+        <line x1="11" y1="26" x2="22" y2="26" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <line x1="14" y1="30" x2="23" y2="30" stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round"/>
+        <line x1="42" y1="26" x2="53" y2="26" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <line x1="41" y1="30" x2="50" y2="30" stroke="#7DD3FC" stroke-width="1.8" stroke-linecap="round"/>
+        <!-- Smooth flare curve & touchdown datum -->
+        <path d="M23 24 Q30 33 41 33" stroke="#E0F2FE" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="22" y1="37" x2="42" y2="37" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="32" cy="22" r="2.2" fill="#38BDF8"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Inverted Aviation Delta Shield: Three-Sector Day -->
+        <polygon points="10,12 54,12 58,28 32,58 6,28" fill="#113128" stroke="#10B981" stroke-width="2.2" stroke-linejoin="round"/>
+        <polygon points="15,16 49,16 52,28 32,51 12,28" fill="#0A1E19"/>
+        <!-- 3-Leg Triangle Network -->
+        <polygon points="32,20 45,38 19,38" stroke="#10B981" stroke-width="2.3" stroke-linejoin="round"/>
+        <circle cx="32" cy="20" r="3.4" fill="#ECFDF5"/>
+        <circle cx="45" cy="38" r="3.4" fill="#6EE7B7"/>
+        <circle cx="19" cy="38" r="3.4" fill="#6EE7B7"/>
+        <!-- Center dot -->
+        <circle cx="32" cy="32" r="2.2" fill="#10B981"/>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Hexagonal Compass Rose: Library Explorer (10 Payware) -->
+        <polygon points="32,5 55,18 55,46 32,59 9,46 9,18" fill="#172438" stroke="#E2E8F0" stroke-width="2.2" stroke-linejoin="round"/>
+        <polygon points="32,11 49,21 49,43 32,53 15,43 15,21" fill="#0B1320"/>
+        <!-- 4-Point Precision Compass Rose -->
+        <polygon points="32,14 36,28 50,32 36,36 32,50 28,36 14,32 28,28" fill="#38BDF8"/>
+        <polygon points="32,14 36,28 32,32 28,28" fill="#E0F2FE"/>
+        <circle cx="32" cy="32" r="3.4" fill="#0B1320" stroke="#F8FAFC" stroke-width="1.8"/>
+</svg>

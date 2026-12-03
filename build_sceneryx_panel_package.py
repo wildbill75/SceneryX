@@ -9,10 +9,9 @@ BASE_DIR = r"D:\SceneryX"
 PANEL_PKG_DIR = os.path.join(BASE_DIR, "sceneryx-ingame-panel")
 LEGACY_PKG_DIR = os.path.join(BASE_DIR, "wildbill75-sceneryx")
 
-COMMUNITY_PATHS = [
-    r"C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community",
-    r"C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community2024"
-]
+PRIMARY_COMMUNITY_PATH = r"C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community"
+DUPLICATE_COMMUNITY2024_PATH = r"C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community2024"
+COMMUNITY_PATHS = [PRIMARY_COMMUNITY_PATH]
 
 CONTENT_XML_PATHS = [
     r"C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Content.xml",
@@ -70,13 +69,19 @@ def build_spb(
     children.extend(enc_url)
 
     # numeric chunk (56 bytes: 7 props * 8 bytes):
+    # Prop 9: resizeDirections bitmask (1=Horizontal, 2=Vertical, 3=Both Horizontal+Vertical).
+    # Set to 3 (Both) so users can drag ANY edge or corner in 2D & VR, while discrete JS state changes
+    # (initial open, tab switch, OFP load/regen, debrief dismiss) auto-fit panel height cleanly via UPDATE_PANEL_HEIGHT.
+    # Prop 10/11: default X/Y (%)
+    # Prop 12/13: defaultWidth / defaultHeight (%)
+    # Prop 14/15: minWidth / minHeight (%)
     numeric_chunk = bytearray()
-    numeric_chunk.extend(struct.pack("<II", 9, 1))
+    numeric_chunk.extend(struct.pack("<II", 9, 3))
     numeric_chunk.extend(struct.pack("<If", 10, 4.0))
     numeric_chunk.extend(struct.pack("<If", 11, 4.0))
     numeric_chunk.extend(struct.pack("<If", 12, 34.0))
-    numeric_chunk.extend(struct.pack("<If", 13, 44.0))
-    numeric_chunk.extend(struct.pack("<If", 14, 34.0))
+    numeric_chunk.extend(struct.pack("<If", 13, 48.0))
+    numeric_chunk.extend(struct.pack("<If", 14, 28.0))
     numeric_chunk.extend(struct.pack("<If", 15, 10.0))
     children.extend(numeric_chunk)
 
@@ -118,8 +123,8 @@ def build_spb(
     return bytes(header) + bytes(payload)
 
 
-def build():
-    print("[*] Rebuilding SceneryX In-Game Panel (sceneryx-ingame-panel) with auto-fit, EN/FR i18n, and contextual tooltips...")
+def build(repo_only: bool = False):
+    print("[*] Rebuilding SceneryX In-Game Panel (sceneryx-ingame-panel) with full 2D/VR Both-axis resize, 4-accordion UX, and CoherentGT-safe glyphs...")
     web_panel_dir = os.path.join(BASE_DIR, "web", "in_game_panel")
     h_src = os.path.join(web_panel_dir, "SceneryX_Remote.html")
     c_src = os.path.join(web_panel_dir, "SceneryX_Remote.css")
@@ -131,6 +136,10 @@ def build():
         final_css = f.read()
     with open(j_src, "r", encoding="utf-8") as f:
         final_js = f.read()
+
+    # Keep Desktop preview index.html synced with SceneryX_Remote.html
+    with open(os.path.join(web_panel_dir, "index.html"), "w", encoding="utf-8") as f:
+        f.write(final_html)
 
     spb_bytes = build_spb(
         spb_filename="InGamePanel_SceneryX.spb",
@@ -160,18 +169,18 @@ def build():
         "title": "SCENERY X",
         "manufacturer": "SceneryX",
         "creator": "SceneryX",
-        "package_version": "1.1.7",
+        "package_version": "2.0.0",
         "minimum_game_version": "1.0.0",
         "release_notes": {
             "neutral": {
-                "LastUpdate": "SceneryX In-Game Panel V1.1.7 - Auto-fit window height & EN/FR Localization",
+                "LastUpdate": "SceneryX In-Game Panel V2.0.0 - Auto-fit window height & EN/FR Localization",
                 "OlderHistory": ""
             }
         }
     }
     with open(os.path.join(PANEL_PKG_DIR, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
-    print("  -> manifest.json written (v1.1.7, creator: SceneryX, title: SCENERY X)")
+    print("  -> manifest.json written (v2.0.0, creator: SceneryX, title: SCENERY X)")
 
     # 2. LOCPAKS
     locpak_strings = {
@@ -253,7 +262,19 @@ def build():
         json.dump(layout, f, indent=2)
     print(f"  -> layout.json generated with {len(layout_entries)} entries.")
 
-    # 7. DEPLOY DIRECTLY TO ALL COMMUNITY TARGETS (sceneryx-ingame-panel ONLY, purge wildbill75-sceneryx)
+    if repo_only:
+        print("\n[SUCCESS] SceneryX In-Game Panel repo package (sceneryx-ingame-panel) rebuilt (--repo-only; skipped live Community deploy).")
+        return
+
+    # 7. DEPLOY SINGLE CLEAN INSTANCE TO Community ONLY & PURGE ANY Community2024 / legacy DUPLICATE
+    # (Matches BeyondATC, SimBrief, Navigraph, GSX, FSRealistic, CloudSurf -> zero dual-VFS PANEL_SCENERYX conflict!)
+    if os.path.exists(DUPLICATE_COMMUNITY2024_PATH):
+        for dup_name in ("sceneryx-ingame-panel", "wildbill75-sceneryx"):
+            dup_dir = os.path.join(DUPLICATE_COMMUNITY2024_PATH, dup_name)
+            if os.path.exists(dup_dir):
+                shutil.rmtree(dup_dir)
+                print(f"  -> Purged duplicate VFS package from {dup_dir}")
+
     for base_comm in COMMUNITY_PATHS:
         if not os.path.exists(base_comm):
             continue
@@ -270,7 +291,7 @@ def build():
         shutil.copytree(PANEL_PKG_DIR, dest)
         print(f"  -> Successfully deployed to {dest}")
 
-    # 8. UPDATE CONTENT.XML (Remove wildbill75-sceneryx, ensure sceneryx-ingame-panel)
+    # 8. UPDATE CONTENT.XML (Purge wildbill75-sceneryx & duplicate communityfs24-sceneryx-ingame-panel; keep single communityfs20-sceneryx-ingame-panel)
     for cxml_path in CONTENT_XML_PATHS:
         if os.path.exists(cxml_path):
             try:
@@ -278,20 +299,14 @@ def build():
                     content_xml = f.read()
 
                 content_xml = re.sub(r'\s*<Package name="[^"]*wildbill75-sceneryx"[^>]*/>', '', content_xml)
+                content_xml = re.sub(r'\s*<Package name="communityfs24-sceneryx-ingame-panel"[^>]*/>', '', content_xml)
 
-                packages_to_ensure = [
-                    "communityfs20-sceneryx-ingame-panel",
-                    "communityfs24-sceneryx-ingame-panel"
-                ]
-
-                for pkg_name in packages_to_ensure:
-                    tag = f'<Package name="{pkg_name}"'
-                    if tag not in content_xml:
-                        insert_marker = '</Packages>'
-                        if insert_marker in content_xml:
-                            new_entry = f'\t<Package name="{pkg_name}" active="Activated" />\n'
-                            content_xml = content_xml.replace(insert_marker, new_entry + insert_marker)
-                            print(f"  -> Added {pkg_name} to {os.path.basename(cxml_path)}")
+                pkg_name = "communityfs20-sceneryx-ingame-panel"
+                tag = f'<Package name="{pkg_name}"'
+                if tag not in content_xml and '</Packages>' in content_xml:
+                    new_entry = f'\t<Package name="{pkg_name}" active="Activated" />\n'
+                    content_xml = content_xml.replace('</Packages>', new_entry + '</Packages>')
+                    print(f"  -> Added {pkg_name} to {os.path.basename(cxml_path)}")
 
                 with open(cxml_path, "w", encoding="utf-8") as f:
                     f.write(content_xml)
@@ -303,4 +318,4 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    build(repo_only=("--repo-only" in sys.argv))

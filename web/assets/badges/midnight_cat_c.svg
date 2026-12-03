@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Abyssal Night-Ridge Crest: Into The Dark Abyss -->
+        <polygon points="32,4 54,14 58,34 44,54 32,60 20,54 6,34 10,14" fill="#15153A" stroke="#FCD34D" stroke-width="2.3" stroke-linejoin="round"/>
+        <polygon points="32,10 49,18 52,33 41,49 32,54 23,49 12,33 15,18" fill="#09091F"/>
+        <!-- Crescent Moon -->
+        <path d="M25,17 A7,7 0 1,0 31,26 A5.5,5.5 0 1,1 25,17 Z" fill="#FCD34D"/>
+        <!-- Steep Alpine Peak & Night Descent Vector -->
+        <polygon points="16,45 31,26 40,38 45,32 50,45" fill="#1E1B4B" stroke="#818CF8" stroke-width="1.8" stroke-linejoin="round"/>
+        <line x1="34" y1="19" x2="46" y2="33" stroke="#FCD34D" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

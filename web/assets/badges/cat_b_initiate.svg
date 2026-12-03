@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Alpine Shield Patch: Technical Approach (Cat B) -->
+        <path d="M10,12 L54,12 L54,37 L32,57 L10,37 Z" fill="#331E0E" stroke="#F59E0B" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M15,16 L49,16 L49,35 L32,51 L15,35 Z" fill="#1D1108"/>
+        <!-- Twin mountain peaks -->
+        <polygon points="17,40 28,22 36,34 41,27 47,40" fill="#B45309" stroke="#FCD34D" stroke-width="1.6" stroke-linejoin="round"/>
+        <!-- Stepped technical descent path -->
+        <polyline points="18,22 25,22 31,27 40,27 45,33" stroke="#FEF3C7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

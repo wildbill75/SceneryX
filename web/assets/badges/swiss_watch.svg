@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- 12-Sided Flight-Deck Chrono Bezel: Slot Master -->
+        <polygon points="24,6 40,6 52,14 58,26 58,38 52,50 40,58 24,58 12,50 6,38 6,26 12,14" fill="#132A45" stroke="#38BDF8" stroke-width="2.2" stroke-linejoin="round"/>
+        <circle cx="32" cy="32" r="20" fill="#0B192C" stroke="#1E3A5F" stroke-width="2"/>
+        <!-- Cardinal chrono ticks -->
+        <line x1="32" y1="14" x2="32" y2="19" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round"/>
+        <line x1="32" y1="45" x2="32" y2="50" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <line x1="14" y1="32" x2="19" y2="32" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <line x1="45" y1="32" x2="50" y2="32" stroke="#38BDF8" stroke-width="2" stroke-linecap="round"/>
+        <!-- +/- 5 min tolerance arc highlight -->
+        <path d="M27,15 A17,17 0 0,1 37,15" stroke="#10B981" stroke-width="3" stroke-linecap="round"/>
+        <!-- Chrono hands -->
+        <line x1="32" y1="32" x2="32" y2="21" stroke="#F8FAFC" stroke-width="2.6" stroke-linecap="round"/>
+        <line x1="32" y1="32" x2="41" y2="32" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round"/>
+        <circle cx="32" cy="32" r="2.8" fill="#F8FAFC"/>
+</svg>

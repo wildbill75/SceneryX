@@ -80,8 +80,10 @@ DEFAULT_CONFIG = {
     "vr_olod_cruise": 50,
     "vr_target_fps": 36,
     
-    # Options avancées
-    "cloud_recovery": True,      # Réduction temporaire des nuages si saturation GPU
+    # Options avancées (désactivées par défaut : 0 écriture mémoire sans activation explicite)
+    "cloud_recovery": False,     # Réduction temporaire des nuages si saturation GPU
+    "2d_cloud_recovery": False,
+    "vr_cloud_recovery": False,
     "step_size": 5,              # Pas d'ajustement par seconde (lissage anti-stutter)
     "deadband_fps": 2,           # Marge de tolérance (±2 FPS)
     "ingame_pinned_settings": ["max_fps", "clouds", "precaching", "buildings", "trees"]
@@ -91,21 +93,27 @@ VALID_INGAME_PIN_KEYS = ("max_fps", "clouds", "precaching", "terrain_shadows", "
 
 
 _nominal_profile_cache: Dict[Any, Tuple[float, Dict[str, Any]]] = {}
+_last_panel_usercfg_write_mtime: float = 0.0
+_desktop_sync_epoch: int = 0
 
 
 def _detect_profile_vr_mode(aid: str, prof_name: str, content: str, pjson: Optional[Dict[str, Any]] = None) -> Optional[bool]:
     """Determine if a saved profile is explicitly a VR profile (True), a 2D profile (False), or ambiguous (None)."""
-    if isinstance(pjson, dict):
-        pmode = str(pjson.get("mode", "")).strip().upper()
-        if pmode == "VR" or pjson.get("ofxr_mode"):
-            return True
-        if pmode == "2D":
-            return False
-    label = f"{aid or ''} {prof_name or ''}"
+    ptag = str((pjson or {}).get("tag") or "") if isinstance(pjson, dict) else ""
+    label = f"{aid or ''} {prof_name or ''} {ptag}"
     if re.search(r"(?:^|[\s_\-])(?:vr|headset|ofxr)(?:$|[\s_\-])", label, re.I):
         return True
     if re.search(r"(?:^|[\s_\-])2d(?:$|[\s_\-])", label, re.I):
         return False
+    if isinstance(pjson, dict):
+        ofxr_val = str(pjson.get("ofxr_mode") or "").strip().upper()
+        if ofxr_val in ("2X", "3X"):
+            return True
+        pmode = str(pjson.get("mode", "")).strip().upper()
+        if pmode == "VR":
+            return True
+        if pmode == "2D":
+            return False
     if content:
         m_2d = re.search(r"\bTargetFrameRate\s+(\d+)", content)
         m_vr = re.search(r"\bTargetFrameRateVR\s+(\d+)", content)
@@ -119,21 +127,84 @@ def _detect_profile_vr_mode(aid: str, prof_name: str, content: str, pjson: Optio
     return None
 
 
+def _parse_nominal_values_from_cfg_content(content: str, vr_flag: bool, res: Dict[str, Any]) -> Dict[str, Any]:
+    """Extracts Max FPS ({Video) and live graphics settings ({GraphicsVR or {Graphics) from UserCfg.opt content."""
+    if not content:
+        return res
+
+    fps_key = "TargetFrameRateVR" if vr_flag else "TargetFrameRate"
+    m_fps = re.search(rf"\b{fps_key}\s+(\d+)", content)
+    if m_fps is not None:
+        res["max_fps"] = max(0, int(m_fps.group(1)))
+    else:
+        m_fl = re.search(r"\bFrameLimiter\s+(\d+)", content)
+        res["max_fps"] = max(0, int(m_fl.group(1))) if m_fl else 0
+
+    if vr_flag and "{GraphicsVR" in content:
+        section = content.split("{GraphicsVR", 1)[1]
+    elif "{Graphics" in content:
+        section = content.split("{Graphics", 1)[1]
+        if "{GraphicsVR" in section:
+            section = section.split("{GraphicsVR", 1)[0]
+    else:
+        section = content
+
+    m_cloud = re.search(r"\{VolumetricClouds\s+Enabled\s+\d+\s+Quality\s+(\d+)", section)
+    if m_cloud:
+        res["clouds"] = max(0, min(3, int(m_cloud.group(1))))
+    m_prec = re.search(r"\{OffscreenTerrainPreCaching\s+Enabled\s+\d+\s+Quality\s+(\d+)", section)
+    if m_prec:
+        res["precaching"] = max(0, min(3, int(m_prec.group(1))))
+    m_hfs = re.search(r"\{HeightFieldShadows\s+Enabled\s+(\d+)\s+Size\s+(\d+)", section)
+    if m_hfs:
+        hfs_en = int(m_hfs.group(1))
+        hfs_sz = int(m_hfs.group(2))
+        res["terrain_shadows"] = 0 if hfs_en == 0 else (hfs_sz if hfs_sz in (128, 256, 512, 1024, 2048) else (256 if vr_flag else 512))
+    m_bldg = re.search(r"\{Buildings\s+Quality\s+(\d+)", section)
+    if m_bldg:
+        res["buildings"] = max(0, min(3, int(m_bldg.group(1))))
+    m_proc = re.search(r"\{Procedural([^}]*)\}", section)
+    if m_proc:
+        p_body = m_proc.group(1)
+        m_tr = re.search(r"TreesQuality\s+(\d+)", p_body)
+        if m_tr:
+            res["trees"] = max(0, min(3, int(m_tr.group(1))))
+        m_pl = re.search(r"PlantsQuality\s+(\d+)", p_body)
+        if m_pl:
+            res["plants"] = max(0, min(3, int(m_pl.group(1))))
+        m_gr = re.search(r"GrassQuality\s+(\d+)", p_body)
+        if m_gr:
+            res["grass"] = max(0, min(3, int(m_gr.group(1))))
+    m_tlod = re.search(r"\{Terrain\s+LoDFactor\s+([\d\.]+)", section)
+    if m_tlod:
+        res["tlod"] = round(float(m_tlod.group(1)) * 100.0, 1)
+    m_olod = re.search(r"\{ObjectsLoD\s+LoDFactor\s+([\d\.]+)", section)
+    if m_olod:
+        res["olod"] = round(float(m_olod.group(1)) * 100.0, 1)
+
+    return res
+
+
 def get_active_profile_nominal_values(is_vr: Optional[bool] = None) -> Dict[str, Any]:
     """
     Lecture directe ultra-rapide (<1ms) des valeurs nominales TLOD, OLOD, Nuages et
-    parametres graphiques modifiables a chaud du profil graphique actif sans bloquer
-    avec build_msfs_settings_matrix(). Isole {GraphicsVR en mode VR et {Graphics en mode 2D.
+    parametres graphiques modifiables a chaud du profil graphique actif (ou UserCfg.opt)
+    sans bloquer avec build_msfs_settings_matrix(). Isole {GraphicsVR en mode VR et {Graphics en mode 2D.
     """
     global _nominal_profile_cache
     try:
-        if is_vr is None:
-            try:
-                import flight_memory_engine
-                mem = flight_memory_engine.get_memory_engine()
-                if mem:
-                    is_vr = mem.is_vr_active()
-            except Exception:
+        caller_explicit_vr = (is_vr is not None)
+        live_sim_vr: Optional[bool] = None
+        try:
+            import flight_memory_engine
+            mem = flight_memory_engine.get_memory_engine()
+            if mem:
+                if hasattr(mem, "read_live_vr_state"):
+                    live_sim_vr = mem.read_live_vr_state()
+                if is_vr is None:
+                    is_vr = live_sim_vr if live_sim_vr is not None else mem.is_vr_active()
+        except Exception:
+            if is_vr is None:
                 is_vr = False
 
         vr_flag = bool(is_vr)
@@ -141,12 +212,43 @@ def get_active_profile_nominal_values(is_vr: Optional[bool] = None) -> Dict[str,
         ws_dir = os.path.join(appdata, "SceneryX", "custom_profiles")
         state_file = os.path.join(ws_dir, "active_profile.json")
         state_mtime = os.path.getmtime(state_file) if os.path.exists(state_file) else 0.0
-        now_ts = time.time()
 
-        cache_key = (vr_flag, state_mtime)
-        cached_entry = _nominal_profile_cache.get(cache_key)
-        if cached_entry and (now_ts - cached_entry[0] < 1.5):
-            return dict(cached_entry[1])
+        ucfg_path = None
+        ucfg_mtime = 0.0
+        staged_sig = ""
+        fro = None
+        try:
+            import flight_rig_optimizer as _fro_mod
+            fro = _fro_mod
+            ucfg_path = fro.get_user_cfg_path()
+            if ucfg_path and os.path.exists(ucfg_path):
+                ucfg_mtime = os.path.getmtime(ucfg_path)
+            staged_dict = getattr(fro, "_staged_user_cfg_settings", {})
+            if staged_dict and (staged_dict.get("2D") or staged_dict.get("VR")):
+                staged_sig = json.dumps(staged_dict, sort_keys=True)
+        except Exception:
+            pass
+
+        now_ts = time.time()
+        aid = ""
+        pfile = ""
+        pfile_mtime = 0.0
+        if os.path.exists(state_file):
+            try:
+                with open(state_file, "r", encoding="utf-8") as f:
+                    sdata = json.load(f)
+                aid = str(sdata.get("active_id") or "").strip()
+                if aid:
+                    pfile = os.path.join(ws_dir, f"{aid}.profile.json")
+                    if os.path.exists(pfile):
+                        pfile_mtime = os.path.getmtime(pfile)
+            except Exception:
+                aid = ""
+
+        full_cache_key = (vr_flag, live_sim_vr, aid, state_mtime, pfile_mtime, ucfg_mtime, staged_sig, _desktop_sync_epoch)
+        cached_full = _nominal_profile_cache.get(full_cache_key)
+        if cached_full and (now_ts - cached_full[0] < 1.5):
+            return dict(cached_full[1])
 
         res: Dict[str, Any] = {
             "name": "Active Profile",
@@ -159,93 +261,60 @@ def get_active_profile_nominal_values(is_vr: Optional[bool] = None) -> Dict[str,
             "trees": 2,
             "plants": 1 if vr_flag else 2,
             "grass": 0 if vr_flag else 2,
-            "max_fps": 45 if vr_flag else 60,
+            "max_fps": 0,
             "is_vr": vr_flag
         }
-        if os.path.exists(state_file):
-            with open(state_file, "r", encoding="utf-8") as f:
-                sdata = json.load(f)
-            aid = sdata.get("active_id")
-            if aid:
-                pfile = os.path.join(ws_dir, f"{aid}.profile.json")
-                if os.path.exists(pfile):
-                    pfile_mtime = os.path.getmtime(pfile)
-                    full_cache_key = (vr_flag, aid, state_mtime, pfile_mtime)
-                    cached_full = _nominal_profile_cache.get(full_cache_key)
-                    if cached_full and (now_ts - cached_full[0] < 1.5):
-                        return dict(cached_full[1])
 
-                    with open(pfile, "r", encoding="utf-8") as pf:
-                        pjson = json.load(pf)
-                    res["name"] = pjson.get("name", aid)
-                    content = pjson.get("content", "")
+        content = ""
+        if aid and pfile and os.path.exists(pfile):
+            with open(pfile, "r", encoding="utf-8") as pf:
+                pjson = json.load(pf)
+            res["name"] = pjson.get("name", aid)
+            prof_content = pjson.get("content", "")
 
-                    prof_vr_mode = _detect_profile_vr_mode(aid, res["name"], content, pjson)
-                    if prof_vr_mode is True:
-                        vr_flag = True
-                        res["is_vr"] = True
-                        res["terrain_shadows"] = 256
-                        res["plants"] = 1
-                        res["grass"] = 0
-                        res["max_fps"] = 45
+            if not caller_explicit_vr and live_sim_vr is None:
+                prof_vr_mode = _detect_profile_vr_mode(aid, res["name"], prof_content, pjson)
+                if prof_vr_mode is True and not vr_flag:
+                    vr_flag = True
+                    res["is_vr"] = True
+                    res["terrain_shadows"] = 256
+                    res["plants"] = 1
+                    res["grass"] = 0
 
-                    # Extract TargetFrameRate / TargetFrameRateVR from {Video (with FrameLimiter fallback)
-                    fps_key = "TargetFrameRateVR" if vr_flag else "TargetFrameRate"
-                    m_fps = re.search(rf"\b{fps_key}\s+(\d+)", content)
-                    fps_v = int(m_fps.group(1)) if m_fps else 0
-                    if fps_v <= 0:
-                        m_fl = re.search(r"\bFrameLimiter\s+(\d+)", content)
-                        if m_fl and int(m_fl.group(1)) > 0:
-                            fps_v = int(m_fl.group(1))
-                    if fps_v > 0:
-                        res["max_fps"] = fps_v
+            # If UserCfg.opt on disk was updated on Desktop more recently than .profile.json
+            # (excluding In-Game Panel temporary overrides), prefer UserCfg.opt so Desktop edits sync immediately
+            desktop_edited_ucfg = (
+                ucfg_path and os.path.exists(ucfg_path)
+                and ucfg_mtime > (pfile_mtime + 0.25)
+                and abs(ucfg_mtime - _last_panel_usercfg_write_mtime) > 0.25
+            )
+            if desktop_edited_ucfg:
+                try:
+                    with open(ucfg_path, "r", encoding="utf-8", errors="ignore") as uf:
+                        content = uf.read()
+                except Exception:
+                    content = prof_content
+            else:
+                content = prof_content
+        elif ucfg_path and os.path.exists(ucfg_path):
+            res["name"] = "MSFS UserCfg.opt"
+            try:
+                with open(ucfg_path, "r", encoding="utf-8", errors="ignore") as uf:
+                    content = uf.read()
+            except Exception:
+                content = ""
 
-                    # Isolate section: GraphicsVR for VR, Graphics for 2D
-                    if vr_flag and "{GraphicsVR" in content:
-                        section = content.split("{GraphicsVR", 1)[1]
-                    elif "{Graphics" in content:
-                        section = content.split("{Graphics", 1)[1]
-                        if "{GraphicsVR" in section:
-                            section = section.split("{GraphicsVR", 1)[0]
-                    else:
-                        section = content
+        # Overlay any in-memory staged settings modified in Desktop MSFS GRAPHIC SETTINGS
+        if content and fro is not None:
+            staged_dict = getattr(fro, "_staged_user_cfg_settings", {})
+            for m, staged in staged_dict.items():
+                for k, v in staged.items():
+                    content = fro.apply_setting_to_content(content, m, k, v)
 
-                    m_cloud = re.search(r"\{VolumetricClouds\s+Enabled\s+\d+\s+Quality\s+(\d+)", section)
-                    if m_cloud:
-                        res["clouds"] = max(0, min(3, int(m_cloud.group(1))))
-                    m_prec = re.search(r"\{OffscreenTerrainPreCaching\s+Enabled\s+\d+\s+Quality\s+(\d+)", section)
-                    if m_prec:
-                        res["precaching"] = max(0, min(3, int(m_prec.group(1))))
-                    m_hfs = re.search(r"\{HeightFieldShadows\s+Enabled\s+(\d+)\s+Size\s+(\d+)", section)
-                    if m_hfs:
-                        hfs_en = int(m_hfs.group(1))
-                        hfs_sz = int(m_hfs.group(2))
-                        res["terrain_shadows"] = 0 if hfs_en == 0 else (hfs_sz if hfs_sz in (128, 256, 512, 1024, 2048) else (256 if vr_flag else 512))
-                    m_bldg = re.search(r"\{Buildings\s+Quality\s+(\d+)", section)
-                    if m_bldg:
-                        res["buildings"] = max(0, min(3, int(m_bldg.group(1))))
-                    m_proc = re.search(r"\{Procedural([^}]*)\}", section)
-                    if m_proc:
-                        p_body = m_proc.group(1)
-                        m_tr = re.search(r"TreesQuality\s+(\d+)", p_body)
-                        if m_tr:
-                            res["trees"] = max(0, min(3, int(m_tr.group(1))))
-                        m_pl = re.search(r"PlantsQuality\s+(\d+)", p_body)
-                        if m_pl:
-                            res["plants"] = max(0, min(3, int(m_pl.group(1))))
-                        m_gr = re.search(r"GrassQuality\s+(\d+)", p_body)
-                        if m_gr:
-                            res["grass"] = max(0, min(3, int(m_gr.group(1))))
-                    m_tlod = re.search(r"\{Terrain\s+LoDFactor\s+([\d\.]+)", section)
-                    if m_tlod:
-                        res["tlod"] = round(float(m_tlod.group(1)) * 100.0, 1)
-                    m_olod = re.search(r"\{ObjectsLoD\s+LoDFactor\s+([\d\.]+)", section)
-                    if m_olod:
-                        res["olod"] = round(float(m_olod.group(1)) * 100.0, 1)
-                    _nominal_profile_cache[full_cache_key] = (now_ts, dict(res))
-                    _nominal_profile_cache[cache_key] = (now_ts, dict(res))
-                    return res
-        _nominal_profile_cache[cache_key] = (now_ts, dict(res))
+        if content:
+            _parse_nominal_values_from_cfg_content(content, vr_flag, res)
+
+        _nominal_profile_cache[full_cache_key] = (now_ts, dict(res))
         return res
     except Exception as e:
         print(f"[SmartLOD] Notice fast active profile reader: {e}")
@@ -260,7 +329,7 @@ def get_active_profile_nominal_values(is_vr: Optional[bool] = None) -> Dict[str,
         "trees": 2,
         "plants": 1 if is_vr else 2,
         "grass": 0 if is_vr else 2,
-        "max_fps": 45 if is_vr else 60,
+        "max_fps": 0,
         "is_vr": bool(is_vr)
     }
 
@@ -270,14 +339,17 @@ def _patch_usercfg_live_graphics(content: str, settings: Dict[str, Any], vr_flag
     if not content:
         return content
 
-    # 1. max_fps dans {Video
+    # 1. max_fps dans {Video (0 = OFF / Unlimited, 15..240 = numeric limit)
     if "max_fps" in settings and settings["max_fps"] is not None:
         try:
-            fps_v = max(15, min(240, int(settings["max_fps"])))
+            raw_fps = int(settings["max_fps"])
+            fps_v = 0 if raw_fps <= 0 else max(15, min(240, raw_fps))
             fps_key = "TargetFrameRateVR" if vr_flag else "TargetFrameRate"
             if re.search(rf"({fps_key}\s+)\d+", content):
                 content = re.sub(rf"({fps_key}\s+)\d+", rf"\g<1>{fps_v}", content)
-            if re.search(r"(FrameLimiter\s+)\d+", content):
+            elif "{Video" in content:
+                content = re.sub(r"(\{Video[^\}]*)(\})", rf"\g<1>\t{fps_key} {fps_v}\n\g<2>", content, count=1)
+            if not vr_flag and re.search(r"(FrameLimiter\s+)\d+", content):
                 content = re.sub(r"(FrameLimiter\s+)\d+", rf"\g<1>{fps_v}", content)
         except Exception:
             pass
@@ -357,6 +429,18 @@ def clear_live_graphics_overrides(keys: Optional[List[str]] = None):
             _LIVE_GRAPHICS_OVERRIDES.pop(str(k), None)
 
 
+def notify_desktop_graphics_updated(changed_key: Optional[str] = None, clear_all_overrides: bool = False):
+    """Appelé dès qu'un réglage ou profil graphique est modifié depuis l'interface Desktop SceneryX."""
+    global _nominal_profile_cache, _LIVE_GRAPHICS_OVERRIDES, _last_panel_usercfg_write_mtime, _desktop_sync_epoch
+    _nominal_profile_cache.clear()
+    _desktop_sync_epoch += 1
+    _last_panel_usercfg_write_mtime = 0.0
+    if clear_all_overrides:
+        _LIVE_GRAPHICS_OVERRIDES.clear()
+    elif changed_key:
+        _LIVE_GRAPHICS_OVERRIDES.pop(str(changed_key), None)
+
+
 def apply_live_graphics_to_profile(
     settings: Dict[str, Any],
     is_vr: Optional[bool] = None,
@@ -367,7 +451,7 @@ def apply_live_graphics_to_profile(
     tout en conservant intact le fichier .profile.json du profil actif afin de permettre un Reset
     individuel de chaque paramètre vers la valeur nominale du profil actif.
     """
-    global _nominal_profile_cache, _LIVE_GRAPHICS_OVERRIDES
+    global _nominal_profile_cache, _LIVE_GRAPHICS_OVERRIDES, _last_panel_usercfg_write_mtime
     try:
         if is_vr is None:
             try:
@@ -414,6 +498,10 @@ def apply_live_graphics_to_profile(
                         u_patched = _patch_usercfg_live_graphics(u_content, effective_settings, vr_flag)
                         with open(ucfg_path, "w", encoding="utf-8") as uf:
                             uf.write(u_patched)
+                        try:
+                            _last_panel_usercfg_write_mtime = os.path.getmtime(ucfg_path)
+                        except Exception:
+                            pass
             except Exception as ue:
                 print(f"[SmartLOD] Notice syncing UserCfg.opt on live graphics apply: {ue}")
 
@@ -441,6 +529,7 @@ class SmartLodController:
     """
 
     def __init__(self):
+        self._has_saved_cloud_pref: bool = False
         self.config: Dict[str, Any] = self._load_config()
         self.engine: FlightMemoryEngine = get_memory_engine()
         self._lock = threading.Lock()
@@ -467,16 +556,18 @@ class SmartLodController:
         self._last_phase: str = "ground"
 
         # Synchroniser et appliquer le profil Smart LOD actif dès l'allumage
-        self.load_active_profile_into_config()
+        # tout en respectant la préférence cloud_recovery explicitement sauvegardée par l'utilisateur
+        self.load_active_profile_into_config(preserve_user_cloud_toggle=self._has_saved_cloud_pref)
 
         from scanner import IS_LITE
         if IS_LITE:
             self.config["enabled"] = False
+            self.config["cloud_recovery"] = False
             self.is_running = False
-        elif self.config.get("enabled", False):
+        elif (self.config.get("enabled", False) or self.config.get("cloud_recovery", False)) and not self.config.get("external_autofps", False):
             self.start()
 
-    def load_active_profile_into_config(self):
+    def load_active_profile_into_config(self, preserve_user_cloud_toggle: bool = False):
         """Charge et applique le profil Smart LOD actif dans self.config au démarrage ou au rechargement."""
         try:
             aid = get_active_smart_lod_profile_id()
@@ -492,8 +583,11 @@ class SmartLodController:
                         pdata = json.load(f)
                     pdata = _sanitize_smart_lod_profile_data(pdata)
                     with self._lock:
+                        eff_cloud_2d = bool(self.config.get("cloud_recovery", False)) if preserve_user_cloud_toggle else pdata["cloud_recovery"]
+                        eff_cloud_vr = bool(self.config.get("vr_cloud_recovery", eff_cloud_2d)) if preserve_user_cloud_toggle else pdata["vr_cloud_recovery"]
                         self.config.update({
-                            "cloud_recovery": pdata["cloud_recovery"],
+                            "cloud_recovery": eff_cloud_2d,
+                            "2d_cloud_recovery": eff_cloud_2d,
                             "2d_tlod_base": pdata["ground_tlod"],
                             "2d_tlod_target": pdata["cruise_tlod"],
                             "2d_tlod_altitude": pdata["alt_trans"],
@@ -506,7 +600,7 @@ class SmartLodController:
                             "vr_olod_base": pdata["vr_ground_olod"],
                             "vr_olod_target": pdata["vr_cruise_olod"],
                             "vr_olod_altitude": pdata["vr_alt_trans_olod"],
-                            "vr_cloud_recovery": pdata["vr_cloud_recovery"],
+                            "vr_cloud_recovery": eff_cloud_vr,
                             # Legacy mirror
                             "ifr_tlod_ground": pdata["ground_tlod"],
                             "ifr_tlod_cruise": pdata["cruise_tlod"],
@@ -529,6 +623,7 @@ class SmartLodController:
             self.config["cloud_recovery"] = bool(enabled)
             self.config["vr_cloud_recovery"] = bool(enabled)
             self.config["2d_cloud_recovery"] = bool(enabled)
+            self._has_saved_cloud_pref = True
             if enabled:
                 _LIVE_GRAPHICS_OVERRIDES.pop("clouds", None)
             try:
@@ -536,6 +631,20 @@ class SmartLodController:
                     json.dump(self.config, f, indent=4)
             except Exception as e:
                 print(f"[SmartLOD] Erreur sauvegarde config cloud_recovery: {e}")
+            try:
+                aid = get_active_smart_lod_profile_id()
+                if aid:
+                    pfile = os.path.join(get_smart_lod_profiles_dir(), f"{aid}.lodprofile.json")
+                    if os.path.exists(pfile):
+                        with open(pfile, "r", encoding="utf-8") as pf:
+                            pdata = json.load(pf)
+                        if isinstance(pdata, dict):
+                            pdata["cloud_recovery"] = bool(enabled)
+                            pdata["vr_cloud_recovery"] = bool(enabled)
+                            with open(pfile, "w", encoding="utf-8") as pf:
+                                json.dump(pdata, pf, indent=2, ensure_ascii=False)
+            except Exception as e:
+                print(f"[SmartLOD] Notice syncing cloud_recovery to active lodprofile: {e}")
 
         if enabled:
             # Recalculer immédiatement la valeur cible d'Auto Cloud Recovery (nominale du profil actif ou réduite si déficit FPS)
@@ -862,7 +971,7 @@ class SmartLodController:
             except Exception:
                 pass
         else:
-            if not self.config.get("cloud_recovery", True):
+            if not self.config.get("cloud_recovery", False):
                 self.stop(detach=False)
             if write_val is not None:
                 try:
@@ -912,7 +1021,10 @@ class SmartLodController:
             try:
                 with open(CONFIG_FILE_PATH, "r", encoding="utf-8") as f:
                     saved = json.load(f)
-                    cfg.update(saved)
+                    if isinstance(saved, dict):
+                        if "cloud_recovery" in saved:
+                            self._has_saved_cloud_pref = True
+                        cfg.update(saved)
             except Exception as e:
                 print(f"[SmartLOD] Erreur lecture config: {e}")
         return cfg
@@ -1062,6 +1174,7 @@ class SmartLodController:
                 "olod_altitude": int(self.config.get(f"{pfx}_olod_altitude", 3000)),
             }
         else:
+            was_enabled = bool(self.config.get("enabled", False))
             nom_vals = get_active_profile_nominal_values()
             nom_tlod = int(round(float(nom_vals.get("tlod", 100.0))))
             nom_olod = int(round(float(nom_vals.get("olod", 100.0))))
@@ -1104,18 +1217,19 @@ class SmartLodController:
                 "vr_olod_base": nom_olod,
                 "vr_olod_target": cruise_olod,
             })
-            if not self.config.get("cloud_recovery", True):
+            if not self.config.get("cloud_recovery", False):
                 self.stop(detach=False)
             self.status_message = "MAN"
             self.current_tlod_setpoint = float(nom_tlod)
             self.current_olod_setpoint = float(nom_olod)
 
-            def _async_reset_lod():
-                try:
-                    self.reset_to_active_profile("lod")
-                except Exception:
-                    pass
-            threading.Thread(target=_async_reset_lod, daemon=True, name="AsyncLodReset").start()
+            if was_enabled and not self.config.get("external_autofps", False) and not self.engine.is_autofps_running()[0]:
+                def _async_reset_lod():
+                    try:
+                        self.reset_to_active_profile("lod")
+                    except Exception:
+                        pass
+                threading.Thread(target=_async_reset_lod, daemon=True, name="AsyncLodReset").start()
 
             return {
                 "success": True,
@@ -1145,7 +1259,7 @@ class SmartLodController:
 
     def _tick(self):
         lod_enabled = bool(self.config.get("enabled", False))
-        cloud_rec_enabled = bool(self.config.get("cloud_recovery", True))
+        cloud_rec_enabled = bool(self.config.get("cloud_recovery", False))
         if (not lod_enabled and not cloud_rec_enabled) or self.config.get("external_autofps", False):
             self.status_message = "Handled by External AutoFPS" if self.config.get("external_autofps", False) else "Désactivé"
             return
@@ -1172,7 +1286,7 @@ class SmartLodController:
         pfx = "vr" if is_vr else "2d"
         tlod_is_active = bool(lod_enabled and self.config.get(f"{pfx}_tlod_active", False))
         olod_is_active = bool(lod_enabled and self.config.get(f"{pfx}_olod_active", False))
-        cloud_rec_enabled = bool(self.config.get(f"{pfx}_cloud_recovery", self.config.get("cloud_recovery", True)))
+        cloud_rec_enabled = bool(self.config.get(f"{pfx}_cloud_recovery", self.config.get("cloud_recovery", False)))
 
         if not tlod_is_active and not olod_is_active and not cloud_rec_enabled:
             self.status_message = f"Standby (No {pfx.upper()} LOD axis active)"
@@ -1464,7 +1578,7 @@ class SmartLodController:
         is_ext = bool(self.config.get("external_autofps", False) or (self.config.get("source") == "external_autofps") or is_af_running)
         nom_cloud_q = max(0, min(3, int(nom_vals.get("clouds", 2))))
         override_cloud_q = _LIVE_GRAPHICS_OVERRIDES.get("clouds")
-        cloud_rec_active = bool(self.config.get("cloud_recovery", True) and not is_ext)
+        cloud_rec_active = bool(self.config.get("cloud_recovery", False) and not is_ext)
 
         if cloud_rec_active:
             cur_cloud_q = max(0, min(3, int(getattr(self, "current_cloud_quality", nom_cloud_q))))
@@ -1500,7 +1614,7 @@ class SmartLodController:
             "ofxr_pid": mem_status.get("ofxr_pid"),
             "memory": mem_status,
             "config": self.config,
-            "cloud_recovery": bool(self.config.get("cloud_recovery", True)),
+            "cloud_recovery": bool(self.config.get("cloud_recovery", False)),
             "current_cloud_quality": cur_cloud_q,
             "current_cloud_label": CLOUD_QUALITY_LABELS.get(cur_cloud_q, "HIGH"),
             "nominal_cloud_quality": nom_cloud_q,
@@ -1554,7 +1668,7 @@ def _sanitize_smart_lod_profile_data(data: Dict[str, Any]) -> Dict[str, Any]:
     data["ground_olod"] = int(data.get("ground_olod", 100))
     data["cruise_olod"] = int(data.get("cruise_olod", 200))
     data["alt_trans_olod"] = int(data.get("alt_trans_olod", 3000))
-    data["cloud_recovery"] = bool(data.get("cloud_recovery", True))
+    data["cloud_recovery"] = bool(data.get("cloud_recovery", False))
 
     # VR fallbacks
     data["vr_ground_tlod"] = int(data.get("vr_ground_tlod", data["ground_tlod"]))
@@ -1582,14 +1696,14 @@ def generate_default_smart_lod_profiles() -> List[Dict[str, Any]]:
             "ground_olod": 100,
             "cruise_olod": 200,
             "alt_trans_olod": 3000,
-            "cloud_recovery": True,
+            "cloud_recovery": False,
             "vr_ground_tlod": 100,
             "vr_cruise_tlod": 200,
             "vr_alt_trans": 3000,
             "vr_ground_olod": 100,
             "vr_cruise_olod": 200,
             "vr_alt_trans_olod": 3000,
-            "vr_cloud_recovery": True,
+            "vr_cloud_recovery": False,
             "created_at": "2026-01-01T00:00:00"
         },
         {
@@ -1602,14 +1716,14 @@ def generate_default_smart_lod_profiles() -> List[Dict[str, Any]]:
             "ground_olod": 80,
             "cruise_olod": 150,
             "alt_trans_olod": 3000,
-            "cloud_recovery": True,
+            "cloud_recovery": False,
             "vr_ground_tlod": 80,
             "vr_cruise_tlod": 160,
             "vr_alt_trans": 3000,
             "vr_ground_olod": 80,
             "vr_cruise_olod": 150,
             "vr_alt_trans_olod": 3000,
-            "vr_cloud_recovery": True,
+            "vr_cloud_recovery": False,
             "created_at": "2026-01-01T00:01:00"
         },
         {
@@ -1622,14 +1736,14 @@ def generate_default_smart_lod_profiles() -> List[Dict[str, Any]]:
             "ground_olod": 100,
             "cruise_olod": 200,
             "alt_trans_olod": 3000,
-            "cloud_recovery": True,
+            "cloud_recovery": False,
             "vr_ground_tlod": 100,
             "vr_cruise_tlod": 200,
             "vr_alt_trans": 3000,
             "vr_ground_olod": 100,
             "vr_cruise_olod": 200,
             "vr_alt_trans_olod": 3000,
-            "vr_cloud_recovery": True,
+            "vr_cloud_recovery": False,
             "created_at": "2026-01-01T00:02:00"
         }
     ]
@@ -1751,6 +1865,8 @@ def save_smart_lod_profile(name: str, config_data: Dict[str, Any], overwrite_id:
         ctrl = get_smart_lod_controller()
         cfg_update = {
             "cloud_recovery": profile_obj["cloud_recovery"],
+            "2d_cloud_recovery": profile_obj["cloud_recovery"],
+            "vr_cloud_recovery": profile_obj["vr_cloud_recovery"],
             "2d_tlod_base": profile_obj["ground_tlod"],
             "2d_tlod_target": profile_obj["cruise_tlod"],
             "2d_tlod_altitude": profile_obj["alt_trans"],
@@ -1873,6 +1989,8 @@ def activate_smart_lod_profile(profile_id: str) -> Dict[str, Any]:
 
         cfg_update = {
             "cloud_recovery": cloud_rec_2d,
+            "2d_cloud_recovery": cloud_rec_2d,
+            "vr_cloud_recovery": cloud_rec_vr,
             "2d_tlod_base": g_tlod_2d,
             "2d_tlod_target": c_tlod_2d,
             "2d_tlod_altitude": a_tlod_2d,

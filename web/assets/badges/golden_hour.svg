@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Horizon Twilight Crest: Chasing Dusk -->
+        <polygon points="32,6 56,18 52,46 32,58 12,46 8,18" fill="#1D1B4B" stroke="#818CF8" stroke-width="2.2" stroke-linejoin="round"/>
+        <polygon points="32,11 50,21 47,43 32,52 17,43 14,21" fill="#0F0E2E"/>
+        <!-- Dusk Sky & Low Sun Half-Disk -->
+        <path d="M21,34 A11,11 0 0,1 43,34 Z" fill="#F59E0B"/>
+        <path d="M25,34 A7,7 0 0,1 39,34 Z" fill="#FCD34D"/>
+        <!-- Horizon Line & Wing Silhouette -->
+        <line x1="17" y1="35" x2="47" y2="35" stroke="#C7D2FE" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="22" y1="40" x2="42" y2="40" stroke="#818CF8" stroke-width="2" stroke-linecap="round"/>
+        <line x1="27" y1="45" x2="37" y2="45" stroke="#6366F1" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Mediterranean Island Visual Patch -->
+        <polygon points="18,7 46,7 57,22 51,48 32,58 13,48 7,22" fill="#331E0E" stroke="#F59E0B" stroke-width="2.2" stroke-linejoin="round"/>
+        <polygon points="21,12 43,12 51,24 46,44 32,52 18,44 13,24" fill="#1D1108"/>
+        <!-- Med Sun Arc -->
+        <circle cx="32" cy="23" r="6" fill="#F59E0B"/>
+        <!-- Island Headland -->
+        <polygon points="16,38 26,28 35,34 42,30 48,38" fill="#92400E" stroke="#FCD34D" stroke-width="1.5" stroke-linejoin="round"/>
+        <!-- Coastal Sea Lines -->
+        <line x1="18" y1="42" x2="46" y2="42" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+        <line x1="23" y1="46" x2="41" y2="46" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -156,6 +156,7 @@ class FlightMemoryEngine:
         # État et sécurité
         self.is_attached: bool = False
         self.safe_read_only: bool = True
+        self._has_write_handle: bool = False
         self.last_attach_error: str = ""
         self.consecutive_valid_reads: int = 0
 
@@ -287,13 +288,38 @@ class FlightMemoryEngine:
 
     # ================= ATTACH & ATOM READ/WRITE =================
 
-    def attach(self) -> bool:
-        """S'attache au processus MSFS actif et valide la table des adresses mémoires."""
+    def _ensure_write_handle(self) -> bool:
+        """Promeut à la demande un handle ouvert en lecture seule vers un handle lecture/écriture lorsqu'une écriture explicite est requise."""
+        if self.process_handle and self._has_write_handle:
+            return True
+        if not self.pid:
+            return False
+        write_flags = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION
+        new_handle = kernel32.OpenProcess(write_flags, False, self.pid)
+        if not new_handle:
+            err = ctypes.get_last_error()
+            self.last_attach_error = f"Échec promotion écriture OpenProcess (PID {self.pid}, Erreur Win32: {err})"
+            return False
+        if self.process_handle:
+            try:
+                kernel32.CloseHandle(self.process_handle)
+            except Exception:
+                pass
+        self.process_handle = new_handle
+        self._has_write_handle = True
+        return True
+
+    def attach(self, read_only_handle: bool = False) -> bool:
+        """S'attache au processus MSFS actif et valide la table des adresses mémoires.
+        Lorsque read_only_handle=True (télémétrie passive), ouvre MSFS strictement en lecture seule (aucun flag PROCESS_VM_WRITE)."""
         if self.is_attached and self.process_handle:
             # Vérifier si le processus est toujours en vie
             exit_code = ctypes.wintypes.DWORD()
             if kernel32.GetExitCodeProcess(self.process_handle, ctypes.byref(exit_code)):
                 if exit_code.value == 259: # STILL_ACTIVE
+                    if not read_only_handle and not self._has_write_handle:
+                        if not self._ensure_write_handle():
+                            return False
                     if not self.safe_read_only and self._run_safety_validation():
                         return True
             self.detach()
@@ -307,7 +333,10 @@ class FlightMemoryEngine:
         self.exe_name = exe_name
         self.is_2024 = (exe_name.lower() == "flightsimulator2024.exe")
 
-        flags = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION
+        if read_only_handle:
+            flags = PROCESS_VM_READ | PROCESS_QUERY_INFORMATION
+        else:
+            flags = PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_QUERY_INFORMATION
         handle = kernel32.OpenProcess(flags, False, pid)
         if not handle:
             err = ctypes.get_last_error()
@@ -315,6 +344,7 @@ class FlightMemoryEngine:
             return False
 
         self.process_handle = handle
+        self._has_write_handle = (not bool(read_only_handle))
 
         # Récupération de l'adresse de base du module
         self.module_base_address = self.get_module_base(pid, exe_name)
@@ -395,6 +425,7 @@ class FlightMemoryEngine:
         self.process_handle = None
         self.is_attached = False
         self.safe_read_only = True
+        self._has_write_handle = False
         self.consecutive_valid_reads = 0
         self.addr_tlod = 0
         self.addr_olod = 0
@@ -598,6 +629,8 @@ class FlightMemoryEngine:
     def _write_float(self, address: int, value: float) -> bool:
         if not self.process_handle or not address or self.safe_read_only:
             return False
+        if not self._has_write_handle and not self._ensure_write_handle():
+            return False
         buf = ctypes.c_float(value)
         bytes_written = ctypes.c_size_t()
         ok = kernel32.WriteProcessMemory(
@@ -627,6 +660,8 @@ class FlightMemoryEngine:
 
     def _write_int32(self, address: int, value: int) -> bool:
         if not self.process_handle or not address or self.safe_read_only:
+            return False
+        if not self._has_write_handle and not self._ensure_write_handle():
             return False
         buf = ctypes.c_int32(value)
         bytes_written = ctypes.c_size_t()
@@ -743,7 +778,7 @@ class FlightMemoryEngine:
 
     @staticmethod
     def is_active_profile_vr() -> bool:
-        """Determine if the currently active graphics profile in SceneryX is a VR profile."""
+        """Determine if the currently active graphics profile (or last Desktop mode) in SceneryX is VR."""
         try:
             import json
             import re
@@ -751,40 +786,63 @@ class FlightMemoryEngine:
             ws_dir = os.path.join(appdata, "SceneryX", "custom_profiles")
             state_file = os.path.join(ws_dir, "active_profile.json")
             if not os.path.exists(state_file):
-                return False
+                try:
+                    import flight_rig_optimizer
+                    return flight_rig_optimizer.get_last_desktop_graphics_mode() == "VR"
+                except Exception:
+                    return False
             mtime = os.path.getmtime(state_file)
-            cache = getattr(FlightMemoryEngine, "_active_prof_vr_cache", None)
-            if cache and cache[0] == mtime:
-                return bool(cache[1])
             with open(state_file, "r", encoding="utf-8") as f:
                 sdata = json.load(f)
             aid = str(sdata.get("active_id") or "").strip()
             if not aid:
-                FlightMemoryEngine._active_prof_vr_cache = (mtime, False)
+                try:
+                    import flight_rig_optimizer
+                    last_m = flight_rig_optimizer.get_last_desktop_graphics_mode()
+                    if last_m in ("2D", "VR"):
+                        return last_m == "VR"
+                except Exception:
+                    pass
                 return False
             pfile = os.path.join(ws_dir, f"{aid}.profile.json")
+            pmtime = os.path.getmtime(pfile) if os.path.exists(pfile) else 0.0
+            cache_key = (aid, mtime, pmtime)
+            cache = getattr(FlightMemoryEngine, "_active_prof_vr_cache", None)
+            if cache and cache[0] == cache_key:
+                return bool(cache[1])
+
             pjson = {}
             prof_name = aid
+            ptag = ""
             content = ""
             if os.path.exists(pfile):
                 with open(pfile, "r", encoding="utf-8") as pf:
                     pjson = json.load(pf)
                 prof_name = str(pjson.get("name") or aid)
+                ptag = str(pjson.get("tag") or "")
                 content = str(pjson.get("content") or "")
-            pmode = str(pjson.get("mode", "")).strip().upper()
-            if pmode == "VR" or pjson.get("ofxr_mode"):
-                FlightMemoryEngine._active_prof_vr_cache = (mtime, True)
-                return True
-            if pmode == "2D":
-                FlightMemoryEngine._active_prof_vr_cache = (mtime, False)
-                return False
-            label = f"{aid} {prof_name}"
+
+            label = f"{aid} {prof_name} {ptag}"
             if re.search(r"(?:^|[\s_\-])(?:vr|headset|ofxr)(?:$|[\s_\-])", label, re.I):
-                FlightMemoryEngine._active_prof_vr_cache = (mtime, True)
+                FlightMemoryEngine._active_prof_vr_cache = (cache_key, True)
                 return True
             if re.search(r"(?:^|[\s_\-])2d(?:$|[\s_\-])", label, re.I):
-                FlightMemoryEngine._active_prof_vr_cache = (mtime, False)
+                FlightMemoryEngine._active_prof_vr_cache = (cache_key, False)
                 return False
+
+            ofxr_val = str(pjson.get("ofxr_mode") or "").strip().upper()
+            if ofxr_val in ("2X", "3X"):
+                FlightMemoryEngine._active_prof_vr_cache = (cache_key, True)
+                return True
+
+            pmode = str(pjson.get("mode", "")).strip().upper()
+            if pmode == "VR":
+                FlightMemoryEngine._active_prof_vr_cache = (cache_key, True)
+                return True
+            if pmode == "2D":
+                FlightMemoryEngine._active_prof_vr_cache = (cache_key, False)
+                return False
+
             if content:
                 m_2d = re.search(r"\bTargetFrameRate\s+(\d+)", content)
                 m_vr = re.search(r"\bTargetFrameRateVR\s+(\d+)", content)
@@ -792,21 +850,37 @@ class FlightMemoryEngine:
                 if m_2d and m_vr and m_fl:
                     v_2d, v_vr, v_fl = int(m_2d.group(1)), int(m_vr.group(1)), int(m_fl.group(1))
                     if v_fl == v_vr and v_vr != v_2d:
-                        FlightMemoryEngine._active_prof_vr_cache = (mtime, True)
+                        FlightMemoryEngine._active_prof_vr_cache = (cache_key, True)
                         return True
-            FlightMemoryEngine._active_prof_vr_cache = (mtime, False)
+            FlightMemoryEngine._active_prof_vr_cache = (cache_key, False)
             return False
         except Exception:
             return False
 
-    def is_vr_active(self) -> bool:
-        """Indique si le mode VR est actif dans le simulateur ou si un profil VR est actif."""
-        if self.is_active_profile_vr():
-            return True
+    def read_live_vr_state(self) -> Optional[bool]:
+        """Reads live simulator VR state from MSFS RAM when attached (`True`=VR, `False`=2D, `None`=unavailable)."""
         if not self.is_attached or self.safe_read_only or not self.addr_vr_mode:
-            return False
+            return None
         val = self._read_int32(self.addr_vr_mode)
-        return bool(val is not None and (val == 1 or (not self.is_2024 and (val & 0xFF) == 1)))
+        if val is None:
+            # Process likely exited; detach cleanly so fallback profile logic applies
+            self.detach()
+            return None
+        if self.is_2024:
+            if val in (0, 1):
+                return bool(val == 1)
+            return None
+        low_b = val & 0xFF
+        if low_b in (0, 1):
+            return bool(low_b == 1)
+        return None
+
+    def is_vr_active(self) -> bool:
+        """Indique si le mode VR est actif en direct dans le simulateur, sinon selon le profil actif."""
+        live_vr = self.read_live_vr_state()
+        if live_vr is not None:
+            return live_vr
+        return self.is_active_profile_vr()
 
     def _get_live_struct_base(self, for_vr: bool = False) -> int:
         if for_vr:

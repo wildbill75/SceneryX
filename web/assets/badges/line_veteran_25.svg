@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Captain Epaulette Shield: Line Regular (25 Flights) -->
+        <rect x="14" y="7" width="36" height="50" rx="6" fill="#113128" stroke="#10B981" stroke-width="2.2"/>
+        <rect x="18" y="11" width="28" height="42" rx="4" fill="#0A1E19"/>
+        <!-- 4 Epaulette Duty Bars -->
+        <rect x="21" y="16" width="22" height="3.5" rx="1" fill="#10B981"/>
+        <rect x="21" y="23" width="22" height="3.5" rx="1" fill="#10B981"/>
+        <rect x="21" y="30" width="22" height="3.5" rx="1" fill="#6EE7B7"/>
+        <rect x="21" y="37" width="22" height="3.5" rx="1" fill="#ECFDF5"/>
+        <!-- Bottom chevron pip -->
+        <polygon points="32,43 37,48 27,48" fill="#10B981"/>
+</svg>

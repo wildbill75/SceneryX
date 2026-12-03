@@ -617,7 +617,7 @@ def detect_gpu_info(force: bool = False, fast_boot: bool = False) -> Dict[str, A
                 '--query-gpu=name,driver_version,memory.total',
                 '--format=csv,noheader,nounits'
             ]
-            out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW).strip()
+            out = subprocess.check_output(cmd, text=True, encoding='utf-8', errors='replace', stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW).strip()
             first_line = out.splitlines()[0] if out else ""
             parts = [p.strip() for p in first_line.split(',')]
             if len(parts) >= 3:
@@ -640,7 +640,7 @@ def detect_gpu_info(force: bool = False, fast_boot: bool = False) -> Dict[str, A
     if result["vendor"] == "NVIDIA" and not fast_boot:
         try:
             cmd_bar = ['nvidia-smi', '-q', '-d', 'MEMORY']
-            out_bar = subprocess.check_output(cmd_bar, text=True, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+            out_bar = subprocess.check_output(cmd_bar, text=True, encoding='utf-8', errors='replace', stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
             m_bar = re.search(r'BAR1 Memory Usage\s+Total\s+:\s+(\d+)\s+MiB', out_bar)
             if m_bar:
                 result["bar1_memory_mb"] = int(m_bar.group(1))
@@ -1083,7 +1083,7 @@ def detect_windows_power_plan() -> Dict[str, Any]:
         "available_plans": []
     }
     try:
-        list_out = subprocess.check_output(['powercfg', '/list'], text=True, stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
+        list_out = subprocess.check_output(['powercfg', '/list'], text=True, encoding='oem', errors='replace', stderr=subprocess.DEVNULL, creationflags=CREATE_NO_WINDOW)
         matches = re.findall(r'GUID:\s+([a-f0-9\-]+)\s+\((.+?)\)(\s*\*?)', list_out)
         for guid, name, star in matches:
             clean_name = name.strip()
@@ -1091,7 +1091,7 @@ def detect_windows_power_plan() -> Dict[str, Any]:
             if is_active:
                 result["active_guid"] = guid.strip()
                 result["active_name"] = clean_name
-                result["is_high_perf"] = any(k in clean_name.lower() for k in ['high', 'ultimate', 'perform', 'élevé'])
+                result["is_high_perf"] = any(k in clean_name.lower() for k in ['high', 'ultimate', 'perform', 'élevé', 'höchst', 'ultimativ'])
             result["available_plans"].append({
                 "guid": guid.strip(),
                 "name": clean_name,
@@ -1242,7 +1242,7 @@ def set_windows_hags(enable: bool) -> Dict[str, Any]:
     try:
         val = 2 if enable else 1
         ps_cmd = f'Start-Process reg.exe -ArgumentList \'add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers" /v HwSchMode /t REG_DWORD /d {val} /f\' -Verb RunAs -Wait'
-        subprocess.run(['powershell', '-WindowStyle', 'Hidden', '-Command', ps_cmd], capture_output=True, text=True, creationflags=CREATE_NO_WINDOW)
+        subprocess.run(['powershell', '-WindowStyle', 'Hidden', '-Command', ps_cmd], capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=CREATE_NO_WINDOW)
         actual = detect_windows_hags()
         _cached_hardware_specs = None
         return {
@@ -1616,14 +1616,695 @@ def detect_autofps_running() -> bool:
     return found
 
 
+def _detect_running_msfs_edition() -> Optional[str]:
+    """Checks via Win32 Toolhelp32 snapshot (~1-2ms) whether MSFS 2024 ('2024') or MSFS 2020 ('2020') is running."""
+    try:
+        TH32CS_SNAPPROCESS = 0x00000002
+        class PROCESSENTRY32(ctypes.Structure):
+            _fields_ = [
+                ('dwSize', ctypes.wintypes.DWORD),
+                ('cntUsage', ctypes.wintypes.DWORD),
+                ('th32ProcessID', ctypes.wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_void_p),
+                ('th32ModuleID', ctypes.wintypes.DWORD),
+                ('cntThreads', ctypes.wintypes.DWORD),
+                ('th32ParentProcessID', ctypes.wintypes.DWORD),
+                ('pcPriClassBase', ctypes.c_long),
+                ('dwFlags', ctypes.wintypes.DWORD),
+                ('szExeFile', ctypes.c_char * 260)
+            ]
+        hSnap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if hSnap and hSnap != -1:
+            pe = PROCESSENTRY32()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
+            found_2024 = False
+            found_2020 = False
+            if ctypes.windll.kernel32.Process32First(hSnap, ctypes.byref(pe)):
+                while True:
+                    exe_lower = pe.szExeFile.decode('utf-8', errors='ignore').lower()
+                    if exe_lower == 'flightsimulator2024.exe':
+                        found_2024 = True
+                        break
+                    elif exe_lower == 'flightsimulator.exe':
+                        found_2020 = True
+                    if not ctypes.windll.kernel32.Process32Next(hSnap, ctypes.byref(pe)):
+                        break
+            ctypes.windll.kernel32.CloseHandle(hSnap)
+            if found_2024:
+                return "2024"
+            if found_2020:
+                return "2020"
+    except Exception:
+        pass
+    return None
+
+
+_optishade_cache_timestamp: float = 0.0
+_optishade_cached_result: Optional[Dict[str, Any]] = None
+
+
+def _get_running_msfs_exe_dir() -> Optional[str]:
+    """Passively resolves the executable directory of a running FlightSimulator2024.exe or FlightSimulator.exe process."""
+    try:
+        TH32CS_SNAPPROCESS = 0x00000002
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+        class PROCESSENTRY32(ctypes.Structure):
+            _fields_ = [
+                ('dwSize', ctypes.wintypes.DWORD),
+                ('cntUsage', ctypes.wintypes.DWORD),
+                ('th32ProcessID', ctypes.wintypes.DWORD),
+                ('th32DefaultHeapID', ctypes.c_void_p),
+                ('th32ModuleID', ctypes.wintypes.DWORD),
+                ('cntThreads', ctypes.wintypes.DWORD),
+                ('th32ParentProcessID', ctypes.wintypes.DWORD),
+                ('pcPriClassBase', ctypes.c_long),
+                ('dwFlags', ctypes.wintypes.DWORD),
+                ('szExeFile', ctypes.c_char * 260)
+            ]
+
+        target_pid = 0
+        fallback_pid = 0
+        hSnap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if hSnap and hSnap != -1:
+            pe = PROCESSENTRY32()
+            pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
+            if ctypes.windll.kernel32.Process32First(hSnap, ctypes.byref(pe)):
+                while True:
+                    exe_lower = pe.szExeFile.decode('utf-8', errors='ignore').lower()
+                    if exe_lower == 'flightsimulator2024.exe':
+                        target_pid = int(pe.th32ProcessID)
+                        break
+                    elif exe_lower == 'flightsimulator.exe' and not fallback_pid:
+                        fallback_pid = int(pe.th32ProcessID)
+                    if not ctypes.windll.kernel32.Process32Next(hSnap, ctypes.byref(pe)):
+                        break
+            ctypes.windll.kernel32.CloseHandle(hSnap)
+
+        pid = target_pid or fallback_pid
+        if pid > 0:
+            hProc = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+            if hProc:
+                try:
+                    buf = ctypes.create_unicode_buffer(1024)
+                    sz = ctypes.wintypes.DWORD(1024)
+                    if ctypes.windll.kernel32.QueryFullProcessImageNameW(hProc, 0, buf, ctypes.byref(sz)):
+                        exe_path = buf.value
+                        if exe_path and os.path.isfile(exe_path):
+                            return os.path.normpath(os.path.dirname(exe_path))
+                finally:
+                    ctypes.windll.kernel32.CloseHandle(hProc)
+    except Exception:
+        pass
+    return None
+
+
+def _discover_msfs_executable_dirs() -> List[str]:
+    """
+    Passively discovers MSFS 2024 / MSFS 2020 executable directories (Content / Steam root)
+    without modifying any file on disk. Prioritizes the running simulator or MSFS 2024 first.
+    """
+    running_ed = _detect_running_msfs_edition()
+    dirs_2024: List[str] = []
+    dirs_2020: List[str] = []
+    seen = set()
+
+    def _add_candidate(d: Optional[str], hint_2020: bool = False):
+        if not d:
+            return
+        norm = os.path.normpath(d)
+        key = norm.lower()
+        if key in seen or not os.path.isdir(norm):
+            return
+        has_2024_exe = os.path.isfile(os.path.join(norm, "FlightSimulator2024.exe"))
+        has_2020_exe = os.path.isfile(os.path.join(norm, "FlightSimulator.exe"))
+        if not has_2024_exe and not has_2020_exe:
+            content_sub = os.path.join(norm, "Content")
+            if os.path.isdir(content_sub):
+                _add_candidate(content_sub, hint_2020=hint_2020)
+            return
+        seen.add(key)
+        if has_2024_exe and not hint_2020:
+            dirs_2024.append(norm)
+        elif has_2020_exe:
+            dirs_2020.append(norm)
+        else:
+            dirs_2024.append(norm)
+
+    # 1. Running process image directory
+    run_dir = _get_running_msfs_exe_dir()
+    if run_dir:
+        _add_candidate(run_dir, hint_2020=(running_ed == "2020"))
+
+    # 2. Read-only OptiShade local manifest game paths (if OptiShade Manager was ever run)
+    try:
+        opti_games_root = os.path.expandvars(r"%LOCALAPPDATA%\OptiShade\Games")
+        if os.path.isdir(opti_games_root):
+            for mf_path in glob.glob(os.path.join(opti_games_root, "*", "manifest.json")):
+                try:
+                    with open(mf_path, "r", encoding="utf-8-sig", errors="ignore") as mf:
+                        mf_data = json.load(mf)
+                    g_dir = mf_data.get("Game")
+                    if g_dir:
+                        _add_candidate(str(g_dir))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    # 3. Read-only DLSS Swapper history (handles custom Steam/Xbox library folders)
+    swapper_db = os.path.expandvars(r"%LOCALAPPDATA%\DLSS Swapper\dlss_swapper.db")
+    if os.path.isfile(swapper_db):
+        try:
+            import sqlite3
+            conn = sqlite3.connect(f"file:{swapper_db}?mode=ro", uri=True)
+            try:
+                cur = conn.cursor()
+                cur.execute(
+                    "SELECT DISTINCT asset_path FROM game_history "
+                    "WHERE asset_path LIKE '%Limitless%nvngx_dlss.dll%' OR asset_path LIKE '%Flight%nvngx_dlss.dll%' "
+                    "ORDER BY rowid DESC LIMIT 8"
+                )
+                for (asset_p,) in cur.fetchall():
+                    if asset_p:
+                        _add_candidate(os.path.dirname(str(asset_p)))
+            finally:
+                conn.close()
+        except Exception:
+            pass
+
+    # 4. Fixed local drives (XboxGames, .GamingRoot, Steam libraries)
+    try:
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        DRIVE_FIXED = 3
+        for idx in range(26):
+            if not (bitmask & (1 << idx)):
+                continue
+            letter = chr(ord('A') + idx)
+            drive_root = f"{letter}:\\"
+            try:
+                if ctypes.windll.kernel32.GetDriveTypeW(drive_root) != DRIVE_FIXED:
+                    continue
+            except Exception:
+                pass
+            for rel_2024 in (
+                r"XboxGames\Microsoft Flight Simulator 2024\Content",
+                r"SteamLibrary\steamapps\common\Limitless",
+                r"Program Files (x86)\Steam\steamapps\common\Limitless",
+                r"Steam\steamapps\common\Limitless",
+            ):
+                _add_candidate(os.path.join(drive_root, rel_2024), hint_2020=False)
+            for rel_2020 in (
+                r"XboxGames\Microsoft Flight Simulator\Content",
+                r"SteamLibrary\steamapps\common\MicrosoftFlightSimulator",
+                r"Program Files (x86)\Steam\steamapps\common\MicrosoftFlightSimulator",
+                r"Steam\steamapps\common\MicrosoftFlightSimulator",
+            ):
+                _add_candidate(os.path.join(drive_root, rel_2020), hint_2020=True)
+
+            # Parse Xbox .GamingRoot custom folder pointer if present
+            gaming_root_file = os.path.join(drive_root, ".GamingRoot")
+            if os.path.isfile(gaming_root_file):
+                try:
+                    with open(gaming_root_file, "rb") as grf:
+                        raw_gr = grf.read(512)
+                    if len(raw_gr) > 8:
+                        rel_xbox = raw_gr[8:].decode("utf-16le", errors="ignore").strip("\x00").strip("\\/")
+                        if rel_xbox:
+                            _add_candidate(os.path.join(drive_root, rel_xbox, "Microsoft Flight Simulator 2024", "Content"), hint_2020=False)
+                            _add_candidate(os.path.join(drive_root, rel_xbox, "Microsoft Flight Simulator", "Content"), hint_2020=True)
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
+    return (dirs_2020 + dirs_2024) if running_ed == "2020" else (dirs_2024 + dirs_2020)
+
+
+def _read_pe_version_strings_readonly(dll_path: str) -> str:
+    """Reads Win32 PE FileVersionInfo resource strings passively without opening/locking the DLL for write."""
+    try:
+        sz = ctypes.windll.version.GetFileVersionInfoSizeW(dll_path, None)
+        if sz and sz > 0:
+            buf = ctypes.create_string_buffer(sz)
+            if ctypes.windll.version.GetFileVersionInfoW(dll_path, 0, sz, buf):
+                chunks = [
+                    s.decode("utf-16le", errors="ignore")
+                    for s in re.findall(b"(?:[ -~]\x00){3,}", buf.raw)
+                ]
+                return " | ".join(chunks)
+    except Exception:
+        pass
+    return ""
+
+
+def detect_optishade_status(sim_dirs: Optional[List[str]] = None, force_refresh: bool = False) -> Dict[str, Any]:
+    """
+    Passively detects whether OptiShade / OptiMFG is injected into the MSFS executable directory.
+    NEVER modifies, renames, or deletes any OptiShade or simulator file.
+    Strictly distinguishes OptiShade from standalone 'glass-cockpit-dlss-fix' or plain ReShade.
+    """
+    global _optishade_cache_timestamp, _optishade_cached_result
+    now = time.time()
+    use_cache = (sim_dirs is None) and (not force_refresh)
+    if use_cache and _optishade_cached_result is not None and (now - _optishade_cache_timestamp) < 3.0:
+        return _optishade_cached_result
+
+    candidate_dirs = [os.path.normpath(d) for d in sim_dirs if d and os.path.isdir(d)] if sim_dirs is not None else _discover_msfs_executable_dirs()
+
+    explicit_files = (
+        "OptiShade.ini",
+        "OptiScaler.ini",
+        "OptiMFG.ini",
+        "RTXMFG-Universal.json",
+        "OptiMFGTest-backend.json",
+        "nvngx.dll_dlssnr.dll",
+        "OptiShade.dll",
+        "OptiShadeMSFS2024.dll",
+        "OptiShadeMSFS2020.dll",
+        "MFGUnlocker.dll",
+    )
+    proxy_dll_names = (
+        "dxgi.dll",
+        "winmm.dll",
+        "version.dll",
+        "dbghelp.dll",
+        "d3d12.dll",
+        "wininet.dll",
+        "winhttp.dll",
+    )
+
+    detected_dir = ""
+    markers: List[str] = []
+    optimfg_detected = False
+
+    for sim_dir in candidate_dirs:
+        dirs_to_check = [sim_dir]
+        if os.path.basename(sim_dir).lower() == "content":
+            parent_d = os.path.dirname(sim_dir)
+            if parent_d and os.path.isdir(parent_d):
+                dirs_to_check.append(parent_d)
+
+        cur_markers: List[str] = []
+        cur_optimfg = False
+
+        for d in dirs_to_check:
+            opti_data_dir = os.path.join(d, "OptiShadeData")
+            if os.path.isdir(opti_data_dir):
+                if "OptiShadeData/" not in cur_markers:
+                    cur_markers.append("OptiShadeData/")
+                routes_dir = os.path.join(opti_data_dir, "Engine", "Routes")
+                if os.path.isdir(routes_dir):
+                    cur_optimfg = True
+
+            for fname in explicit_files:
+                fpath = os.path.join(d, fname)
+                if os.path.isfile(fpath):
+                    if fname not in cur_markers:
+                        cur_markers.append(fname)
+                    if any(k in fname.lower() for k in ("mfg", "rtxmfg", "optishade")):
+                        cur_optimfg = True
+
+            for dll_name in proxy_dll_names:
+                dll_path = os.path.join(d, dll_name)
+                if not os.path.isfile(dll_path):
+                    continue
+                ver_str = _read_pe_version_strings_readonly(dll_path)
+                ver_low = ver_str.lower()
+                if ver_low:
+                    # Explicitly ignore standalone Glass Cockpit DLSS Fix
+                    if "glass-cockpit-dlss-fix" in ver_low or "glass cockpit dlss fix" in ver_low:
+                        continue
+                    matched_sig = None
+                    if "optishade" in ver_low:
+                        matched_sig = "OptiShade"
+                        cur_optimfg = True
+                    elif "optimfg" in ver_low:
+                        matched_sig = "OptiMFG"
+                        cur_optimfg = True
+                    elif "mfgunlocker" in ver_low or "mfg unlocker" in ver_low:
+                        matched_sig = "MFGUnlocker"
+                        cur_optimfg = True
+                    elif "optiscaler" in ver_low:
+                        matched_sig = "OptiScaler"
+                    if matched_sig:
+                        lbl = f"{dll_name} ({matched_sig})"
+                        if lbl not in cur_markers:
+                            cur_markers.append(lbl)
+                else:
+                    # Fallback for stripped proxy DLLs: check ONLY unambiguous OptiShade / OptiMFG signatures
+                    try:
+                        fsize = _get_file_size_lock_safe(dll_path)
+                        if 0 < fsize <= 25 * 1024 * 1024:
+                            with open(dll_path, "rb") as bf:
+                                blob = bf.read(8 * 1024 * 1024).lower()
+                            if (
+                                b"optishade" in blob
+                                or b"optimfg" in blob
+                                or "optishade".encode("utf-16le") in blob
+                                or "optimfg".encode("utf-16le") in blob
+                            ):
+                                lbl = f"{dll_name} (OptiShade)"
+                                if lbl not in cur_markers:
+                                    cur_markers.append(lbl)
+                                cur_optimfg = True
+                    except Exception:
+                        pass
+
+        if cur_markers:
+            detected_dir = sim_dir
+            markers = cur_markers
+            optimfg_detected = cur_optimfg or ("OptiShadeData/" in cur_markers)
+            break
+
+    detected = len(markers) > 0
+    res = {
+        "detected": detected,
+        "optimfg_detected": bool(detected and optimfg_detected),
+        "sim_dir": detected_dir or (candidate_dirs[0] if candidate_dirs else ""),
+        "markers": markers,
+        "warning_2d_fg_off": (
+            "OptiShade's OptiMFG hooks DX12 2D Frame Generation — toggling MSFS Frame Generation to OFF "
+            "while OptiShade remains injected in the game folder can trigger a 0xc0000005 crash on MSFS startup "
+            "(and leaving OptiMFG active during VR wastes VRAM and GPU frame time on the 2D mirror window; "
+            "VR pilots should remove OptiShade from MSFS via OptiShade Manager)."
+        ) if detected else ""
+    }
+
+    if sim_dirs is None:
+        _optishade_cached_result = res
+        _optishade_cache_timestamp = now
+    return res
+
+
+_ofxr_install_cached_result: Optional[Dict[str, Any]] = None
+_ofxr_install_cache_timestamp: float = 0.0
+
+
+def _extract_ofxr_exe_from_lnk(lnk_path: str) -> Optional[str]:
+    """Fast pure-Python Windows .lnk binary target extractor for OFXRBridgeTray.exe / OFXRBridge.exe (< 1ms, zero subprocess)."""
+    if not lnk_path or not os.path.isfile(lnk_path):
+        return None
+    try:
+        with open(lnk_path, "rb") as f:
+            blob = f.read(65536)
+    except Exception:
+        return None
+
+    pat = re.compile(r'([A-Za-z]:\\[^\x00\r\n"<>|?*]{1,240}?OFXRBridge(?:Tray)?\.exe)', re.IGNORECASE)
+    for enc in ("latin-1", "utf-16le"):
+        try:
+            decoded = blob.decode(enc, errors="ignore")
+            for m in pat.finditer(decoded):
+                cand = os.path.normpath(m.group(1).strip())
+                if os.path.isfile(cand):
+                    return cand
+        except Exception:
+            continue
+    return None
+
+
+def detect_ofxr_installation(force_refresh: bool = False) -> Dict[str, Any]:
+    """
+    Passively detects whether OFXR Bridge (OFXRBridgeTray.exe / OFXRBridge.exe) is installed on the system,
+    checking saved settings, AppData, Program Files, Desktop/Start Menu shortcuts (.lnk), common drive utility folders,
+    and Windows Uninstall registry keys. Never modifies any file.
+    """
+    global _ofxr_install_cached_result, _ofxr_install_cache_timestamp
+    now = time.time()
+    if (
+        not force_refresh
+        and _ofxr_install_cached_result is not None
+        and (now - _ofxr_install_cache_timestamp) < 15.0
+    ):
+        cached_exe = _ofxr_install_cached_result.get("exe_path") or ""
+        if not cached_exe or os.path.isfile(cached_exe):
+            return _ofxr_install_cached_result
+
+    exe_names = ("OFXRBridgeTray.exe", "OFXRBridge.exe")
+    found_exe: Optional[str] = None
+    appdata_cfg_dir = os.path.expandvars(r"%LOCALAPPDATA%\OFXR Bridge")
+    has_appdata_dir = os.path.isdir(appdata_cfg_dir)
+
+    # 1. Check persisted path in Scenery X settings
+    try:
+        from scanner import get_settings
+        st = get_settings()
+        saved_exe = str(st.get("ofxr_exe_path") or "").strip()
+        if saved_exe and os.path.isfile(saved_exe):
+            found_exe = os.path.normpath(saved_exe)
+    except Exception:
+        pass
+
+    # 2. Check common AppData / Program Files / Desktop / Downloads / Drive Utility locations
+    if not found_exe:
+        candidate_dirs: List[str] = []
+        env_dirs = [
+            os.path.expandvars(r"%LOCALAPPDATA%\OFXR Bridge"),
+            os.path.expandvars(r"%LOCALAPPDATA%\OFXR"),
+            os.path.expandvars(r"%LOCALAPPDATA%\Programs\OFXR Bridge"),
+            os.path.expandvars(r"%LOCALAPPDATA%\Programs\OFXR"),
+            os.path.expandvars(r"%APPDATA%\OFXR Bridge"),
+            os.path.expandvars(r"%PROGRAMFILES%\OFXR Bridge"),
+            os.path.expandvars(r"%PROGRAMFILES%\OFXR"),
+            os.path.expandvars(r"%PROGRAMFILES(X86)%\OFXR Bridge"),
+            os.path.expandvars(r"%USERPROFILE%\Desktop"),
+            os.path.expandvars(r"%USERPROFILE%\Desktop\OFXR"),
+            os.path.expandvars(r"%USERPROFILE%\Desktop\OFXR Bridge"),
+            os.path.expandvars(r"%USERPROFILE%\Downloads\OFXR"),
+            os.path.expandvars(r"%USERPROFILE%\Downloads\OFXR Bridge"),
+        ]
+        candidate_dirs.extend(env_dirs)
+
+        for drv in ("C:", "D:", "E:", "F:"):
+            if not os.path.isdir(drv + "\\"):
+                continue
+            for rel in (
+                "OFXR",
+                "OFXR Bridge",
+                r"MSFS_Utility\OFXR",
+                r"MSFS_Utility\OFXR Bridge",
+                r"MSFS_Utilities\OFXR",
+                r"MSFS Tools\OFXR",
+                r"MSFS_Tools\OFXR",
+                r"Tools\OFXR",
+                r"Utilities\OFXR",
+                r"FlightSim\OFXR",
+            ):
+                candidate_dirs.append(os.path.join(drv + "\\", rel))
+
+        seen_dirs = set()
+        for d in candidate_dirs:
+            if not d:
+                continue
+            nd = os.path.normpath(d)
+            if nd.lower() in seen_dirs:
+                continue
+            seen_dirs.add(nd.lower())
+            if os.path.isdir(nd):
+                for ename in exe_names:
+                    cand = os.path.join(nd, ename)
+                    if os.path.isfile(cand):
+                        found_exe = cand
+                        break
+            if found_exe:
+                break
+
+    # 3. Resolve Desktop & Start Menu *OFXR*.lnk shortcuts (handles portable installs like D:\MSFS_Utility\OFXR)
+    if not found_exe:
+        shortcut_roots = [
+            os.path.expandvars(r"%USERPROFILE%\Desktop"),
+            os.path.expandvars(r"%PUBLIC%\Desktop"),
+            os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs"),
+            os.path.expandvars(r"%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs"),
+        ]
+        for sroot in shortcut_roots:
+            if not sroot or not os.path.isdir(sroot):
+                continue
+            try:
+                lnk_matches = glob.glob(os.path.join(sroot, "*OFXR*.lnk")) + glob.glob(os.path.join(sroot, "*OFXR*", "*.lnk"))
+            except Exception:
+                lnk_matches = []
+            for lnk in lnk_matches:
+                resolved = _extract_ofxr_exe_from_lnk(lnk)
+                if resolved:
+                    found_exe = resolved
+                    break
+            if found_exe:
+                break
+
+    # 4. Shallow wildcard fallback on fixed drives (<Drive>:\*MSFS*\OFXR*\OFXRBridgeTray.exe)
+    if not found_exe:
+        for drv in ("C:", "D:", "E:", "F:"):
+            if not os.path.isdir(drv + "\\"):
+                continue
+            for pat_rel in (r"*OFXR*\OFXRBridgeTray.exe", r"*MSFS*\*OFXR*\OFXRBridgeTray.exe", r"*Sim*\*OFXR*\OFXRBridgeTray.exe"):
+                try:
+                    hits = glob.glob(os.path.join(drv + "\\", pat_rel))
+                    for h in hits:
+                        if os.path.isfile(h):
+                            found_exe = os.path.normpath(h)
+                            break
+                except Exception:
+                    pass
+                if found_exe:
+                    break
+            if found_exe:
+                break
+
+    # 5. Windows Registry Uninstall fallback
+    if not found_exe:
+        uninst_paths = (
+            (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Uninstall"),
+            (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        )
+        for hive, subkey_path in uninst_paths:
+            try:
+                with winreg.OpenKey(hive, subkey_path) as ukey:
+                    idx = 0
+                    while True:
+                        try:
+                            sk_name = winreg.EnumKey(ukey, idx)
+                            idx += 1
+                        except OSError:
+                            break
+                        try:
+                            with winreg.OpenKey(ukey, sk_name) as app_key:
+                                disp_name = ""
+                                try:
+                                    disp_name = str(winreg.QueryValueEx(app_key, "DisplayName")[0] or "")
+                                except OSError:
+                                    pass
+                                if "OFXR" not in disp_name.upper() and "OFXR" not in sk_name.upper():
+                                    continue
+                                for val_name in ("InstallLocation", "DisplayIcon"):
+                                    try:
+                                        raw_v = str(winreg.QueryValueEx(app_key, val_name)[0] or "").strip().strip('"')
+                                    except OSError:
+                                        continue
+                                    if not raw_v:
+                                        continue
+                                    raw_v_clean = raw_v.split(",")[0].strip().strip('"')
+                                    if os.path.isfile(raw_v_clean) and raw_v_clean.lower().endswith(".exe"):
+                                        found_exe = os.path.normpath(raw_v_clean)
+                                        break
+                                    if os.path.isdir(raw_v_clean):
+                                        for ename in exe_names:
+                                            cand = os.path.join(raw_v_clean, ename)
+                                            if os.path.isfile(cand):
+                                                found_exe = os.path.normpath(cand)
+                                                break
+                                    if found_exe:
+                                        break
+                        except OSError:
+                            continue
+                        if found_exe:
+                            break
+            except Exception:
+                continue
+            if found_exe:
+                break
+
+    res = {
+        "installed": bool(found_exe and os.path.isfile(found_exe)),
+        "exe_path": found_exe or "",
+        "config_dir_present": has_appdata_dir,
+    }
+    _ofxr_install_cached_result = res
+    _ofxr_install_cache_timestamp = now
+    return res
+
+
+def launch_ofxr_bridge() -> Dict[str, Any]:
+    """
+    Launches OFXRBridgeTray.exe detached in its own working directory if installed and not already running.
+    """
+    try:
+        from flight_memory_engine import FlightMemoryEngine
+        running, pid = FlightMemoryEngine.is_ofxr_running()
+        if running:
+            inst = detect_ofxr_installation()
+            return {
+                "status": "success",
+                "already_running": True,
+                "ofxr_running": True,
+                "ofxr_pid": pid,
+                "exe_path": inst.get("exe_path", ""),
+                "message": f"OFXR Bridge is already running (PID {pid}).",
+            }
+    except Exception:
+        pass
+
+    inst = detect_ofxr_installation(force_refresh=True)
+    exe_path = str(inst.get("exe_path") or "").strip()
+    if not exe_path or not os.path.isfile(exe_path):
+        return {
+            "status": "error",
+            "ofxr_running": False,
+            "message": "OFXRBridgeTray.exe could not be located on this system.",
+        }
+
+    try:
+        creation_flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        proc = subprocess.Popen(
+            [exe_path],
+            cwd=os.path.dirname(exe_path),
+            creationflags=creation_flags,
+            close_fds=True,
+        )
+        try:
+            from scanner import get_settings, save_settings
+            st = get_settings()
+            if st.get("ofxr_exe_path") != exe_path:
+                st["ofxr_exe_path"] = exe_path
+                save_settings(st)
+        except Exception:
+            pass
+
+        live_running = False
+        live_pid = proc.pid
+        try:
+            from flight_memory_engine import FlightMemoryEngine
+            for _ in range(8):
+                time.sleep(0.15)
+                r_now, p_now = FlightMemoryEngine.is_ofxr_running()
+                if r_now:
+                    live_running = True
+                    live_pid = p_now or live_pid
+                    break
+        except Exception:
+            live_running = True
+
+        return {
+            "status": "success",
+            "already_running": False,
+            "ofxr_running": bool(live_running or live_pid),
+            "ofxr_pid": live_pid,
+            "exe_path": exe_path,
+            "message": "OFXR Bridge launched.",
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "ofxr_running": False,
+            "exe_path": exe_path,
+            "message": f"Failed to launch OFXR Bridge: {e}",
+        }
+
+
 def get_user_cfg_path() -> Optional[str]:
-    """Finds the active UserCfg.opt file for MSFS 2024 or MSFS 2020."""
-    candidate_paths = [
+    """Finds the active UserCfg.opt file, prioritizing the active running simulator edition first."""
+    paths_2024 = [
         os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\UserCfg.opt"),
         os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator 2024\UserCfg.opt"),
+    ]
+    paths_2020 = [
         os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\UserCfg.opt"),
         os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator\UserCfg.opt"),
     ]
+    running_ed = _detect_running_msfs_edition()
+    candidate_paths = (paths_2020 + paths_2024) if running_ed == "2020" else (paths_2024 + paths_2020)
     for p in candidate_paths:
         if os.path.exists(p):
             return p
@@ -1858,7 +2539,7 @@ def detect_network_info(force_refresh: bool = False) -> Dict[str, Any]:
     wifi_signal = None
     if is_wifi:
         try:
-            w_out = subprocess.run(['netsh', 'wlan', 'show', 'interfaces'], capture_output=True, text=True, timeout=1).stdout
+            w_out = subprocess.run(['netsh', 'wlan', 'show', 'interfaces'], capture_output=True, text=True, encoding='oem', errors='replace', creationflags=CREATE_NO_WINDOW, timeout=1).stdout
             sig_match = re.search(r'Signal\s*:\s*(\d+)%', w_out)
             if sig_match:
                 wifi_signal = int(sig_match.group(1))
@@ -1959,6 +2640,9 @@ def restore_user_cfg_backup(backup_target: str, user_cfg_path: Optional[str] = N
     safety_backup = backup_user_cfg(path)
     try:
         shutil.copy2(target_path, path)
+        _record_sceneryx_usercfg_write(path)
+        clear_staged_settings()
+        _notify_live_graphics_sync(clear_all_overrides=True)
         return {
             "status": "success",
             "message": f"Successfully restored UserCfg.opt from {os.path.basename(target_path)}",
@@ -2000,8 +2684,23 @@ def ensure_original_user_cfg_backup(user_cfg_path: Optional[str] = None) -> Opti
         return None
 
 
+_prefer_disk_user_cfg: bool = False
+_last_sceneryx_usercfg_write_mtime: float = 0.0
+
+
+def _record_sceneryx_usercfg_write(path: Optional[str]) -> None:
+    """Records the mtime of UserCfg.opt right after SceneryX writes it so external MSFS exit writes can be detected."""
+    global _last_sceneryx_usercfg_write_mtime
+    if path and os.path.exists(path):
+        try:
+            _last_sceneryx_usercfg_write_mtime = float(os.path.getmtime(path))
+        except Exception:
+            pass
+
+
 def restore_original_user_cfg(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
     """Safely restores the user's original UserCfg.opt configuration from before SceneryX was first run."""
+    global _prefer_disk_user_cfg
     path = user_cfg_path or get_user_cfg_path()
     if not path or not os.path.exists(path):
         return {"status": "error", "message": "UserCfg.opt path not detected."}
@@ -2017,8 +2716,11 @@ def restore_original_user_cfg(user_cfg_path: Optional[str] = None) -> Dict[str, 
     safety_backup = backup_user_cfg(path)
     try:
         shutil.copy2(original_path, path)
+        _record_sceneryx_usercfg_write(path)
+        _prefer_disk_user_cfg = True
         clear_staged_settings()
         set_active_profile_id("")
+        _notify_live_graphics_sync(clear_all_overrides=True)
         return {
             "status": "success",
             "message": "Original UserCfg.opt configuration restored successfully.",
@@ -2110,8 +2812,30 @@ def cleanup_legacy_profiles(profiles_dir: str):
                 pass
 
 
+def _is_active_profile_applied_to_disk() -> bool:
+    """Returns True only if a custom profile has been explicitly applied/saved to UserCfg.opt on disk."""
+    profiles_dir = get_custom_profiles_dir()
+    state_file = os.path.join(profiles_dir, "active_profile.json")
+    if not os.path.exists(state_file):
+        return False
+    try:
+        with open(state_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return False
+        active_id = str(data.get("active_id") or "").strip()
+        if not active_id:
+            return False
+        if "applied_to_disk" in data:
+            return bool(data.get("applied_to_disk"))
+        return True
+    except Exception:
+        return False
+
+
 def get_active_profile_id() -> str:
-    """Returns the ID of the currently active profile. If none active, defaults to newest."""
+    """Returns the ID of the currently active profile. If none active, defaults to newest without touching UserCfg.opt."""
+    global _prefer_disk_user_cfg
     profiles_dir = get_custom_profiles_dir()
     cleanup_legacy_profiles(profiles_dir)
 
@@ -2121,6 +2845,8 @@ def get_active_profile_id() -> str:
             with open(state_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
                 active_id = data.get("active_id", "")
+                if data.get("applied_to_disk") is False:
+                    _prefer_disk_user_cfg = True
                 if active_id:
                     target_file = os.path.join(profiles_dir, f"{active_id}.profile.json")
                     if os.path.exists(target_file):
@@ -2130,24 +2856,29 @@ def get_active_profile_id() -> str:
 
     all_profiles = glob.glob(os.path.join(profiles_dir, "*.profile.json"))
     if all_profiles:
+        _prefer_disk_user_cfg = True
         std_2d = os.path.join(profiles_dir, "profile_2d_display_standard.profile.json")
         if os.path.exists(std_2d):
-            set_active_profile_id("profile_2d_display_standard")
+            set_active_profile_id("profile_2d_display_standard", applied_to_disk=False)
             return "profile_2d_display_standard"
         newest = max(all_profiles, key=os.path.getmtime)
         base = os.path.basename(newest)
         newest_id = base[:-len(".profile.json")]
-        set_active_profile_id(newest_id)
+        set_active_profile_id(newest_id, applied_to_disk=False)
         return newest_id
     return ""
 
 
-def set_active_profile_id(profile_id: str):
+def set_active_profile_id(profile_id: str, applied_to_disk: bool = True):
     profiles_dir = get_custom_profiles_dir()
     state_file = os.path.join(profiles_dir, "active_profile.json")
     try:
         with open(state_file, "w", encoding="utf-8") as f:
-            json.dump({"active_id": profile_id, "updated_at": datetime.now().isoformat()}, f, indent=2)
+            json.dump({
+                "active_id": profile_id,
+                "applied_to_disk": bool(applied_to_disk and bool(profile_id)),
+                "updated_at": datetime.now().isoformat()
+            }, f, indent=2)
     except Exception:
         pass
 
@@ -2161,7 +2892,7 @@ def get_recommended_texture_settings(vram_gb: float, flight_profile: str = "LINE
     based on detected GPU VRAM capacity (in GB) and flight profile ('LINER' or 'GA').
     """
     vram = float(vram_gb or 0.0)
-    if vram >= 20.0:
+    if vram >= 22.0:
         tex_2d_liner = "High"
         tex_2d_ga = "Ultra"
         tex_vr_liner = "Medium"
@@ -2171,7 +2902,7 @@ def get_recommended_texture_settings(vram_gb: float, flight_profile: str = "LINE
         tex_2d_liner = "High"
         tex_2d_ga = "Ultra"
         tex_vr_liner = "Medium"
-        tex_vr_ga = "High"
+        tex_vr_ga = "Medium"
         terrain_detail = "HIGH"
     elif vram >= 11.0:
         tex_2d_liner = "Medium"
@@ -2202,16 +2933,18 @@ def get_recommended_cpu_ram_settings(
     cpu_info: Dict[str, Any],
     ram_gb: float,
     flight_profile: str = "LINER",
+    vram_gb: float = 16.0,
 ) -> Dict[str, Any]:
     """
     Returns calibrated CPU & System RAM-bound MSFS settings (Terrain LOD, Object LOD,
     and Offscreen Terrain Pre-Caching) based on detected CPU architecture (cores,
-    threads, 3D V-Cache) and Total System RAM capacity (in GB).
+    threads, 3D V-Cache), Total System RAM capacity (in GB), and GPU VRAM budget.
     """
     cpu_name = str((cpu_info or {}).get("name") or "").upper()
     cores = int((cpu_info or {}).get("cores") or 0)
     threads = int((cpu_info or {}).get("threads") or 0)
     ram = float(ram_gb or 0.0)
+    vram = float(vram_gb or 16.0)
 
     is_x3d = bool((cpu_info or {}).get("is_x3d")) or ("X3D" in cpu_name)
     is_flagship_cpu = (
@@ -2228,7 +2961,7 @@ def get_recommended_cpu_ram_settings(
 
     # 1. Calibrate 2D & VR Terrain LOD (TLOD) and Object LOD (OLOD) across CPU + System RAM tiers
     if ram >= 60.0:
-        # 64GB+ System RAM: unrestricted terrain & scenery streaming buffer
+        # 64GB+ System RAM: unrestricted terrain & scenery streaming buffer (Ultra Pre-Caching targets 24GB VRAM)
         if is_flagship_cpu:
             tlod_2d_liner, olod_2d_liner = 150, 140
             tlod_2d_ga, olod_2d_ga = 200, 150
@@ -2244,7 +2977,8 @@ def get_recommended_cpu_ram_settings(
             tlod_2d_ga, olod_2d_ga = 135, 120
             tlod_vr_liner, olod_vr_liner = 85, 90
             tlod_vr_ga, olod_vr_ga = 105, 100
-        offscreen_precaching = "Ultra"
+        offscreen_precaching = "Ultra" if vram >= 22.0 else "High"
+        offscreen_precaching_vr = "Ultra" if vram >= 22.0 else "High"
 
     elif ram >= 28.0:
         # 32GB–48GB System RAM: sweet-spot capacity for complex airliners & dense hubs
@@ -2263,7 +2997,8 @@ def get_recommended_cpu_ram_settings(
             tlod_2d_ga, olod_2d_ga = 125, 115
             tlod_vr_liner, olod_vr_liner = 85, 85
             tlod_vr_ga, olod_vr_ga = 100, 100
-        offscreen_precaching = "Ultra" if is_flagship_cpu else "High"
+        offscreen_precaching = "Ultra" if (is_flagship_cpu and vram >= 22.0) else "High"
+        offscreen_precaching_vr = "High"
 
     elif ram >= 14.0:
         # 16GB–24GB System RAM: RAM-constrained streaming buffer — cap TLOD/OLOD to prevent pagefile stutters
@@ -2278,6 +3013,7 @@ def get_recommended_cpu_ram_settings(
             tlod_vr_liner, olod_vr_liner = 75, 75
             tlod_vr_ga, olod_vr_ga = 90, 90
         offscreen_precaching = "Medium"
+        offscreen_precaching_vr = "Medium"
 
     else:
         # <= 12GB System RAM: strict memory budget
@@ -2286,6 +3022,7 @@ def get_recommended_cpu_ram_settings(
         tlod_vr_liner, olod_vr_liner = 65, 65
         tlod_vr_ga, olod_vr_ga = 80, 80
         offscreen_precaching = "Low"
+        offscreen_precaching_vr = "Low"
 
     is_liner = str(flight_profile or "LINER").strip().upper() != "GA"
     return {
@@ -2302,6 +3039,7 @@ def get_recommended_cpu_ram_settings(
         "tlod_vr_ga": tlod_vr_ga,
         "olod_vr_ga": olod_vr_ga,
         "offscreen_precaching": offscreen_precaching,
+        "offscreen_precaching_vr": offscreen_precaching_vr,
         "cpu_tier": "FLAGSHIP" if is_flagship_cpu else ("HIGH" if is_mid_high_cpu else "ENTRY"),
         "ram_tier": "64GB+" if ram >= 60.0 else ("32GB" if ram >= 28.0 else ("16GB" if ram >= 14.0 else "LOW_RAM")),
     }
@@ -2365,16 +3103,17 @@ def _update_adapter_in_cfg_content(content: str, gpu_name: str) -> str:
     )
 
 
-def sync_hardware_profile_on_boot(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
+def sync_hardware_profile_on_boot(user_cfg_path: Optional[str] = None, apply_to_user_cfg: bool = False) -> Dict[str, Any]:
     """
     Runs on EVERY application startup:
     1. Performs an ultra-lightweight hardware scan (<1ms via Windows Registry + WMI COM + GlobalMemoryStatusEx).
     2. Compares the detected hardware (GPU model, 64-bit VRAM capacity, CPU, and Total System RAM) against the cached profile.
-    3. If a hardware change is detected (e.g., swapping an 8GB GPU for a 16GB GPU, upgrading 16GB RAM to 32GB, or swapping CPUs)
-       or cache is missing/stale, overwrites the cached hardware specs, invalidates in-memory caches, and recalibrates
-       both standard profiles and the active profile (Texture Resolution, Terrain LOD, Object LOD, Offscreen Pre-Caching) automatically.
+    3. If a hardware change is detected or cache is missing/stale, updates cached hardware specs and standard profile templates
+       in %APPDATA%\\SceneryX WITHOUT modifying UserCfg.opt on disk unless apply_to_user_cfg=True is explicitly requested.
     """
-    global _cached_gpu_info, _cached_hardware_specs, _last_boot_hardware_sync
+    global _cached_gpu_info, _cached_hardware_specs, _last_boot_hardware_sync, _prefer_disk_user_cfg
+    if not _is_active_profile_applied_to_disk():
+        _prefer_disk_user_cfg = True
     t0 = time.perf_counter()
 
     cpu = detect_cpu_info()
@@ -2519,9 +3258,9 @@ def sync_hardware_profile_on_boot(user_cfg_path: Optional[str] = None) -> Dict[s
             except Exception as e:
                 print(f"[HardwareSync] Warning updating profile '{os.path.basename(pfile)}': {e}")
 
-        # If UserCfg.opt exists and active profile was updated, also sync UserCfg.opt immediately
+        # Only touch UserCfg.opt on disk if apply_to_user_cfg=True is explicitly requested
         cfg_path = user_cfg_path or get_user_cfg_path()
-        if active_file and os.path.exists(active_file) and cfg_path and os.path.exists(cfg_path) and not has_staged_settings():
+        if apply_to_user_cfg and active_file and os.path.exists(active_file) and cfg_path and os.path.exists(cfg_path) and not has_staged_settings():
             try:
                 with open(active_file, "r", encoding="utf-8", errors="ignore") as af:
                     active_content = (json.load(af) or {}).get("content", "")
@@ -2579,6 +3318,7 @@ def sync_hardware_profile_on_boot(user_cfg_path: Optional[str] = None) -> Dict[s
 
 def ensure_active_profile_applied(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
     """Ensures that hardware changes are synced and the active profile is strictly applied to UserCfg.opt on disk."""
+    global _prefer_disk_user_cfg
     if has_staged_settings():
         return {"status": "skipped", "message": "Unsaved staged settings present."}
     path = user_cfg_path or get_user_cfg_path()
@@ -2588,6 +3328,39 @@ def ensure_active_profile_applied(user_cfg_path: Optional[str] = None) -> Dict[s
 
     if not path or not os.path.exists(path):
         return {"status": "error", "message": "UserCfg.opt not found on system.", "hardware_sync": hw_sync}
+
+    # Never overwrite UserCfg.opt externally while MSFS is running (MSFS ignores it and overwrites on exit)
+    if _is_msfs_running_now():
+        return {
+            "status": "skipped",
+            "msfs_running": True,
+            "message": "MSFS is currently running — skipping external UserCfg.opt overwrite.",
+            "hardware_sync": hw_sync
+        }
+
+    # Preserve disk UserCfg.opt if user reloaded from disk or if MSFS updated UserCfg.opt on exit during this session
+    if _prefer_disk_user_cfg:
+        return {
+            "status": "skipped",
+            "prefer_disk": True,
+            "message": "Disk UserCfg.opt state active — skipping profile overwrite.",
+            "hardware_sync": hw_sync
+        }
+
+    if _last_sceneryx_usercfg_write_mtime > 0.0:
+        try:
+            disk_mtime = float(os.path.getmtime(path))
+            if disk_mtime > (_last_sceneryx_usercfg_write_mtime + 1.5):
+                _prefer_disk_user_cfg = True
+                return {
+                    "status": "skipped",
+                    "prefer_disk": True,
+                    "external_update_detected": True,
+                    "message": "External UserCfg.opt update detected (MSFS exit) — preserving disk UserCfg.opt.",
+                    "hardware_sync": hw_sync
+                }
+        except Exception:
+            pass
 
     profiles_dir = get_custom_profiles_dir()
     cleanup_legacy_profiles(profiles_dir)
@@ -2623,6 +3396,7 @@ def ensure_active_profile_applied(user_cfg_path: Optional[str] = None) -> Dict[s
         else:
             print(f"[Optimizer] Active profile '{pdata.get('name')}' is already synchronized with UserCfg.opt.")
 
+        _record_sceneryx_usercfg_write(path)
         set_active_profile_id(active_id)
         clear_staged_settings()
         return {
@@ -2666,7 +3440,7 @@ def get_custom_profiles() -> List[Dict[str, Any]]:
 
     if profiles and not any(p.get("is_active") for p in profiles):
         profiles[0]["is_active"] = True
-        set_active_profile_id(profiles[0].get("id", ""))
+        set_active_profile_id(profiles[0].get("id", ""), applied_to_disk=False)
     return profiles
 
 
@@ -2703,18 +3477,30 @@ def check_profile_changes(profile_id: str, user_cfg_path: Optional[str] = None) 
     try:
         with open(profile_file, "r", encoding="utf-8", errors="ignore") as f:
             pdata = json.load(f)
+        raw_prof = pdata.get("content") or ""
         if not has_staged_settings():
+            if _prefer_disk_user_cfg or not _is_active_profile_applied_to_disk():
+                disk_content = get_current_staged_content(user_cfg_path)
+                has_changes = bool(disk_content) and (_normalize_cfg_lines(raw_prof) != _normalize_cfg_lines(disk_content))
+                return {
+                    "status": "success",
+                    "has_changes": has_changes,
+                    "profile_id": profile_id,
+                    "profile_name": pdata.get("name", "")
+                }
             return {
                 "status": "success",
                 "has_changes": False,
                 "profile_id": profile_id,
                 "profile_name": pdata.get("name", "")
             }
-        raw_prof = pdata.get("content") or ""
-        staged_prof = raw_prof
-        for m, staged in _staged_user_cfg_settings.items():
-            for k, v in staged.items():
-                staged_prof = apply_setting_to_content(staged_prof, m, k, v)
+        if _prefer_disk_user_cfg or not _is_active_profile_applied_to_disk():
+            staged_prof = get_current_staged_content(user_cfg_path) or raw_prof
+        else:
+            staged_prof = raw_prof
+            for m, staged in _staged_user_cfg_settings.items():
+                for k, v in staged.items():
+                    staged_prof = apply_setting_to_content(staged_prof, m, k, v)
         has_changes = (_normalize_cfg_lines(raw_prof) != _normalize_cfg_lines(staged_prof))
         return {
             "status": "success",
@@ -2786,6 +3572,7 @@ def rename_custom_profile(profile_id: str, new_name: str) -> Dict[str, Any]:
 
 def save_custom_profile(profile_name: str, overwrite_id: Optional[str] = None, user_cfg_path: Optional[str] = None, mode: Optional[str] = None) -> Dict[str, Any]:
     """Saves current settings as a profile named cleanly on disk, or overwrites an existing profile."""
+    global _prefer_disk_user_cfg
     path = user_cfg_path or get_user_cfg_path()
     if not path or not os.path.exists(path):
         return {"status": "error", "message": "UserCfg.opt not found."}
@@ -2863,12 +3650,15 @@ def save_custom_profile(profile_name: str, overwrite_id: Optional[str] = None, u
         # Also write the updated content directly to UserCfg.opt so saving a profile applies it immediately
         with open(path, "w", encoding="utf-8") as f_cfg:
             f_cfg.write(content)
+        _prefer_disk_user_cfg = False
+        _record_sceneryx_usercfg_write(path)
 
         # Mark as active
         set_active_profile_id(profile_id)
 
         # Clear staged overrides now saved
         clear_staged_settings()
+        _notify_live_graphics_sync(clear_all_overrides=True)
 
         # Resynchronize live MSFS memory and Smart LOD controller setpoints if active
         try:
@@ -2889,6 +3679,7 @@ def save_custom_profile(profile_name: str, overwrite_id: Optional[str] = None, u
 
 def activate_custom_profile(profile_id: str, user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
     """Immediately activates a saved custom profile by writing its content to MSFS UserCfg.opt."""
+    global _prefer_disk_user_cfg
     path = user_cfg_path or get_user_cfg_path()
     if not path or not os.path.exists(path):
         return {"status": "error", "message": "UserCfg.opt not found."}
@@ -2924,9 +3715,12 @@ def activate_custom_profile(profile_id: str, user_cfg_path: Optional[str] = None
 
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
+        _prefer_disk_user_cfg = False
+        _record_sceneryx_usercfg_write(path)
 
         set_active_profile_id(profile_id)
         clear_staged_settings()
+        _notify_live_graphics_sync(clear_all_overrides=True)
 
         # Synchronize OFXR Frame Generation mode if defined in profile
         if "ofxr_mode" in profile_data:
@@ -3009,33 +3803,90 @@ def delete_custom_profile(profile_id: str) -> Dict[str, Any]:
 
 
 def apply_staged_user_cfg_to_disk(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
-    """Writes all currently staged settings directly to UserCfg.opt on disk."""
+    """Creates a timestamped backup and writes all currently staged sandbox settings atomically to UserCfg.opt on disk."""
     path = user_cfg_path or get_user_cfg_path()
     if not path or not os.path.exists(path):
         return {"status": "error", "message": "UserCfg.opt not found on system."}
 
-    global _staged_user_cfg_settings
+    global _staged_user_cfg_settings, _prefer_disk_user_cfg
     try:
         with open(path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
 
         ensure_original_user_cfg_backup(path)
+        backup_path = backup_user_cfg(path)
 
+        staged_keys_seen = set()
         for m, staged in _staged_user_cfg_settings.items():
             for k, v in staged.items():
+                staged_keys_seen.add((m, k))
                 content = apply_setting_to_content(content, m, k, v)
 
         with open(path, "w", encoding="utf-8") as f:
             f.write(content)
 
+        _prefer_disk_user_cfg = True
+        _record_sceneryx_usercfg_write(path)
         clear_staged_settings()
         set_active_profile_id("")
+        _notify_live_graphics_sync(clear_all_overrides=True)
 
         return {
             "status": "success",
-            "message": "All current graphics settings successfully applied directly to UserCfg.opt!",
+            "message": "All pending graphics settings applied to UserCfg.opt!",
             "path": path,
+            "applied_count": len(staged_keys_seen),
+            "backup_created": os.path.basename(backup_path) if backup_path else "",
+            "backup_path": backup_path or "",
             "profiles": get_custom_profiles()
+        }
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+
+def get_msfs_graphics_runtime_status(force_optishade_refresh: bool = False) -> Dict[str, Any]:
+    """Returns live MSFS process running state, OptiShade passive detection status, and UserCfg.opt metadata."""
+    ed = _detect_running_msfs_edition()
+    msfs_running = (ed is not None)
+    msfs_exe_name = "FlightSimulator2024.exe" if ed == "2024" else ("FlightSimulator.exe" if ed == "2020" else "")
+    path = get_user_cfg_path()
+    mtime = 0.0
+    if path and os.path.exists(path):
+        try:
+            mtime = float(os.path.getmtime(path))
+        except Exception:
+            mtime = 0.0
+    optishade = detect_optishade_status(force_refresh=force_optishade_refresh)
+    return {
+        "status": "success",
+        "msfs_running": msfs_running,
+        "msfs_edition": ed,
+        "msfs_exe_name": msfs_exe_name,
+        "optishade": optishade,
+        "user_cfg_path": path or "",
+        "user_cfg_mtime": mtime,
+        "prefer_disk": bool(_prefer_disk_user_cfg)
+    }
+
+
+def reload_msfs_user_cfg(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
+    """Discards unsaved in-memory staged overrides and reloads graphics values directly from UserCfg.opt on disk."""
+    global _prefer_disk_user_cfg
+    path = user_cfg_path or get_user_cfg_path()
+    if not path or not os.path.exists(path):
+        return {"status": "error", "message": "UserCfg.opt not found on system."}
+
+    try:
+        clear_staged_settings()
+        _prefer_disk_user_cfg = True
+        _record_sceneryx_usercfg_write(path)
+        _notify_live_graphics_sync(clear_all_overrides=True)
+        rt = get_msfs_graphics_runtime_status(force_optishade_refresh=True)
+        return {
+            "status": "success",
+            "message": "UserCfg.opt reloaded from disk.",
+            "path": path,
+            **rt
         }
     except Exception as e:
         return {"status": "error", "message": str(e)}
@@ -3174,11 +4025,69 @@ def update_sub_block_setting(content: str, mode: str, block_name: str, pattern: 
 
 
 _staged_user_cfg_settings: Dict[str, Dict[str, Any]] = {"2D": {}, "VR": {}}
+_last_desktop_graphics_mode: Optional[str] = None
+
+_DESKTOP_KEY_TO_INGAME_PIN_KEY: Dict[str, str] = {
+    "max_frame_rate": "max_fps",
+    "targetframerate": "max_fps",
+    "targetframeratevr": "max_fps",
+    "volumetric_clouds": "clouds",
+    "offscreen_precaching": "precaching",
+    "terrain_shadows": "terrain_shadows",
+    "buildings": "buildings",
+    "trees": "trees",
+    "plants": "plants",
+    "grass": "grass",
+}
+
+
+def get_last_desktop_graphics_mode() -> Optional[str]:
+    return _last_desktop_graphics_mode
+
+
+def _notify_live_graphics_sync(changed_key: Optional[str] = None, clear_all_overrides: bool = False):
+    """Notifies In-Game Panel / Smart LOD caches immediately when Desktop graphics settings change."""
+    try:
+        import flight_lod_controller
+        mapped_key = _DESKTOP_KEY_TO_INGAME_PIN_KEY.get(str(changed_key or "").strip().lower()) if changed_key else None
+        if hasattr(flight_lod_controller, "notify_desktop_graphics_updated"):
+            flight_lod_controller.notify_desktop_graphics_updated(
+                changed_key=mapped_key,
+                clear_all_overrides=clear_all_overrides
+            )
+    except Exception:
+        pass
+    try:
+        import flight_remote_server
+        if hasattr(flight_remote_server, "invalidate_active_highlights_cache"):
+            flight_remote_server.invalidate_active_highlights_cache()
+    except Exception:
+        pass
+
+
+_COMMON_SYNC_SETTING_KEYS = {
+    'vsync', 'vsync_interval', 'resolution', 'fullscreenresolution', 'anisotropic_filtering', 'maxanisotropy',
+    'aircraft_traffic_quantity', 'aircraft_traffic_variety', 'parked_aircraft_quantity', 'parked_aircraft_variety',
+    'airport_services_quantity', 'airport_services_variety', 'road_traffic', 'sea_traffic',
+    'characters_quantity', 'characters_variety', 'characters_quality', 'fauna_density', 'seatbelt_visibility'
+}
 
 
 def stage_msfs_setting(mode: str, setting_key: str, new_value: Any) -> Dict[str, Any]:
-    global _staged_user_cfg_settings
+    global _staged_user_cfg_settings, _last_desktop_graphics_mode
+    if str(setting_key).strip() == "ofxr_frame_gen":
+        try:
+            from scanner import get_settings, save_settings
+            st = get_settings()
+            st["ofxr_mode"] = str(new_value).upper()
+            save_settings(st)
+        except Exception:
+            pass
+        return {"status": "success", "staged": False, "external_runtime": True, "setting_key": setting_key, "new_value": new_value}
+
     mode = (mode or '2D').upper()
+    if mode in ('2D', 'VR'):
+        _last_desktop_graphics_mode = mode
     if mode == 'COMMON':
         for m in ['2D', 'VR']:
             if m not in _staged_user_cfg_settings:
@@ -3190,13 +4099,7 @@ def stage_msfs_setting(mode: str, setting_key: str, new_value: Any) -> Dict[str,
         _staged_user_cfg_settings[mode][setting_key] = new_value
 
     # Synchronize globally shared settings across both 2D and VR modes
-    common_sync_keys = [
-        'vsync', 'vsync_interval', 'resolution', 'fullscreenresolution', 'texture_resolution', 'texture', 'anisotropic_filtering', 'maxanisotropy',
-        'aircraft_traffic_quantity', 'aircraft_traffic_variety', 'parked_aircraft_quantity', 'parked_aircraft_variety',
-        'airport_services_quantity', 'airport_services_variety', 'road_traffic', 'sea_traffic',
-        'characters_quantity', 'characters_variety', 'characters_quality', 'fauna_density', 'seatbelt_visibility'
-    ]
-    if str(setting_key).lower() in common_sync_keys:
+    if str(setting_key).lower() in _COMMON_SYNC_SETTING_KEYS:
         for m in ['2D', 'VR']:
             if m not in _staged_user_cfg_settings:
                 _staged_user_cfg_settings[m] = {}
@@ -3205,12 +4108,98 @@ def stage_msfs_setting(mode: str, setting_key: str, new_value: Any) -> Dict[str,
     return {"status": "success", "staged": True, "setting_key": setting_key, "new_value": new_value}
 
 
+def unstage_msfs_setting(mode: str, setting_key: str) -> Dict[str, Any]:
+    """Restores a single sandboxed setting back to its current UserCfg.opt value on disk."""
+    global _staged_user_cfg_settings
+    mode_up = (mode or '2D').upper()
+    key_str = str(setting_key or '').strip()
+    if mode_up == 'COMMON' or key_str.lower() in _COMMON_SYNC_SETTING_KEYS:
+        for m in ('2D', 'VR'):
+            if m in _staged_user_cfg_settings:
+                _staged_user_cfg_settings[m].pop(key_str, None)
+    else:
+        if mode_up in _staged_user_cfg_settings:
+            _staged_user_cfg_settings[mode_up].pop(key_str, None)
+    return {"status": "success", "reset": True, "mode": mode_up, "setting_key": key_str}
+
+
+def reset_all_staged_msfs_settings() -> Dict[str, Any]:
+    """Discards all unapplied sandbox changes without modifying UserCfg.opt on disk."""
+    clear_staged_settings()
+    return {"status": "success", "reset_all": True, "message": "All unapplied changes reset to current UserCfg.opt."}
+
+
 def clear_staged_settings(mode: Optional[str] = None):
     global _staged_user_cfg_settings
     if mode:
         _staged_user_cfg_settings[mode.upper()] = {}
     else:
         _staged_user_cfg_settings = {"2D": {}, "VR": {}}
+
+
+def parse_nb_frames_to_generate(val: Any) -> str:
+    """Parses a Multi-Frame Generation UI label or raw UserCfg.opt token without clamping higher values (2X, 3X, 4X+)."""
+    s = str(val if val is not None else "").strip()
+    if not s:
+        return "1"
+    s_up = s.upper()
+    if s_up in ("OFF", "NONE", "INACTIVE", "0") or s_up.startswith("OFF ") or s_up.startswith("OFF("):
+        return "0"
+    m_lead = re.match(r'^(\d+)\s*\(', s_up)
+    if m_lead:
+        return str(max(0, int(m_lead.group(1))))
+    m_mult = re.match(r'^(\d+)\s*X\b', s_up)
+    if m_mult:
+        mult_n = int(m_mult.group(1))
+        return "0" if mult_n <= 1 else str(mult_n - 1)
+    if s.isdigit():
+        return str(int(s))
+    m_any = re.search(r'(\d+)', s)
+    if m_any:
+        return str(int(m_any.group(1)))
+    return "1"
+
+
+def format_nb_frames_to_generate(raw_mult: Any, fg_active: bool = True) -> str:
+    """Formats NBFramesToGenerate ('1' -> '2X — 1 generated frame per native', '2' -> '3X — 2 generated frames per native', '3' -> '4X — 3 generated frames per native') without clamping."""
+    if not fg_active:
+        return "OFF (Inactive)"
+    parsed = parse_nb_frames_to_generate(raw_mult)
+    if parsed == "0":
+        return "OFF (Inactive)"
+    try:
+        n_gen = int(parsed)
+    except Exception:
+        n_gen = 1
+    if n_gen <= 0:
+        return "OFF (Inactive)"
+    frame_word = "frame" if n_gen == 1 else "frames"
+    return f"{n_gen + 1}X — {n_gen} generated {frame_word} per native"
+
+
+def resolve_user_cfg_aa_label(aa_raw: Any, dlss_raw: Any = "QUALITY") -> str:
+    """Resolves MSFS 2020/2024 AntiAliasing + DLSSMode tokens cleanly (preserving DLAA when AntiAliasing=DLSS & DLSSMode=DLAA)."""
+    aa_up = str(aa_raw or "TAA").strip().upper()
+    dlss_up = str(dlss_raw or "QUALITY").strip().upper()
+    if "DLAA" in aa_up or ("DLSS" in aa_up and dlss_up == "DLAA"):
+        return "DLAA"
+    if "DLSS" in aa_up:
+        dlss_label_map = {
+            "QUALITY": "Quality",
+            "BALANCED": "Balanced",
+            "PERFORMANCE": "Performance",
+            "ULTRA_PERFORMANCE": "Ultra Performance",
+            "AUTO": "Auto",
+        }
+        d_mode = dlss_label_map.get(dlss_up, "Quality")
+        return f"DLSS ({d_mode})"
+    if "FSR" in aa_up:
+        return "AMD FSR 2"
+    if "FXAA" in aa_up:
+        return "FXAA"
+    if aa_up in ("NONE", "OFF", "0"):
+        return "OFF"
+    return "TAA"
 
 
 def apply_setting_to_content(content: str, mode: str, setting_key: str, new_value: Any) -> str:
@@ -3257,19 +4246,40 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
         else:
             content = re.sub(r'(\}\s*\{Graphics)', rf'\tFrameLimiter {limiter_val}\n\1', content, count=1)
 
-    # 3. Frame Generation
+    # 3. Frame Generation Technology
     elif setting_key in ['frame_generation', 'FrameGeneration']:
         k = 'FrameGeneration' if mode == '2D' else 'FrameGenerationVR'
-        clean_val = 'DLSSG' if 'DLSSG' in str(new_value).upper() else ('FSR3' if 'FSR3' in str(new_value).upper() else 'NONE')
-        content = re.sub(rf'({k}\s+)[^\r\n]+', rf'\g<1>{clean_val}', content, flags=re.IGNORECASE)
+        val_up = str(new_value).upper()
+        clean_val = 'DLSSG' if 'DLSSG' in val_up else ('FSR3' if ('FSR3' in val_up or 'FSR 3' in val_up) else 'NONE')
+        if re.search(rf'({k}\s+)[^\r\n]+', content, flags=re.IGNORECASE):
+            content = re.sub(rf'({k}\s+)[^\r\n]+', rf'\g<1>{clean_val}', content, flags=re.IGNORECASE)
+        else:
+            v_start = content.find('{Video')
+            if v_start != -1:
+                v_end = content.find('}', v_start)
+                if v_end != -1:
+                    content = content[:v_end] + f"\t{k} {clean_val}\n" + content[v_end:]
+        # Ensure NBFramesToGenerate is at least 1 (2X) if Frame Generation is enabled while NBFramesToGenerate was 0
+        if clean_val in ('DLSSG', 'FSR3'):
+            k_nb = 'NBFramesToGenerate' if mode == '2D' else 'NBFramesToGenerateVR'
+            m_nb = re.search(rf'{k_nb}\s+(\d+)', content, flags=re.IGNORECASE)
+            if m_nb and m_nb.group(1) == '0':
+                content = re.sub(rf'({k_nb}\s+)0\b', r'\g<1>1', content, flags=re.IGNORECASE)
 
-    # 3b. Framerate Multiplier
+    # 3b. Multi-Frame Generation Multiplier (Preserves 2X / 3X / 4X+ without clamping)
     elif setting_key in ['framerate_multiplier', 'NBFramesToGenerate']:
         k = 'NBFramesToGenerate' if mode == '2D' else 'NBFramesToGenerateVR'
-        clean_val = '0' if any(x in str(new_value).upper() for x in ['OFF', 'INACTIVE', '0']) else '1'
-        content = re.sub(rf'({k}\s+)[^\r\n]+', rf'\g<1>{clean_val}', content, flags=re.IGNORECASE)
+        clean_val = parse_nb_frames_to_generate(new_value)
+        if re.search(rf'({k}\s+)[^\r\n]+', content, flags=re.IGNORECASE):
+            content = re.sub(rf'({k}\s+)[^\r\n]+', rf'\g<1>{clean_val}', content, flags=re.IGNORECASE)
+        else:
+            v_start = content.find('{Video')
+            if v_start != -1:
+                v_end = content.find('}', v_start)
+                if v_end != -1:
+                    content = content[:v_end] + f"\t{k} {clean_val}\n" + content[v_end:]
 
-    # 4. V-Sync (Shared)
+    # 4. V-Sync (Shared — strictly decoupled from TargetFrameRate / FrameLimiter)
     elif str(setting_key).lower() in ['vsync']:
         clean_val = '1' if str(new_value).strip().upper() in ['1', 'ON', 'TRUE'] else '0'
         if re.search(r'(VSync\s+)[^\r\n]+', content, flags=re.IGNORECASE):
@@ -3281,7 +4291,7 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
                 if v_end != -1:
                     content = content[:v_end] + f"\tVSync {clean_val}\n" + content[v_end:]
 
-    # 4b. V-Sync Interval (Shared)
+    # 4b. V-Sync Interval (Legacy MSFS 2020 only — never injected into MSFS 2024 and never overwrites TargetFrameRate/FrameLimiter)
     elif str(setting_key).lower() in ['vsync_interval', 'vsyncinterval']:
         v_str = str(new_value).upper()
         if '100' in v_str or '1/1' in v_str or v_str == '1':
@@ -3295,29 +4305,8 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
         else:
             interval_val = '2'
 
-        try:
-            disp_info = detect_display_info()
-            screen_hz = int(disp_info.get("refresh_rate_int", 60))
-        except Exception:
-            screen_hz = 60
-        target_fps = max(15, screen_hz // int(interval_val))
-
         if re.search(r'(VSyncInterval\s+)[^\r\n]+', content, flags=re.IGNORECASE):
             content = re.sub(r'(VSyncInterval\s+)[^\r\n]+', rf'\g<1>{interval_val}', content, flags=re.IGNORECASE)
-        else:
-            v_start = content.find('{Video')
-            if v_start != -1:
-                v_end = content.find('}', v_start)
-                if v_end != -1:
-                    content = content[:v_end] + f"\tVSyncInterval {interval_val}\n" + content[v_end:]
-
-        # When V-Sync is ON, synchronize TargetFrameRate & FrameLimiter
-        m_vsync = re.search(r'VSync\s+(\d+)', content, re.IGNORECASE)
-        if m_vsync and m_vsync.group(1) == '1':
-            if re.search(r'(TargetFrameRate\s+)[^\r\n]+', content, flags=re.IGNORECASE):
-                content = re.sub(r'(TargetFrameRate\s+)[^\r\n]+', rf'\g<1>{target_fps}', content, flags=re.IGNORECASE)
-            if re.search(r'(FrameLimiter\s+)[^\r\n]+', content, flags=re.IGNORECASE):
-                content = re.sub(r'(FrameLimiter\s+)[^\r\n]+', rf'\g<1>{target_fps}', content, flags=re.IGNORECASE)
 
     # 5. Dynamic Settings
     elif setting_key in ['dynamic_settings', 'DynamicSettings']:
@@ -3336,12 +4325,16 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
         k_aa = 'AntiAliasing' if mode == '2D' else 'AntiAliasingVR'
         k_dlss = 'DLSSMode' if mode == '2D' else 'DLSSModeVR'
         val_upper = str(new_value).upper()
-        if 'DLSS' in val_upper:
+        if 'DLSS' in val_upper and 'DLAA' not in val_upper:
             aa_mode = 'DLSS'
-            if 'PERFORMANCE' in val_upper:
+            if 'ULTRA' in val_upper and 'PERFORMANCE' in val_upper:
+                dlss_mode = 'ULTRA_PERFORMANCE'
+            elif 'PERFORMANCE' in val_upper:
                 dlss_mode = 'PERFORMANCE'
             elif 'BALANCED' in val_upper:
                 dlss_mode = 'BALANCED'
+            elif 'AUTO' in val_upper:
+                dlss_mode = 'AUTO'
             else:
                 dlss_mode = 'QUALITY'
             content = re.sub(rf'({k_aa}\s+)[^\r\n]+', rf'\g<1>{aa_mode}', content, flags=re.IGNORECASE)
@@ -3354,7 +4347,13 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
                     if v_end != -1:
                         content = content[:v_end] + f"\t{k_dlss} {dlss_mode}\n" + content[v_end:]
         elif 'DLAA' in val_upper:
-            content = re.sub(rf'({k_aa}\s+)[^\r\n]+', r'\g<1>DLAA', content, flags=re.IGNORECASE)
+            # Support both MSFS 2024 (AntiAliasing DLSS + DLSSMode DLAA when Version 66) and standalone AntiAliasing DLAA
+            is_cfg_2024 = bool(re.search(r'^\s*Version\s+66\b', content, flags=re.MULTILINE))
+            if is_cfg_2024 and re.search(rf'({k_dlss}\s+)[^\r\n]+', content, flags=re.IGNORECASE):
+                content = re.sub(rf'({k_aa}\s+)[^\r\n]+', r'\g<1>DLSS', content, flags=re.IGNORECASE)
+                content = re.sub(rf'({k_dlss}\s+)[^\r\n]+', r'\g<1>DLAA', content, flags=re.IGNORECASE)
+            else:
+                content = re.sub(rf'({k_aa}\s+)[^\r\n]+', r'\g<1>DLAA', content, flags=re.IGNORECASE)
         else: # TAA (Native)
             content = re.sub(rf'({k_aa}\s+)[^\r\n]+', r'\g<1>TAA', content, flags=re.IGNORECASE)
 
@@ -3630,14 +4629,15 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
 def generate_default_rig_profiles(
     user_cfg_path: Optional[str] = None,
     preserve_active: bool = False,
-    missing_only: bool = False
+    missing_only: bool = False,
+    apply_to_disk: bool = False
 ) -> List[Dict[str, Any]]:
     """
-    Generates, saves, and activates calibrated default profiles for each of the 3 MSFS categories
-    (Shared, 2D Display, and 3D / VR Headset) based on detected rig hardware specifications.
-    This ensures that when all profiles are deleted, or upon first startup, the user immediately
-    has optimal configurations across all 3 modes.
+    Generates and saves calibrated default profiles (2D Display Standard and VR Headset Standard)
+    based on detected rig hardware specifications.
+    Strictly read-only with respect to MSFS UserCfg.opt unless apply_to_disk=True is explicitly passed.
     """
+    global _prefer_disk_user_cfg
     path = user_cfg_path or get_user_cfg_path()
     profiles_dir = get_custom_profiles_dir()
     os.makedirs(profiles_dir, exist_ok=True)
@@ -3666,7 +4666,7 @@ def generate_default_rig_profiles(
     has_dlss = is_nvidia and any(k in gpu_name for k in ["RTX", "20", "30", "40", "50"])
     vram_gb = float((gpu or {}).get("vram_total_gb") or 16.0)
     tex_recs = get_recommended_texture_settings(vram_gb, "LINER")
-    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu, ram_gb, "LINER")
+    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu, ram_gb, "LINER", vram_gb=vram_gb)
     is_flagship_gpu = any(k in gpu_name for k in ["5090", "5080", "4090", "4080", "7900 XTX", "7900XTX"]) or vram_gb >= 20.0
     is_high_tier_gpu = is_flagship_gpu or any(k in gpu_name for k in ["4070 TI", "4070TI", "4070 SUPER", "4070", "3090", "3080", "7900 XT", "7900XT", "7900 GRE", "6800", "6900"]) or vram_gb >= 12.0
     is_entry_gpu = any(k in gpu_name for k in ["1660", "1060", "1070", "1650", "3050", "2060", "6600", "580", "570"]) or (0.0 < vram_gb <= 8.5)
@@ -3707,8 +4707,7 @@ def generate_default_rig_profiles(
             "\tWindowActive 0\n"
             f"\tResolution {native_w} {native_h}\n"
             f"\tFullScreenResolution {native_w} {native_h}\n"
-            "\tVSync 1\n"
-            "\tVSyncInterval 2\n"
+            "\tVSync 0\n"
             "}\n"
             "{\tGraphics\n"
             "\tVersion 2.1.0\n"
@@ -3726,8 +4725,7 @@ def generate_default_rig_profiles(
     # 1. Optimal Shared (COMMON) Settings
     common_settings = {
         "resolution": f"{native_w} {native_h}",
-        "vsync": "ON",
-        "vsync_interval": "2",
+        "vsync": "OFF" if has_dlssg else "ON",
         "aircraft_traffic_quantity": "OFF",
         "aircraft_traffic_variety": "LOW",
         "parked_aircraft_quantity": "OFF",
@@ -3741,7 +4739,6 @@ def generate_default_rig_profiles(
         "characters_quality": "LOW",
         "fauna_density": "OFF",
         "seatbelt_visibility": "OFF",
-        "texture_resolution": tex_recs["texture_2d_liner"],
         "anisotropic_filtering": "16X",
         "foveated_scale": "50%"
     }
@@ -3750,7 +4747,7 @@ def generate_default_rig_profiles(
     m2d_settings = {
         "texture_resolution": tex_recs["texture_2d_liner"],
         "anti_aliasing": ("DLSS (Quality)" if not is_entry_gpu else "DLSS (Balanced)") if has_dlss else "TAA",
-        "frame_generation": "DLSSG (2X)" if has_dlssg else ("FSR3 (2X)" if not is_nvidia and not is_entry_gpu else "OFF"),
+        "frame_generation": "NVIDIA DLSSG" if has_dlssg else ("AMD FSR 3" if not is_nvidia and not is_entry_gpu else "OFF"),
         "framerate_multiplier": "1" if (has_dlssg or (not is_nvidia and not is_entry_gpu)) else "0",
         "max_frame_rate": str(target_2d_fps),
         "reflex": "ON",
@@ -3794,7 +4791,7 @@ def generate_default_rig_profiles(
         "dynamic_settings": "OFF",
         "tlod": str(cpu_ram_recs["tlod_vr_liner"]),
         "olod": str(cpu_ram_recs["olod_vr_liner"]),
-        "offscreen_precaching": str(cpu_ram_recs["offscreen_precaching"]),
+        "offscreen_precaching": str(cpu_ram_recs.get("offscreen_precaching_vr") or cpu_ram_recs["offscreen_precaching"]),
         "displacement_mapping": "OFF",
         "buildings": "High" if (is_flagship_gpu or is_high_tier_gpu) else "Medium",
         "trees": "High" if (is_flagship_gpu or is_high_tier_gpu) else "Medium",
@@ -3829,8 +4826,12 @@ def generate_default_rig_profiles(
     content_2d = calibrated_content
     content_2d = apply_setting_to_content(content_2d, "2D", "max_frame_rate", str(target_2d_fps))
 
-    # VR Profile Content: FrameLimiter = target_vr_fps, TargetFrameRateVR = target_vr_fps
+    # VR Profile Content: VR-safe 2D mirror (VSync OFF, 2D FG OFF unless OptiShade injected) + VR target FPS
     content_vr = calibrated_content
+    content_vr = apply_setting_to_content(content_vr, "VR", "vsync", "OFF")
+    if not detect_optishade_status().get("detected"):
+        content_vr = apply_setting_to_content(content_vr, "2D", "frame_generation", "OFF")
+        content_vr = apply_setting_to_content(content_vr, "2D", "framerate_multiplier", "0")
     content_vr = apply_setting_to_content(content_vr, "VR", "max_frame_rate", str(target_vr_fps))
 
     now = datetime.now()
@@ -3911,18 +4912,28 @@ def generate_default_rig_profiles(
         "recommended_offscreen_precaching": hw_sig["offscreen_precaching"],
     })
 
-    # Set 2D Display Standard as the active profile unless preserve_active is requested and an active profile exists
+    # Ensure pristine UserCfg.opt.original backup exists (read-only copy; never alters UserCfg.opt)
+    if path and os.path.exists(path):
+        try:
+            ensure_original_user_cfg_backup(path)
+        except Exception:
+            pass
+
+    # Set 2D Display Standard as the selected profile unless preserve_active is requested and an active profile exists.
+    # Never overwrite MSFS UserCfg.opt automatically unless apply_to_disk=True is explicitly requested.
     existing_active = get_active_profile_id() if preserve_active else ""
     if not existing_active:
-        set_active_profile_id(id_2d)
-        # Immediately activate 2D Display Standard in MSFS UserCfg.opt on disk
-        if path and os.path.exists(path):
+        set_active_profile_id(id_2d, applied_to_disk=bool(apply_to_disk))
+        if apply_to_disk and path and os.path.exists(path):
             try:
-                ensure_original_user_cfg_backup(path)
                 with open(path, "w", encoding="utf-8") as f:
                     f.write(content_2d)
+                _prefer_disk_user_cfg = False
+                _record_sceneryx_usercfg_write(path)
             except Exception:
                 pass
+        else:
+            _prefer_disk_user_cfg = True
 
     clear_staged_settings()
     return [prof_2d, prof_vr]
@@ -3997,26 +5008,28 @@ SETTING_INFO_DATABASE = {
         ]
     },
     "frame_generation": {
-        "title": "Frame Generation",
-        "desc": "AI optical flow frame interpolation (DLSS 3 Frame Generation on RTX 40/50 series or AMD FSR 3). Generates and inserts an AI-computed frame between each native frame using the Optical Flow Accelerator.",
-        "cpu_impact": "Doubles perceived motion smoothness without requiring a single additional compute cycle from the CPU MainThread. The definitive countermeasure against airliner CPU bottlenecks.",
-        "gpu_impact": "Allocates approximately 1 GB additional VRAM and requires NVIDIA Reflex active to ensure low input lag.",
-        "liner_advice": "Keep strictly ON in 2D mode (DLSSG 2X). Delivers 90 FPS fluidity in demanding scenarios where the CPU MainThread only produces 45 native FPS.",
-        "ga_advice": "Keep ON in 2D mode for cinematic motion smoothness.",
+        "title": "Frame Generation Technology (2D Monitor Only)",
+        "desc": "Selects the AI / optical-flow frame generation engine for the 2D desktop monitor ONLY (NVIDIA DLSSG for RTX 40 2X & RTX 50 DLSS 4 Multi-Frame Generation, or AMD FSR 3). Does NOT render inside VR headsets—if left ON during VR flights, it interpolates the 2D mirror window in the background and steals ~1 GB VRAM plus DX12 swapchain resources.",
+        "cpu_impact": "2D Monitor: Multiplies perceived motion smoothness with zero CPU MainThread draw-call cost. VR Headset: Zero benefit in headset; adds DX12 mirror swapchain overhead if left active.",
+        "gpu_impact": "Allocates ~0.8-1.1 GB additional VRAM for motion-vector buffers and enforces NVIDIA Reflex + VRR pacing (bypassing internal MSFS V-Sync).",
+        "liner_advice": "2D Sessions: Keep ON (NVIDIA DLSSG) and select your preferred Multi-Frame Generation ratio (2X / 3X / 4X). VR Sessions: Set to OFF so 2D Frame Generation does not steal ~1 GB VRAM & DX12 resources on the background 2D mirror (Note: if OptiShade/OptiMFG is injected, remove OptiShade via OptiShade Manager before setting 2D FG to OFF to avoid 0xc0000005 startup crashes).",
+        "ga_advice": "NVIDIA DLSSG / AMD FSR 3 in 2D monitor sessions; OFF during VR headset sessions.",
         "tradeoffs": [
-            ("DLSSG (2X)", "Doubled visual smoothness, 100% relief for CPU MainThread", "Adds ~10ms latency mitigated by Reflex. STRICTLY PROHIBITED in VR"),
-            ("OFF", "Absolute lowest control input latency", "Visual smoothness strictly bound to native CPU MainThread performance")
+            ("NVIDIA DLSSG — 2D Monitor", "Hardware AI frame generation (2X/3X/4X) with Reflex low-latency VRR pacing and zero CPU MainThread cost", "Does NOT render in VR headsets; steals ~1 GB VRAM & DX12 resources if left ON in VR"),
+            ("OFF — VR Safe", "Zero background 2D mirror interpolation, frees ~1 GB VRAM & DX12 resources for VR stereo", "2D monitor smoothness bound to native framerate")
         ]
     },
     "framerate_multiplier": {
-        "title": "Framerate Multiplier",
-        "desc": "Multiplier coefficient coupled to the MSFS frame interpolation subsystem.",
-        "cpu_impact": "Neutral.",
-        "gpu_impact": "Handled by the Optical Flow Accelerator.",
-        "liner_advice": "Keep at 1 (standard 2X interpolation) whenever Frame Generation is enabled.",
-        "ga_advice": "Keep at 1.",
+        "title": "Multi-Frame Generation",
+        "desc": "Controls how many AI interpolated frames are generated per native rendered frame in MSFS 2024 (2X = 1 generated frame, 3X = 2 generated frames, 4X = 3 generated frames via NVIDIA DLSS 4 Multi-Frame Generation on RTX 50-series or OptiMFG).",
+        "cpu_impact": "Neutral. Multiplies displayed monitor refresh fluidity without adding CPU MainThread draw calls.",
+        "gpu_impact": "Executed on Tensor / Optical Flow hardware; higher multipliers (3X/4X) add ~0.9-1.1 GB VRAM and require a healthy native base (>= 35-40 FPS) to keep latency and HUD/EFIS disocclusion artifacts minimal.",
+        "liner_advice": "2X offers the lowest control latency and cleanest glass-cockpit tapes at 30-40 native FPS; 3X/4X shine on 120Hz-240Hz VRR displays with RTX 50-series GPUs when native base stays >= 35-40 FPS.",
+        "ga_advice": "2X for crisp low-latency stick feel, or 3X/4X on 144Hz-240Hz VRR monitors.",
         "tradeoffs": [
-            ("1 (2X Interpolation)", "Symmetrical 1:1 cadence between native and interpolated frames", "Fixed 2X ratio")
+            ("2X — 1 generated frame per native", "Lowest input latency and minimal EFIS/HUD interpolation artifacts (ideal at 30-45 native FPS)", "2X output ceiling"),
+            ("3X — 2 generated frames per native", "Balanced DLSS 4 MFG sweet spot for 120Hz-165Hz VRR monitors", "Keep native base >= 35 FPS to prevent fast-panning HUD ghosting"),
+            ("4X — 3 generated frames per native", "Saturates 144Hz-240Hz VRR displays with ultra-fluid camera motion on RTX 50-series", "Higher render-queue latency and strobe/HUD disocclusion if native base drops < 35-40 FPS")
         ]
     },
     "reflex": {
@@ -4070,12 +5083,13 @@ SETTING_INFO_DATABASE = {
     "offscreen_precaching": {
         "title": "Off Screen Pre-Caching",
         "desc": "Allocates memory buffers to retain terrain mesh, building geometry, and textures situated outside the immediate camera field of view.",
-        "cpu_impact": "Eliminates sudden CPU thread spikes and draw call bursts when rotating the camera quickly.",
-        "gpu_impact": "Allocates extra system RAM and approximately 500 MB to 1 GB of additional VRAM.",
-        "liner_advice": "Must be set to HIGH or ULTRA. Completely eliminates panning stutters and camera hesitation when scanning between the overhead panel and lateral windows.",
-        "ga_advice": "HIGH or ULTRA for fluid visual scans during circuit flying.",
+        "cpu_impact": "Eliminates sudden CPU thread spikes and draw call bursts when rotating the camera or turning your head in VR.",
+        "gpu_impact": "HIGH allocates ~0.6-0.9 GB VRAM (16 GB VRAM Sweet Spot); ULTRA retains full 360° buffers targeting 24 GB VRAM GPUs (~1.5-2.0 GB extra VRAM).",
+        "liner_advice": "HIGH is the calibrated ★ SWEET SPOT for 16 GB VRAM GPUs (especially in VR) to eliminate head-turning stutters without overflowing stereo VRAM. Reserve ULTRA for 24 GB VRAM GPUs.",
+        "ga_advice": "HIGH (16 GB VRAM Sweet Spot) or ULTRA (24 GB VRAM GPUs) for fluid visual scans during circuit flying.",
         "tradeoffs": [
-            ("HIGH / ULTRA", "Zero hitching during quick view switches and head-tracking panning", "Consumes ~1 GB additional video memory"),
+            ("HIGH (★ Sweet Spot — 16 GB VRAM)", "Zero hitching during head-tracking & quick view pans with safe VRAM headroom", "Allocates ~0.7 GB video memory"),
+            ("ULTRA (Targets 24 GB VRAM)", "Full 360° instantaneous scene retention", "Reserves ~1.5-2.0 GB extra VRAM; can push 16 GB VR setups into DX12 paging"),
             ("LOW / MEDIUM", "Minor memory savings", "Frequent micro-freezes whenever view angle changes")
         ]
     },
@@ -4196,12 +5210,12 @@ SETTING_INFO_DATABASE = {
         "desc": "Resolution of texture mipmaps loaded into Video RAM (VRAM) for airframes, virtual cockpits, liveries, and ground scenery. THIS SETTING IS THE PRIMARY CAUSE OF D3D12 DEVICE-HUNG CRASHES AND SEVERE STUTTERS.",
         "cpu_impact": "Indirect. When VRAM overflows, DirectX 12 evicts assets to system RAM over the PCIe bus, triggering instantaneous CPU hitches and frame freezes.",
         "gpu_impact": "Directly determines VRAM allocation (6 to 8 GB difference between LOW and ULTRA!).",
-        "liner_advice": "Set strictly to LOW or MEDIUM on complex airliners. Vector avionics screens (PFD, ND, FMC) retain 100% vector sharpness, while saving 6-8 GB VRAM to eliminate landing flare D3D12 stutters.",
-        "ga_advice": "HIGH or ULTRA. General aviation aircraft consume modest VRAM, leaving ample video memory for max textures.",
+        "liner_advice": "VR on 16 GB VRAM GPUs (e.g., RTX 4080): MEDIUM (1K) is the calibrated ★ SWEET SPOT—crisp cockpit/apron textures without stereo VRAM overflow (do not drop 16 GB cards to blurry Low 512px). Use LOW only on <=12 GB VRAM GPUs. 2D on 16 GB+: HIGH or MEDIUM.",
+        "ga_advice": "2D: HIGH or ULTRA on 16 GB+ GPUs. VR: MEDIUM (16 GB VRAM Sweet Spot) or HIGH (24 GB VRAM).",
         "tradeoffs": [
-            ("LOW (Recommended for Airliners)", "Frees 6-8 GB VRAM, zero D3D12 paging freezes, 100% crisp vector cockpit displays", "Slightly softer external fuselage decals when viewed up close in drone view"),
-            ("MEDIUM", "Well-balanced visual quality with safe VRAM margin on 16 GB GPUs", "Consumes ~3 GB more VRAM than LOW"),
-            ("ULTRA", "Rivet-by-rivet sharpness on external paint schemes", "CRITICAL VRAM RISK: Guaranteed memory overflow at complex payware airports causing severe stutters")
+            ("MEDIUM (★ VR Sweet Spot — 16 GB VRAM)", "Crisp cockpit & airport textures with safe stereo VRAM margin on 16 GB GPUs", "Consumes ~2-3 GB more VRAM than LOW"),
+            ("LOW (<=12 GB VRAM Saver)", "Frees 6-8 GB VRAM on 8-12 GB cards, zero D3D12 paging freezes", "Blurry 512px external fuselage decals & ground markings (unnecessary on 16 GB+ VRAM)"),
+            ("ULTRA", "Rivet-by-rivet sharpness on external paint schemes", "CRITICAL VRAM RISK: Guaranteed memory overflow in VR or at complex payware hubs")
         ]
     },
     "glass_cockpits": {
@@ -4721,12 +5735,13 @@ def get_lod_rating_info(
     return r, c, lbl, reason
 
 
-def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr: bool, vram_gb: float = 16.0, target_fps: int = 60, native_w: int = 2560, native_h: int = 1440, gpu: Optional[Dict[str, Any]] = None, cpu: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, str]]:
+def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr: bool, vram_gb: float = 16.0, target_fps: int = 60, native_w: int = 2560, native_h: int = 1440, gpu: Optional[Dict[str, Any]] = None, cpu: Optional[Dict[str, Any]] = None, vr_targeted: bool = False, screen_hz: int = 60, dlssg_active: bool = False) -> Dict[str, Dict[str, str]]:
     """Retourne pour chaque option sa classification ('optimum', 'acceptable', 'suboptimal', 'hazard') et sa couleur ('emerald', 'amber', 'orange', 'rose')."""
     gpu_full = str((gpu or {}).get("name") or "").upper()
     cpu_full = str((cpu or {}).get("name") or "").upper()
     vram_gb = float((gpu or {}).get("vram_total_gb") or vram_gb or 16.0)
 
+    is_rtx_50 = any(k in gpu_full for k in ["RTX 50", "5090", "5080", "5070", "5060"])
     is_flagship_gpu = any(k in gpu_full for k in ["5090", "5080", "4090", "4080", "7900 XTX", "7900XTX"]) or vram_gb >= 20.0
     is_high_tier_gpu = is_flagship_gpu or any(k in gpu_full for k in ["4070 TI", "4070TI", "4070 SUPER", "4070", "3090", "3080", "7900 XT", "7900XT", "7900 GRE", "6800", "6900"]) or vram_gb >= 12.0
     is_vram_constrained = vram_gb <= 8.5
@@ -4790,44 +5805,79 @@ def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr
                     r, c = "hazard", "rose"
                     reason = "Full 4K Texture Atlases (14-16 GB Alloc): extreme VRAM footprint saturates stereo buffers and induces headset compositor tracking freezes."
                 elif "HIGH" in opt_lead:
-                    r, c = ("acceptable", "amber") if is_flagship_gpu else ("suboptimal", "orange")
-                    reason = "2K High-Res Textures (9-11 GB Alloc): heavy VRAM footprint, high risk of stereo paging stutters during final approach."
+                    if vram_gb >= 22.0:
+                        if not is_liner:
+                            r, c = "optimum", "emerald"
+                            tag = "SWEET SPOT"
+                            reason = "2K High-Res Textures (9-11 GB Alloc): crisp VFR stereo immersion supported by 24 GB+ VRAM."
+                        else:
+                            r, c = "acceptable", "amber"
+                            reason = "2K High-Res Textures (9-11 GB Alloc): viable on 24 GB VRAM, though MEDIUM keeps safer stereo headroom at dense hubs."
+                    else:
+                        r, c = ("acceptable", "amber") if vram_gb >= 15.0 else ("suboptimal", "orange")
+                        reason = f"2K High-Res Textures (9-11 GB Alloc): heavy stereo VRAM footprint on {vram_gb:.0f} GB GPUs; MEDIUM is the calibrated VR Sweet Spot."
                 elif "MEDIUM" in opt_lead:
-                    r, c = ("optimum", "emerald") if is_flagship_gpu else ("acceptable", "amber")
-                    reason = "1K Compressed Textures (6-8 GB Alloc): balanced memory allocation, viable with 16 GB+ VRAM."
+                    if 15.0 <= vram_gb < 22.0:
+                        r, c = "optimum", "emerald"
+                        tag = "SWEET SPOT"
+                        reason = f"1K Compressed Textures (6-8 GB Alloc): calibrated VR Sweet Spot for {vram_gb:.0f} GB VRAM GPUs—sharp cockpit & airport textures without stereo VRAM overflow."
+                    elif vram_gb >= 22.0:
+                        r, c = "optimum", "emerald"
+                        if is_liner:
+                            tag = "SWEET SPOT"
+                        reason = "1K Compressed Textures (6-8 GB Alloc): calibrated VR Sweet Spot for complex airliners with generous stereo VRAM headroom."
+                    else:
+                        r, c = ("acceptable", "amber") if vram_gb >= 11.5 else ("suboptimal", "orange")
+                        reason = "1K Compressed Textures (6-8 GB Alloc): moderate VRAM allocation; prefer LOW on <=12 GB GPUs at heavy hubs."
                 else: # LOW
-                    r, c = "optimum", "emerald"
-                    tag = "SWEET SPOT"
-                    reason = "512px Optimized Textures (3-4 GB Alloc): minimal memory footprint, frees 6-8 GB VRAM to guarantee zero compositor drops."
+                    if vram_gb >= 15.0:
+                        r, c = "acceptable", "amber"
+                        reason = f"512px Optimized Textures (3-4 GB Alloc): unnecessarily blurry on {vram_gb:.0f} GB VRAM GPUs—MEDIUM is the calibrated VR Sweet Spot."
+                    else:
+                        r, c = "optimum", "emerald"
+                        tag = "SWEET SPOT"
+                        reason = "512px Optimized Textures (3-4 GB Alloc): minimal memory footprint, frees 6-8 GB VRAM on <=12 GB GPUs to guarantee zero compositor drops."
             else: # 2D Desktop
                 if is_liner:
                     if "LOW" in opt_lead:
-                        r, c = "optimum", "emerald"
-                        tag = "SWEET SPOT"
-                        reason = "512px Optimized Textures (3-4 GB Alloc): ultra-safe VRAM footprint, prevents D3D12 paging freezes at dense hubs."
+                        if vram_gb >= 15.0:
+                            r, c = "acceptable", "amber"
+                            reason = f"512px Optimized Textures (3-4 GB Alloc): overly conservative on {vram_gb:.0f} GB VRAM; HIGH or MEDIUM delivers much sharper airport & airframe textures."
+                        else:
+                            r, c = "optimum", "emerald"
+                            tag = "SWEET SPOT" if vram_gb < 11.0 else None
+                            reason = "512px Optimized Textures (3-4 GB Alloc): ultra-safe VRAM footprint, prevents D3D12 paging freezes at dense hubs."
                     elif "MEDIUM" in opt_lead:
-                        r, c = ("optimum", "emerald") if vram_gb >= 16.0 else ("acceptable", "amber")
+                        r, c = ("optimum", "emerald") if vram_gb >= 11.0 else ("acceptable", "amber")
+                        if 11.0 <= vram_gb < 15.0:
+                            tag = "SWEET SPOT"
                         reason = "1K Compressed Textures (6-8 GB Alloc): balanced memory footprint with safe headroom on complex airliners."
                     elif "HIGH" in opt_lead:
-                        r, c = ("acceptable", "amber") if vram_gb >= 16.0 else ("suboptimal", "orange")
-                        reason = f"2K High-Res Textures (9-11 GB Alloc): approaches VRAM budget limits with airliners on {vram_gb:.0f} GB VRAM."
+                        r, c = ("optimum", "emerald") if vram_gb >= 15.0 else (("acceptable", "amber") if vram_gb >= 12.0 else ("suboptimal", "orange"))
+                        if vram_gb >= 15.0:
+                            tag = "SWEET SPOT"
+                        reason = f"2K High-Res Textures (9-11 GB Alloc): {'calibrated 2D Sweet Spot for ' + str(round(vram_gb)) + ' GB VRAM.' if vram_gb >= 15.0 else 'approaches VRAM budget limits with airliners on ' + str(round(vram_gb)) + ' GB VRAM.'}"
                     else: # ULTRA
-                        r, c = ("acceptable", "amber") if vram_gb >= 24.0 else ("hazard", "rose")
+                        r, c = ("acceptable", "amber") if vram_gb >= 22.0 else ("hazard", "rose")
                         reason = "Full 4K Texture Atlases (14-16 GB Alloc): severe VRAM overflow and heavy stuttering on complex airliners at heavy hubs."
                 else: # GA / VFR
                     if "HIGH" in opt_lead:
                         r, c = "optimum", "emerald"
-                        tag = "SWEET SPOT"
+                        tag = "SWEET SPOT" if vram_gb < 22.0 else None
                         reason = "2K High-Res Textures (9-11 GB Alloc): crisp ground terrain, runway markings, and cockpit placards with ample headroom."
                     elif "ULTRA" in opt_lead:
-                        r, c = ("optimum", "emerald") if vram_gb >= 16.0 else ("acceptable", "amber")
-                        reason = "Full 4K Texture Atlases (14-16 GB Alloc): maximum photorealism for low-altitude VFR sightseeing on 24 GB+ GPUs."
+                        r, c = ("optimum", "emerald") if vram_gb >= 15.0 else ("acceptable", "amber")
+                        if vram_gb >= 22.0:
+                            tag = "SWEET SPOT"
+                        reason = "Full 4K Texture Atlases (14-16 GB Alloc): maximum photorealism for low-altitude VFR sightseeing on 16-24 GB+ GPUs."
                     elif "MEDIUM" in opt_lead:
-                        r, c = "optimum", "emerald"
+                        r, c = "optimum" if vram_gb < 11.0 else "acceptable", "emerald" if vram_gb < 11.0 else "amber"
+                        if vram_gb < 11.0:
+                            tag = "SWEET SPOT"
                         reason = "1K Compressed Textures (6-8 GB Alloc): fast streaming with balanced memory footprint."
                     else: # LOW
-                        r, c = "optimum", "emerald"
-                        reason = "512px Optimized Textures (3-4 GB Alloc): maximum VRAM relief and fastest texture streaming, ideal for low-VRAM GPUs."
+                        r, c = "acceptable" if vram_gb < 11.0 else "suboptimal", "amber" if vram_gb < 11.0 else "orange"
+                        reason = "512px Optimized Textures (3-4 GB Alloc): maximum VRAM relief, though blurry for low-altitude VFR."
 
         elif key == "glass_cockpits":
             opt_lead = o_up.split("(")[0].strip()
@@ -4880,19 +5930,35 @@ def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr
 
         elif key == "max_frame_rate":
             clean_num = ''.join(filter(str.isdigit, opt_str))
-            if clean_num and int(clean_num) == target_fps:
-                r, c = "optimum", "emerald"
-                tag = "SWEET SPOT"
-                reason = f"Exact 1/2 sync divisor ({target_fps} FPS): delivers perfect 1:2 monitor frame cadence without micro-stutter."
-            elif o_up == "OFF" or opt_str == "0":
-                r, c = "acceptable", "amber"
-                reason = "Uncapped FPS: relies on external frame limiters (RTSS / NVCP) or G-Sync/FreeSync VRR."
-            elif clean_num and int(clean_num) in [30, 36, 40, 45, 60, 72, 80, 82, 90, 120, 144, 165, 180, 240]:
-                r, c = "acceptable", "amber"
-                reason = f"Manual cap ({clean_num} FPS): functional limiter, but misaligned with the ideal 1/2 refresh divisor ({target_fps} FPS)."
+            if is_vr:
+                if o_up == "OFF" or opt_str == "0":
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = "Keep OFF when your VR headset runtime (Pimax Play / OpenXR Half-Rate Lock) manages 45 FPS @ 90Hz sync to avoid double-limiter judder."
+                elif clean_num and (int(clean_num) == target_fps or int(clean_num) == 45):
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = f"Exact 1/2 sync divisor ({clean_num} FPS): matches headset half-rate cadence (keep OFF if your VR runtime already locks 45 FPS @ 90Hz to avoid double-limiter judder)."
+                elif clean_num and int(clean_num) in [30, 36, 40, 45, 60, 72, 80, 82, 90, 120]:
+                    r, c = "acceptable", "amber"
+                    reason = f"Manual VR cap ({clean_num} FPS): functional limiter, though OFF (with VR runtime Half-Rate Lock) or {target_fps} FPS is optimal."
+                else:
+                    r, c = "suboptimal", "orange"
+                    reason = "Non-standard VR frame limit: may introduce uneven stereo frame delivery intervals."
             else:
-                r, c = "suboptimal", "orange"
-                reason = "Non-standard frame limit: may introduce uneven frame delivery intervals."
+                if clean_num and int(clean_num) == target_fps:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = f"Exact 1/2 sync divisor ({target_fps} FPS): delivers perfect 1:2 monitor frame cadence without micro-stutter."
+                elif o_up == "OFF" or opt_str == "0":
+                    r, c = "acceptable", "amber"
+                    reason = "Uncapped FPS: relies on external frame limiters (RTSS / NVCP) or G-Sync/FreeSync VRR."
+                elif clean_num and int(clean_num) in [30, 36, 40, 45, 60, 72, 80, 82, 90, 120, 144, 165, 180, 240]:
+                    r, c = "acceptable", "amber"
+                    reason = f"Manual cap ({clean_num} FPS): functional limiter, but misaligned with the ideal 1/2 refresh divisor ({target_fps} FPS)."
+                else:
+                    r, c = "suboptimal", "orange"
+                    reason = "Non-standard frame limit: may introduce uneven frame delivery intervals."
 
         elif key == "frame_generation":
             if is_vr:
@@ -4903,40 +5969,88 @@ def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr
                 else:
                     r, c = "hazard", "rose"
                     reason = "HAZARD in VR: optical flow frame interpolation induces severe headset motion disorientation and edge tearing."
+            elif vr_targeted:
+                if o_up in ["OFF", "NONE", "0"]:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = "VR-Safe Recommendation: 2D DLSSG/FSR3 does NOT render inside VR headsets and steals ~1 GB VRAM & DX12 resources if left ON in the background."
+                else:
+                    r, c = "suboptimal", "orange"
+                    reason = "2D Monitor Only: DLSSG/FSR3 does NOT render inside VR headsets and wastes ~1 GB VRAM + DX12 swapchain resources on the 2D mirror window during VR sessions."
             else:
                 is_nvidia = any(x in gpu_full for x in ["NVIDIA", "RTX", "GTX"])
+                has_hw_dlssg = any(x in gpu_full for x in ["RTX 40", "RTX 50", "4060", "4070", "4080", "4090", "5060", "5070", "5080", "5090"])
                 if "DLSSG" in o_up:
-                    r, c = ("optimum", "emerald") if is_nvidia else ("hazard", "rose")
-                    if is_nvidia:
+                    r, c = ("optimum", "emerald") if (is_nvidia and has_hw_dlssg) else (("acceptable", "amber") if is_nvidia else ("hazard", "rose"))
+                    if is_nvidia and has_hw_dlssg:
                         tag = "SWEET SPOT"
-                    reason = "Optical Flow Frame Generation: generates 1 AI frame per native frame, doubling smoothness with zero CPU cost." if is_nvidia else "Requires NVIDIA RTX 40/50 series GPU with Optical Flow Accelerator."
-                elif "FSR3" in o_up:
+                    if is_rtx_50:
+                        reason = "NVIDIA DLSS 4 Frame Generation (2D Monitor Only): hardware Blackwell Tensor pacing supporting 2X, 3X, and 4X Multi-Frame Generation with NVIDIA Reflex VRR (zero CPU MainThread cost)."
+                    elif is_nvidia:
+                        reason = "NVIDIA DLSS Frame Generation (2D Monitor Only): hardware optical-flow AI frame generation with NVIDIA Reflex VRR pacing and zero CPU MainThread cost."
+                    else:
+                        reason = "Requires NVIDIA RTX 40/50 series GPU for native DLSS Frame Generation."
+                elif "FSR3" in o_up or "FSR 3" in o_up:
                     r, c = ("optimum", "emerald") if not is_nvidia else ("acceptable", "amber")
                     if not is_nvidia:
                         tag = "SWEET SPOT"
-                    reason = "AMD FSR 3 Frame Generation: open driver/engine interpolation alternative for non-RTX 40 hardware."
+                    reason = "AMD FSR 3 Frame Generation (2D Monitor Only): compute-based frame interpolation alternative for non-RTX 40/50 GPUs."
                 else: # OFF
                     r, c = "acceptable", "amber"
-                    reason = "Native frame rendering: requires higher raw GPU and CPU framerate to achieve high refresh rates."
+                    reason = "Native 2D frame rendering: lowest possible latency and zero interpolation artifacts, but requires higher raw CPU/GPU FPS (recommended OFF when flying in VR)."
 
         elif key == "framerate_multiplier":
-            if any(x in o_up for x in ["OFF", "INACTIVE", "0"]):
+            if any(x in o_up for x in ["OFF", "INACTIVE"]) or o_up == "0":
                 r, c = "acceptable", "amber"
-                reason = "Optical Flow Accelerator is idle; all displayed frames are rasterized natively."
-            else:
+                reason = "Multi-Frame Generation is idle; all displayed frames are rasterized natively."
+            elif o_up.startswith("2X") or o_up.startswith("1 ") or o_up.startswith("1(") or o_up == "1":
                 r, c = "optimum", "emerald"
-                tag = "SWEET SPOT"
-                reason = "Standard 2X cadence: delivers 1 AI interpolated frame between consecutive native frames."
+                tag = "OPTIMUM" if (is_rtx_50 and screen_hz >= 120) else "SWEET SPOT"
+                reason = "2X — 1 generated frame per native: lowest input latency and cleanest EFIS/HUD readability (best choice when native base is 30-40 FPS or on <=120Hz monitors)."
+            elif o_up.startswith("3X") or o_up.startswith("2 ") or o_up.startswith("2(") or o_up == "2":
+                if is_rtx_50 and screen_hz >= 120:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = f"3X — 2 generated frames per native: calibrated RTX 50 Sweet Spot for {screen_hz}Hz VRR displays—balances ultra-smooth motion with low latency when native base >= 35 FPS."
+                elif screen_hz >= 120:
+                    r, c = "optimum", "emerald"
+                    tag = "OPTIMUM"
+                    reason = "3X — 2 generated frames per native: fluid 120Hz+ pacing; requires RTX 50 DLSS 4 MFG (or OptiMFG) and >= 35 native FPS to avoid HUD ghosting."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = f"3X — 2 generated frames per native: exceeds what a {screen_hz}Hz display needs while adding extra queue latency; prefer 2X."
+            elif o_up.startswith("4X") or o_up.startswith("3 ") or o_up.startswith("3(") or o_up == "3":
+                if is_rtx_50 and screen_hz >= 140:
+                    r, c = "optimum", "emerald"
+                    tag = "OPTIMUM"
+                    reason = f"4X — 3 generated frames per native: saturates {screen_hz}Hz VRR displays on RTX 50-series; keep native base >= 35-40 FPS to avoid extra latency and fast-moving HUD/strobe artifacts."
+                elif is_rtx_50:
+                    r, c = "acceptable", "amber"
+                    reason = f"4X — 3 generated frames per native: supported by your RTX 50 GPU, though 2X/3X offers lower latency on a {screen_hz}Hz display."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = "4X — 3 generated frames per native: native DLSS 4 4X targets RTX 50-series on 144Hz-240Hz VRR displays; adds latency/disocclusion artifacts if native base drops < 35-40 FPS."
+            else:
+                r, c = "acceptable", "amber"
+                reason = "Extended Multi-Frame Generation multiplier preserved from UserCfg.opt."
 
         elif key == "offscreen_precaching":
             opt_lead = o_up.split("(")[0].strip()
             if "HIGH" in opt_lead:
                 r, c = "optimum", "emerald"
                 tag = "SWEET SPOT"
-                reason = "Pre-loads a 90° peripheral arc: eliminates camera rotation stutter without overflowing VRAM buffer."
+                reason = f"Pre-loads a 90° peripheral arc: calibrated Sweet Spot for {vram_gb:.0f} GB VRAM—eliminates head-turning & camera rotation stutter without overflowing VRAM."
             elif "ULTRA" in opt_lead:
-                r, c = "acceptable", "amber"
-                reason = "Pre-loads full 360° environment: instantaneous camera panning, but reserves ~1.5 GB extra VRAM buffer."
+                if vram_gb >= 22.0:
+                    r, c = "optimum", "emerald"
+                    tag = "OPTIMUM"
+                    reason = "Pre-loads full 360° environment (24 GB VRAM Target): instantaneous camera panning backed by your 24 GB+ VRAM buffer."
+                elif is_vr:
+                    r, c = "suboptimal", "orange"
+                    reason = f"Targets 24 GB VRAM GPUs: full 360° pre-caching reserves ~1.5-2.0 GB extra stereo VRAM on your {vram_gb:.0f} GB GPU—use HIGH (★ Sweet Spot) instead."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = f"Targets 24 GB VRAM GPUs: full 360° pre-caching reserves ~1.5 GB extra VRAM on {vram_gb:.0f} GB cards; HIGH is the calibrated Sweet Spot."
             elif "MEDIUM" in opt_lead:
                 r, c = "acceptable", "amber"
                 reason = "Narrow buffer pre-caching: suitable for 16 GB RAM rigs, with minor pop-in during fast pans."
@@ -4978,13 +6092,30 @@ def calculate_option_ratings(key: str, options: List[str], is_liner: bool, is_vr
                 reason = "Standard GPU buffer queue: adds 1-2 frames of display latency during pitch and roll maneuvers."
 
         elif key == "vsync":
-            if o_up in ["ON", "1"]:
-                r, c = "optimum", "emerald"
-                tag = "SWEET SPOT"
-                reason = "Vertical synchronization: locks frame presentation to display refresh cycles, eliminating horizontal tearing."
+            if vr_targeted and not is_vr:
+                if o_up in ["OFF", "0"]:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = "Optimal for VR sessions: prevents the 2D monitor's refresh cadence from throttling DX12 swapchain pacing while OpenXR / Pimax Play drives VR sync."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = "2D Monitor V-Sync ON: locks the 2D desktop mirror to monitor refresh; OFF is optimal for VR sessions."
+            elif dlssg_active and not is_vr:
+                if o_up in ["OFF", "0"]:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = "Bypassed by DX12 NVIDIA DLSSG / MFG: MSFS disables internal V-Sync and delegates pacing to NVIDIA Reflex + VRR (G-Sync) so V-Sync divisors never cap high-Hz MFG output."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = "Ignored while DX12 NVIDIA DLSSG / MFG is active: MSFS internally bypasses V-Sync in favor of NVIDIA Reflex + VRR pacing."
             else:
-                r, c = "acceptable", "amber"
-                reason = "Unsynchronized presentation: delivers newest buffer immediately; causes tearing unless using external VRR."
+                if o_up in ["ON", "1"]:
+                    r, c = "optimum", "emerald"
+                    tag = "SWEET SPOT"
+                    reason = "Vertical synchronization (Native 2D): locks presentation to display refresh cycles when Frame Generation is OFF, eliminating tearing."
+                else:
+                    r, c = "acceptable", "amber"
+                    reason = "Unsynchronized presentation: ideal when using G-Sync/FreeSync VRR, NVIDIA DLSSG/MFG, or during VR sessions."
 
         elif key == "vsync_interval":
             if "50%" in o_up or "1/2" in o_up:
@@ -6531,12 +7662,12 @@ def generate_rig_setting_implications(
         gpu_note = f"On your {gpu_name}: Velocity vector and depth buffer blur post-processing."
 
     elif key in ["framerate_multiplier", "multiplier"]:
-        pipe_text = "Frame Generation multiplier factor (DLSS 3 / FSR 3)."
+        pipe_text = "Multi-Frame Generation factor (NVIDIA DLSS 4 MFG 2X/3X/4X on RTX 50-series, DLSS 3 2X on RTX 40-series, or OptiMFG)."
         cpu_detail = f"Zero CPU compute on your <strong>{cpu_name}</strong>."
-        gpu_detail = f"Optical flow interpolation passes on your <strong>{gpu_name}</strong>."
-        verdict_text = "Recommended: <strong>2X</strong>."
+        gpu_detail = f"Tensor / Optical Flow interpolation passes on your <strong>{gpu_name}</strong> (2X = 1, 3X = 2, 4X = 3 generated frames per native frame)."
+        verdict_text = "Recommended: <strong>2X</strong> for lowest latency & cleanest glass-cockpit tapes, or <strong>3X / 4X</strong> on 120Hz-240Hz VRR monitors when native base stays >= 35-40 FPS."
         cpu_note = f"On your {cpu_name}: Zero CPU compute."
-        gpu_note = f"On your {gpu_name}: Optical flow interpolation buffer pass."
+        gpu_note = f"On your {gpu_name}: Multi-Frame Generation interpolation buffer pass."
 
     elif key in ["primary_scaling_vr"]:
         sw_name = (vr or {}).get("software_name") or "VR Headset Driver"
@@ -7405,6 +8536,16 @@ def calculate_dynamic_hardware_impact(
             c_score, g_score = 2, 2
             c_note = f"On your {cpu_name}: Native frame pacing ({c_score}/12 load). CPU MainThread is directly responsible for every rendered frame."
             g_note = f"On your {gpu_name}: Standard rendering pipeline without optical flow synthesis ({g_score}/12 load). Saves ~1 GB VRAM."
+        elif "4X" in v_up or v_up.startswith("3 ") or v_up in ["3", "4"]:
+            c_score = 1
+            g_score = 4 if is_flagship_gpu else (6 if is_vram_constrained else 5)
+            c_note = f"On your {cpu_name}: Multi-Frame Generation bypasses MainThread bottleneck ({c_score}/12 load), synthesizing 3 AI frames per native frame."
+            g_note = f"On your {gpu_name}: 4X Multi-Frame Generation ({g_score}/12 load). Uses ~1.1 GB extra VRAM for multi-frame motion buffers."
+        elif "3X" in v_up or v_up.startswith("2 ") or v_up == "2":
+            c_score = 1
+            g_score = 3 if is_flagship_gpu else (5 if is_vram_constrained else 4)
+            c_note = f"On your {cpu_name}: 3X Multi-Frame Generation bypasses MainThread bottleneck ({c_score}/12 load), synthesizing 2 AI frames per native frame."
+            g_note = f"On your {gpu_name}: 3X Multi-Frame Generation ({g_score}/12 load). Uses ~0.9-1.0 GB extra VRAM for optical flow buffers."
         else:
             c_score = 1
             g_score = 3 if is_flagship_gpu else (5 if is_vram_constrained else 4)
@@ -7597,27 +8738,50 @@ def calculate_dynamic_hardware_impact(
     return c_score, g_score, c_note, g_note
 
 
-def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Optional[Dict[str, Any]] = None, cpu_info: Optional[Dict[str, Any]] = None, storage_info: Optional[Dict[str, Any]] = None, flight_profile: str = 'LINER', vr_refresh_rate: int = 72, preferred_display_id: Optional[str] = None, all_displays_info: Optional[List[Dict[str, Any]]] = None, vr_headset_info: Optional[Dict[str, Any]] = None, custom_cfg_content: Optional[str] = None) -> Dict[str, Any]:
+def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Optional[Dict[str, Any]] = None, cpu_info: Optional[Dict[str, Any]] = None, storage_info: Optional[Dict[str, Any]] = None, flight_profile: str = 'LINER', vr_refresh_rate: int = 72, preferred_display_id: Optional[str] = None, all_displays_info: Optional[List[Dict[str, Any]]] = None, vr_headset_info: Optional[Dict[str, Any]] = None, custom_cfg_content: Optional[str] = None, target_mode: Optional[str] = None, active_profile_is_vr: Optional[bool] = None, _apply_staged: bool = True, _include_disk_baseline: bool = True) -> Dict[str, Any]:
     path = user_cfg_path or get_user_cfg_path()
+    disk_content: Optional[str] = None
+    if path and os.path.exists(path):
+        try:
+            with open(path, 'r', encoding='utf-8', errors='ignore') as f_disk:
+                disk_content = f_disk.read()
+        except Exception:
+            disk_content = None
+
     if custom_cfg_content is not None:
         content = custom_cfg_content
-        for m, staged in _staged_user_cfg_settings.items():
-            for k, v in staged.items():
-                content = apply_setting_to_content(content, m, k, v)
+        if _apply_staged:
+            for m, staged in _staged_user_cfg_settings.items():
+                for k, v in staged.items():
+                    content = apply_setting_to_content(content, m, k, v)
     else:
-        if not path or not os.path.exists(path):
-            return {"found": False, "path": "", "matrix_2d": [], "matrix_vr": []}
-
-        try:
-            with open(path, 'r', encoding='utf-8', errors='ignore') as f:
-                content = f.read()
-
+        if disk_content is None:
+            return {"found": False, "path": path or "", "matrix_2d": [], "matrix_vr": [], "unapplied_changes": [], "unapplied_count": 0}
+        content = disk_content
+        if _apply_staged:
             # Overlay any in-memory staged settings on content without touching UserCfg.opt on disk
             for m, staged in _staged_user_cfg_settings.items():
                 for k, v in staged.items():
                     content = apply_setting_to_content(content, m, k, v)
+
+    tm_norm = str(target_mode or "").strip().upper()
+    if active_profile_is_vr is None:
+        try:
+            act_pid = get_active_profile_id()
+            if act_pid:
+                profs = get_custom_profiles()
+                act_p = next((p for p in profs if p.get("id") == act_pid), None)
+                if act_p:
+                    p_name_up = str(act_p.get("name") or "").upper()
+                    p_id_low = str(act_p.get("id") or "").lower()
+                    active_profile_is_vr = ("VR" in p_name_up) or ("vr" in p_id_low)
         except Exception:
-            return {"found": False, "path": path or "", "matrix_2d": [], "matrix_vr": []}
+            pass
+    vr_targeted = bool(
+        tm_norm == "VR"
+        or active_profile_is_vr is True
+        or (tm_norm == "" and active_profile_is_vr is None and _last_desktop_graphics_mode == "VR")
+    )
 
     autofps = detect_autofps_running()
     vram_gb = float((gpu_info or {}).get("vram_total_gb") or 16.0)
@@ -7638,6 +8802,7 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     gpu = gpu_info or detect_gpu_info()
     gpu_full = str((gpu or {}).get("name", "")).upper()
     cpu_full = str((cpu or {}).get("name", "")).upper()
+    is_rtx_50 = any(k in gpu_full for k in ["RTX 50", "5090", "5080", "5070", "5060"])
     is_flagship_gpu = any(k in gpu_full for k in ["5090", "5080", "4090", "4080", "7900 XTX", "7900XTX"]) or vram_gb >= 20.0
     is_high_tier_gpu = is_flagship_gpu or any(k in gpu_full for k in ["4070 TI", "4070TI", "4070 SUPER", "4070", "3090", "3080", "7900 XT", "7900XT", "7900 GRE", "6800", "6900"]) or vram_gb >= 12.0
     is_vram_constrained = vram_gb <= 8.5
@@ -7718,8 +8883,14 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
                             "- HEAD WARPING", "Severe stereo disorientation and tracking artifacting in VR headsets.")
 
         if key == "framerate_multiplier":
-            return ("+ STABLE CADENCE", "Even 1:1 interpolated frame cadence.",
-                    "- FIXED RATIO", "Single interpolation pass per rendered frame.")
+            if "4X" in v_upper or v_upper.startswith("3 ") or v_upper == "3":
+                return ("+ 4X MULTI-FG", "Generates 3 AI frames per native frame for 165-240Hz+ monitors.",
+                        "- BASE FPS FLOOR", "Requires solid >= 40 native FPS to avoid HUD ghosting and latency.")
+            elif "3X" in v_upper or v_upper.startswith("2 ") or v_upper == "2":
+                return ("+ 3X MULTI-FG", "Generates 2 AI frames per native frame for 120-180Hz monitors.",
+                        "- MOTION BUFFERS", "Slightly higher VRAM & frame latency than 2X.")
+            return ("+ STABLE 2X CADENCE", "Even 1:1 interpolated frame cadence with lowest FG latency.",
+                    "- 2X CEILING", "Single interpolation pass per rendered frame.")
 
         if key == "reprojection_mode":
             if "OFF" in v_upper or v_upper == "0":
@@ -8274,7 +9445,7 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
             con_desc = con_desc or calc_con_desc
 
         info_db = SETTING_INFO_DATABASE.get(key, {})
-        opt_ratings = calculate_option_ratings(key, options, is_liner, is_vr, vram_gb, target_vr_fps if is_vr else target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu)
+        opt_ratings = calculate_option_ratings(key, options, is_liner, is_vr, vram_gb, target_vr_fps if is_vr else target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=vr_targeted, screen_hz=screen_hz, dlssg_active=is_dlssg_2d)
 
         # Synchronize active rating, color, clean_lbl with opt_ratings if matched
         val_norm = str(val).strip().upper()
@@ -8292,7 +9463,7 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
                     matched_opt = r_data
                     break
         
-        if is_active is False:
+        if is_active is False and not (key == "max_frame_rate" and is_vr):
             clean_lbl = "OFF"
             color = "slate"
             rating = "acceptable"
@@ -8464,43 +9635,41 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     aa_vr_raw = get_block_val(r'AntiAliasingVR\s+([^\r\n]+)', video, 'TAA').strip()
     dlss_vr_raw = get_block_val(r'DLSSModeVR\s+(\w+)', video, 'QUALITY').strip()
 
-    if 'DLSS' in aa_2d_raw.upper():
-        d_mode = dlss_2d_raw.capitalize() if dlss_2d_raw.upper() in ['QUALITY', 'BALANCED', 'PERFORMANCE', 'ULTRA_PERFORMANCE'] else 'Quality'
-        val_aa_2d = f"DLSS ({d_mode})"
-    elif 'DLAA' in aa_2d_raw.upper():
-        val_aa_2d = "DLAA"
-    else:
-        val_aa_2d = "TAA"
+    val_aa_2d = resolve_user_cfg_aa_label(aa_2d_raw, dlss_2d_raw)
+    val_aa_vr = resolve_user_cfg_aa_label(aa_vr_raw, dlss_vr_raw)
 
-    if 'DLSS' in aa_vr_raw.upper():
-        d_mode_vr = dlss_vr_raw.capitalize() if dlss_vr_raw.upper() in ['QUALITY', 'BALANCED', 'PERFORMANCE', 'ULTRA_PERFORMANCE'] else 'Quality'
-        val_aa_vr = f"DLSS ({d_mode_vr})"
-    elif 'DLAA' in aa_vr_raw.upper():
-        val_aa_vr = "DLAA"
-    else:
-        val_aa_vr = "TAA"
-
-    aa_2d = aa_2d_raw
-    aa_vr = aa_vr_raw
+    aa_2d = f"{aa_2d_raw} ({dlss_2d_raw})" if ('DLSS' in aa_2d_raw.upper() and dlss_2d_raw) else aa_2d_raw
+    aa_vr = f"{aa_vr_raw} ({dlss_vr_raw})" if ('DLSS' in aa_vr_raw.upper() and dlss_vr_raw) else aa_vr_raw
 
 
     # 3. Max Frame Rate (Manual numeric + Presets)
     fps_2d = get_block_val(r'TargetFrameRate\s+(\d+)', video, '0')
     fps_vr = get_block_val(r'TargetFrameRateVR\s+(\d+)', video, '0')
 
-    # 4. Frame Generation
+    # 4. Frame Generation Technology
     fg_2d_raw = get_block_val(r'FrameGeneration\s+(\w+)', video, 'NONE')
-    fg_2d = "DLSSG (2X)" if fg_2d_raw.upper() in ["DLSSG", "1", "ON"] else ("FSR3 (2X)" if fg_2d_raw.upper() == "FSR3" else "OFF")
+    fg_2d = "NVIDIA DLSSG" if fg_2d_raw.upper() in ["DLSSG", "1", "ON"] else ("AMD FSR 3" if fg_2d_raw.upper() == "FSR3" else "OFF")
     fg_vr_raw = get_block_val(r'FrameGenerationVR\s+(\w+)', video, 'NONE')
-    fg_vr = "DLSSG (2X)" if fg_vr_raw.upper() in ["DLSSG", "1", "ON"] else "OFF"
+    fg_vr = "NVIDIA DLSSG" if fg_vr_raw.upper() in ["DLSSG", "1", "ON"] else "OFF"
+    is_dlssg_2d = ("DLSSG" in fg_2d.upper())
 
-    # 5. Framerate Multiplier
-    mult_2d = get_block_val(r'NBFramesToGenerate\s+(\d+)', video, '1')
-    mult_vr = get_block_val(r'NBFramesToGenerateVR\s+(\d+)', video, '1')
+    # 5. Multi-Frame Generation Multiplier (Preserve 2X / 3X / 4X+ without clamping)
+    mult_2d_raw = get_block_val(r'NBFramesToGenerate\s+([^\r\n]+)', video, '1').strip()
+    mult_vr_raw = get_block_val(r'NBFramesToGenerateVR\s+([^\r\n]+)', video, '1').strip()
+    mult_2d = parse_nb_frames_to_generate(mult_2d_raw)
+    mult_vr = parse_nb_frames_to_generate(mult_vr_raw)
 
-    # 6. V-Sync (Shared)
+    # Live MSFS Running & Passive OptiShade Detection
+    msfs_ed = _detect_running_msfs_edition()
+    msfs_running = (msfs_ed is not None)
+    msfs_exe_name = "FlightSimulator2024.exe" if msfs_ed == "2024" else ("FlightSimulator.exe" if msfs_ed == "2020" else "")
+    optishade_info = detect_optishade_status()
+
+    # 6. V-Sync (Shared) & MSFS 2024 vs 2020 VSyncInterval detection
     vsync_raw = get_block_val(r'VSync\s+(\d+)', video, '1')
     vsync_val = "ON" if vsync_raw == '1' else "OFF"
+    has_vsync_interval_in_cfg = bool(re.search(r'^\s*VSyncInterval\s+\d+', video, re.MULTILINE | re.IGNORECASE))
+    is_msfs_2024_cfg = ("limitless" in (path or "").lower()) or ("2024" in (path or "").lower()) or bool(re.search(r'^\s*Version\s+6[6-9]', content, re.MULTILINE))
 
     # 6b. V-Sync Interval
     vsync_interval_raw = get_block_val(r'VSyncInterval\s+(\d+)', video, '')
@@ -8630,50 +9799,84 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
             tex_2d_tip = f"Description: Base texture map resolution for scenery, airports, and cockpits.\nCurrent: LOW causes visible texture blurring during low-altitude sightseeing.\nRecommendation: Increase to {rec_tex_2d_str} for VFR general aviation."
             tex_2d_reason = "Unnecessarily blurry for VFR sightseeing flights when VRAM is plentiful."
 
-    # Texture VR Rating
+    # Texture VR Rating (dynamically calibrated for 16 GB+ VRAM vs <=12 GB GPUs)
     if is_liner:
         if tex_vr_val == "Low":
-            tex_vr_rating, tex_vr_color, tex_vr_label = "optimum", "emerald", "OPTIMUM"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: LOW frees 6-8 GB VRAM, preventing VR compositor crashes and paging stutters while cockpit vector instruments stay crisp.\nRecommendation: Maintain LOW for all airliner flights in VR (VRAM Optimization)."
-            tex_vr_reason = "VRAM Optimization in VR: frees 6-8 GB VRAM, preventing VR compositor crashes and paging stutters."
+            if vram_gb >= 15.0:
+                tex_vr_rating, tex_vr_color, tex_vr_label = "acceptable", "amber", "ACCEPTABLE"
+                tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: LOW (512px) is unnecessarily blurry for your {vram_gb:.0f} GB VRAM GPU.\nRecommendation: Set to MEDIUM (★ Sweet Spot for {vram_gb:.0f} GB VRAM in VR) for crisp cockpit & airport textures with safe stereo VRAM headroom."
+                tex_vr_reason = f"512px textures are overly blurry for {vram_gb:.0f} GB VRAM; MEDIUM is the calibrated VR Sweet Spot."
+            else:
+                tex_vr_rating, tex_vr_color, tex_vr_label = "optimum", "emerald", "SWEET SPOT"
+                tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: LOW frees 6-8 GB VRAM on <=12 GB GPUs, preventing VR compositor crashes and paging stutters.\nRecommendation: Maintain LOW for airliner flights in VR on <=12 GB GPUs."
+                tex_vr_reason = "VRAM Optimization in VR: frees 6-8 GB VRAM on <=12 GB GPUs, preventing compositor drops."
         elif tex_vr_val == "Medium":
-            tex_vr_rating = "optimum" if vram_gb >= 16.0 else "acceptable"
-            tex_vr_color = "emerald" if vram_gb >= 16.0 else "amber"
-            tex_vr_label = "OPTIMUM" if vram_gb >= 16.0 else "ACCEPTABLE"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: MEDIUM provides a good balance in VR stereo rendering.\nRecommendation: LOW is recommended for maximum stability at heavy airports; MEDIUM is viable with 16+ GB VRAM."
-            tex_vr_reason = "Medium textures provide good balance in VR stereo rendering."
+            if vram_gb >= 15.0:
+                tex_vr_rating, tex_vr_color, tex_vr_label = "optimum", "emerald", "SWEET SPOT"
+                tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: MEDIUM (1K) is the calibrated ★ SWEET SPOT for {vram_gb:.0f} GB VRAM in VR—sharp cockpit & airport textures without stereo VRAM overflow.\nRecommendation: Maintain MEDIUM for {vram_gb:.0f} GB VRAM in VR."
+                tex_vr_reason = f"Calibrated VR Sweet Spot for {vram_gb:.0f} GB VRAM: sharp cockpit & airport textures with safe stereo memory margin."
+            else:
+                tex_vr_rating = "acceptable" if vram_gb >= 11.5 else "suboptimal"
+                tex_vr_color = "amber" if vram_gb >= 11.5 else "orange"
+                tex_vr_label = "ACCEPTABLE" if vram_gb >= 11.5 else "SUBOPTIMAL"
+                tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: MEDIUM uses moderate stereo VRAM.\nRecommendation: Switch to LOW on <=12 GB GPUs at heavy hubs if stereo paging occurs."
+                tex_vr_reason = "Moderate stereo VRAM allocation; prefer LOW on <=12 GB GPUs at dense hubs."
         elif tex_vr_val == "High":
-            tex_vr_rating = "suboptimal" if vram_gb >= 16.0 else "hazard"
-            tex_vr_color = "orange" if vram_gb >= 16.0 else "rose"
-            tex_vr_label = "SUBOPTIMAL" if vram_gb >= 16.0 else "HAZARD"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: HIGH demands extreme VRAM in VR stereo, risking frame drops and reprojection judder.\nRecommendation: Switch to LOW or MEDIUM for airliners in VR."
-            tex_vr_reason = "High textures in VR stereo demand extreme VRAM, risking frame drops on airliners."
+            tex_vr_rating = "acceptable" if vram_gb >= 15.0 else "hazard"
+            tex_vr_color = "amber" if vram_gb >= 15.0 else "rose"
+            tex_vr_label = "ACCEPTABLE" if vram_gb >= 15.0 else "HAZARD"
+            tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: HIGH consumes 9-11 GB texture VRAM in VR stereo.\nRecommendation: Switch to MEDIUM (★ Sweet Spot for {vram_gb:.0f} GB VRAM) on complex airliners in VR."
+            tex_vr_reason = f"High textures carry elevated stereo VRAM load; MEDIUM is the calibrated VR Sweet Spot for {vram_gb:.0f} GB VRAM."
         else:
             tex_vr_rating, tex_vr_color, tex_vr_label = "hazard", "rose", "HAZARD"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: ULTRA causes severe VRAM overflow and headset compositor tracking freezes.\nRecommendation: Set to LOW immediately for VR airliner flights."
+            tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: ULTRA causes severe VRAM overflow and headset compositor tracking freezes.\nRecommendation: Set to {rec_tex_vr_str} immediately for VR airliner flights."
             tex_vr_reason = "Ultra textures in VR cause severe VRAM overflow and headset tracking freezes."
     else:
-        if tex_vr_val in ["Medium", "High"]:
-            tex_vr_rating, tex_vr_color, tex_vr_label = "optimum", "emerald", "OPTIMUM"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: Sharp scenery textures for VFR immersion without overloading VR buffers.\nRecommendation: Maintain MEDIUM or HIGH for VFR flights in VR."
-            tex_vr_reason = "Sharp scenery textures for VFR immersion without overloading VR buffers."
+        if tex_vr_val == "Medium":
+            tex_vr_rating = "optimum" if vram_gb >= 11.5 else "acceptable"
+            tex_vr_color = "emerald" if vram_gb >= 11.5 else "amber"
+            tex_vr_label = "SWEET SPOT" if (15.0 <= vram_gb < 22.0) else ("OPTIMUM" if vram_gb >= 22.0 else "ACCEPTABLE")
+            tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: MEDIUM is the calibrated ★ SWEET SPOT for {vram_gb:.0f} GB VRAM in VR.\nRecommendation: Maintain MEDIUM on 16 GB GPUs (or HIGH on 24 GB+ GPUs)."
+            tex_vr_reason = f"Calibrated VR Sweet Spot for {vram_gb:.0f} GB VRAM without overloading VR stereo buffers."
+        elif tex_vr_val == "High":
+            tex_vr_rating = "optimum" if vram_gb >= 22.0 else ("acceptable" if vram_gb >= 15.0 else "suboptimal")
+            tex_vr_color = "emerald" if vram_gb >= 22.0 else ("amber" if vram_gb >= 15.0 else "orange")
+            tex_vr_label = "SWEET SPOT" if vram_gb >= 22.0 else tex_vr_rating.upper()
+            tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: HIGH (2K) in VR.\nRecommendation: {'Maintain HIGH on 24 GB+ VRAM.' if vram_gb >= 22.0 else f'MEDIUM is the safer ★ Sweet Spot for {vram_gb:.0f} GB VRAM in VR.'}"
+            tex_vr_reason = "Sharp VFR stereo textures on 24 GB+ VRAM." if vram_gb >= 22.0 else f"Heavy stereo VRAM footprint on {vram_gb:.0f} GB GPUs; MEDIUM is the VR Sweet Spot."
         elif tex_vr_val == "Low":
-            tex_vr_rating, tex_vr_color, tex_vr_label = "acceptable", "amber", "ACCEPTABLE"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: LOW gives smooth performance but softer terrain textures in VR.\nRecommendation: Increase to MEDIUM for sharper terrain."
-            tex_vr_reason = "Smooth performance but softer terrain textures in VR."
+            tex_vr_rating = "acceptable" if vram_gb >= 15.0 else "optimum"
+            tex_vr_color = "amber" if vram_gb >= 15.0 else "emerald"
+            tex_vr_label = "ACCEPTABLE" if vram_gb >= 15.0 else "SWEET SPOT"
+            tex_vr_tip = f"Description: Base texture map resolution in VR stereo rendering.\nCurrent: LOW (512px) gives softer terrain textures in VR.\nRecommendation: {'Increase to MEDIUM (★ Sweet Spot) on your ' + str(round(vram_gb)) + ' GB GPU.' if vram_gb >= 15.0 else 'Maintain LOW on <=12 GB GPUs.'}"
+            tex_vr_reason = f"Unnecessarily blurry on {vram_gb:.0f} GB VRAM; increase to MEDIUM." if vram_gb >= 15.0 else "Frees stereo VRAM on <=12 GB GPUs."
         else:
             tex_vr_rating, tex_vr_color, tex_vr_label = "hazard", "rose", "HAZARD"
-            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: ULTRA can saturate VR stereo buffers even in GA aircraft.\nRecommendation: Reduce to HIGH or MEDIUM in VR."
-            tex_vr_reason = "Ultra textures can saturate VR stereo buffers even in GA."
+            tex_vr_tip = "Description: Base texture map resolution in VR stereo rendering.\nCurrent: ULTRA saturates VR stereo buffers even in GA aircraft.\nRecommendation: Reduce to MEDIUM (16 GB VRAM) or HIGH (24 GB VRAM) in VR."
+            tex_vr_reason = "Ultra textures saturate VR stereo buffers even in GA."
 
-    # VR Max Frame Rate Rating
-    is_vr_fps_opt = (fps_vr == str(target_vr_fps))
+    # VR Max Frame Rate Rating (OFF and 1/2 sync / 45 FPS are both SWEET SPOT / OPTIMUM)
+    vr_fps_off_tip = "Keep OFF when your VR headset runtime (Pimax Play / OpenXR Half-Rate Lock) manages 45 FPS @ 90Hz sync to avoid double-limiter judder."
     is_vr_fps_off = (fps_vr == '0' or str(fps_vr).upper() == 'OFF')
-    vr_fps_rating = "optimum" if is_vr_fps_opt else ("acceptable" if is_vr_fps_off else "suboptimal")
-    vr_fps_color = "emerald" if is_vr_fps_opt else ("slate" if is_vr_fps_off else "orange")
-    vr_fps_label = "OPTIMUM" if is_vr_fps_opt else ("OFF" if is_vr_fps_off else "SUBOPTIMAL")
-    vr_fps_tooltip = f"Description: VR frame rate cap in UserCfg.opt to synchronize with headset reprojection interval. Direct numeric input supported.\nCurrent: {'OFF (Uncapped)' if is_vr_fps_off else f'{fps_vr} FPS'}.\nRecommendation: Lock to {target_vr_fps} FPS (exact 1/2 sync divisor of your {vr_hz} Hz headset) to guarantee judder-free motion reprojection."
-    vr_fps_reason = f"Matches exact 1/2 sync divisor of {vr_hz} Hz headset ({target_vr_fps} FPS), delivering smooth motion reprojection." if is_vr_fps_opt else (f"VR frame rate is uncapped (OFF). Locking to {target_vr_fps} FPS is recommended for reprojection." if is_vr_fps_off else f"Target frame rate ({fps_vr} FPS) does not match the 1/2 sync divisor ({target_vr_fps} FPS) of your {vr_hz} Hz headset, causing motion judder.")
+    is_vr_fps_half_match = (fps_vr in [str(target_vr_fps), "45"])
+    is_vr_fps_opt = is_vr_fps_off or is_vr_fps_half_match
+    vr_fps_rating = "optimum" if is_vr_fps_opt else ("acceptable" if str(fps_vr) in ["30", "36", "40", "45", "60", "72", "80", "90"] else "suboptimal")
+    vr_fps_color = "emerald" if is_vr_fps_opt else ("amber" if vr_fps_rating == "acceptable" else "orange")
+    vr_fps_label = "SWEET SPOT" if is_vr_fps_opt else vr_fps_rating.upper()
+    vr_fps_tooltip = (
+        f"Description: VR frame rate cap in UserCfg.opt. Direct numeric input or OFF supported.\n"
+        f"Current: {'OFF (Managed by VR Headset Runtime)' if is_vr_fps_off else f'{fps_vr} FPS'}.\n"
+        f"Recommendation: {vr_fps_off_tip} Alternatively, lock to {target_vr_fps} FPS (or 45 FPS) only when runtime frame locking is disabled."
+    )
+    vr_fps_reason = (
+        vr_fps_off_tip
+        if is_vr_fps_off
+        else (
+            f"Matches 1/2 sync divisor ({fps_vr} FPS) when runtime frame locking is disabled. ({vr_fps_off_tip})"
+            if is_vr_fps_half_match
+            else f"Manual VR cap ({fps_vr} FPS): prefer OFF (when VR runtime manages half-rate sync) or {target_vr_fps} FPS."
+        )
+    )
 
     # ===============================================
     # PAGE 2: TERRAIN & ENVIRONMENT WORLD (9 SETTINGS)
@@ -8880,26 +10083,34 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     def format_aa_display(val: str, is_vr_mode: bool) -> str:
         v = str(val).upper()
         if is_vr_mode:
+            if "DLAA" in v:
+                return "DLAA (100% Native AI • Extreme GPU Load)"
+            if "ULTRA PERFORMANCE" in v or "ULTRA_PERFORMANCE" in v:
+                return "DLSS (Ultra Performance • 33% Render)"
             if "PERFORMANCE" in v:
                 return "DLSS (Performance • 50% Render • Maximum FPS)"
             if "BALANCED" in v:
                 return "DLSS (Balanced • 58% Render • Stable 90Hz)"
             if "QUALITY" in v:
                 return "DLSS (Quality • 67% Render • Sharp Cockpits)"
-            if "DLAA" in v:
-                return "DLAA (100% Native AI • Extreme GPU Load)"
+            if "FSR" in v:
+                return "AMD FSR 2"
             if "TAA" in v:
                 return "TAA (100% Native Raster • Zero Ghosting Cockpits)"
             return "DLSS (Quality • 67% Render • Sharp Cockpits)"
         else:
-            if "QUALITY" in v:
-                return "DLSS (Quality • 67% Render • Sweet Spot)"
             if "DLAA" in v:
                 return "DLAA (100% Native AI • Ultra Sharp)"
+            if "ULTRA PERFORMANCE" in v or "ULTRA_PERFORMANCE" in v:
+                return "DLSS (Ultra Performance • 33% Render)"
+            if "QUALITY" in v:
+                return "DLSS (Quality • 67% Render • Sweet Spot)"
             if "BALANCED" in v:
                 return "DLSS (Balanced • 58% Render • Low GPU Load)"
             if "PERFORMANCE" in v:
                 return "DLSS (Performance • 50% Render • Max FPS)"
+            if "FSR" in v:
+                return "AMD FSR 2"
             if "TAA" in v:
                 return "TAA (100% Native Raster • Crisp Avionics)"
             return "DLSS (Quality • 67% Render • Sweet Spot)"
@@ -9181,18 +10392,147 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     cld_2d_color = "emerald" if cld_2d_is_opt else ("orange" if cld_2d_rating == "suboptimal" else "amber")
     cld_2d_lbl = "SWEET SPOT" if cld_2d_is_sweet else cld_2d_rating.upper()
 
+    mult_2d_fg_on = not fg_2d.startswith("OFF")
+    mult_2d_display = format_nb_frames_to_generate(mult_2d, fg_active=mult_2d_fg_on)
+    mult_2d_saved_raw = mult_2d if (str(mult_2d).isdigit() and int(mult_2d) >= 1) else "1"
+    if mult_2d_fg_on:
+        mult_2d_options = [
+            "2X — 1 generated frame per native",
+            "3X — 2 generated frames per native",
+            "4X — 3 generated frames per native"
+        ]
+        if mult_2d == "0":
+            mult_2d_options = ["OFF (Inactive)"] + mult_2d_options
+        elif mult_2d_display not in mult_2d_options:
+            mult_2d_options.append(mult_2d_display)
+    else:
+        mult_2d_options = ["OFF (Inactive)"]
+
+    if not mult_2d_fg_on or mult_2d == "0":
+        mult_2d_rating, mult_2d_color, mult_2d_lbl = "acceptable", "amber", "INACTIVE"
+        mult_2d_reason = "Frame Generation is inactive; Multi-Frame Generation multiplier is idle."
+    elif mult_2d == "1":
+        mult_2d_rating, mult_2d_color = "optimum", "emerald"
+        mult_2d_lbl = "OPTIMUM" if (is_rtx_50 and screen_hz >= 120) else "SWEET SPOT"
+        mult_2d_reason = "2X — 1 generated frame per native: lowest input latency and cleanest EFIS/HUD readability (ideal at 30-40 native FPS or on <=120Hz displays)."
+    elif mult_2d == "2":
+        if is_rtx_50 and screen_hz >= 120:
+            mult_2d_rating, mult_2d_color, mult_2d_lbl = "optimum", "emerald", "SWEET SPOT"
+            mult_2d_reason = f"3X — 2 generated frames per native: calibrated RTX 50 Sweet Spot for {screen_hz}Hz VRR displays when native base >= 35 FPS."
+        elif screen_hz >= 120:
+            mult_2d_rating, mult_2d_color, mult_2d_lbl = "optimum", "emerald", "OPTIMUM"
+            mult_2d_reason = "3X — 2 generated frames per native: fluid 120Hz+ pacing; keep native base >= 35 FPS to avoid HUD ghosting."
+        else:
+            mult_2d_rating, mult_2d_color, mult_2d_lbl = "acceptable", "amber", "ACCEPTABLE"
+            mult_2d_reason = f"3X — 2 generated frames per native: adds queue latency without benefit on a {screen_hz}Hz display; prefer 2X."
+    else:
+        mult_n_disp = (int(mult_2d) + 1) if str(mult_2d).isdigit() else 4
+        if is_rtx_50 and screen_hz >= 140:
+            mult_2d_rating, mult_2d_color, mult_2d_lbl = "optimum", "emerald", "OPTIMUM"
+            mult_2d_reason = f"{mult_n_disp}X — {mult_2d} generated frames per native: saturates {screen_hz}Hz VRR displays on RTX 50-series; keep native base >= 35-40 FPS to avoid extra latency and fast-moving HUD/strobe artifacts."
+        else:
+            mult_2d_rating, mult_2d_color, mult_2d_lbl = "acceptable", "amber", "ACCEPTABLE"
+            mult_2d_reason = f"{mult_n_disp}X — {mult_2d} generated frames per native: targets RTX 50-series on 144Hz-240Hz VRR displays; increases latency/interpolation artifacts if native base drops < 35-40 FPS."
+
+    optishade_detected = bool(optishade_info.get("detected"))
+    optishade_fg_warn = str(optishade_info.get("warning_2d_fg_off") or "")
+    fg_2d_tooltip_2d_std = (
+        f"Description: Selects the AI / optical-flow Frame Generation engine for the 2D desktop monitor ONLY (NVIDIA DLSSG for RTX 40 2X & RTX 50 DLSS 4 MFG 2X/3X/4X, or AMD FSR 3).\n"
+        f"Current: {fg_2d}.\n"
+        f"Recommendation: Select NVIDIA DLSSG on RTX 40/50 GPUs (pairs with NVIDIA Reflex + VRR and automatically bypasses internal MSFS V-Sync)."
+    )
+    fg_2d_tooltip_vr_tgt = (
+        f"Description: AI / optical-flow Frame Generation engine for the 2D desktop monitor ONLY.\n"
+        f"Current: {fg_2d}.\n"
+        f"VR Session Recommendation: Keep OFF! 2D DLSSG/FSR 3 does NOT render inside VR headsets and steals ~1 GB VRAM & DX12 resources on the background 2D mirror window."
+    )
+    if optishade_detected and optishade_fg_warn:
+        fg_2d_tooltip_2d_std += f"\n\nOPTISHADE DETECTED: {optishade_fg_warn}"
+        fg_2d_tooltip_vr_tgt += f"\n\nOPTISHADE DETECTED: {optishade_fg_warn}"
+    fg_2d_tooltip = fg_2d_tooltip_vr_tgt if vr_targeted else fg_2d_tooltip_2d_std
+
+    fg_2d_rec_std = "NVIDIA DLSSG • Hardware AI Frame Generation with Reflex VRR pacing (0 CPU cost)"
+    fg_2d_rec_vr = "OFF (VR-Safe) • 2D DLSSG/FSR 3 does NOT render in VR headsets and steals ~1 GB VRAM & DX12 resources if left ON"
+    fg_2d_rec_active = fg_2d_rec_vr if vr_targeted else fg_2d_rec_std
+
+    vsync_tooltip_std = (
+        f"Description: Internal MSFS vertical synchronization with physical 2D monitor refresh cycle.\n"
+        f"Current: {vsync_val}.\n"
+        f"Recommendation: Keep ON for Native 2D (FG OFF) without VRR, or OFF with G-Sync/VRR. Note: DX12 NVIDIA DLSSG / MFG automatically bypasses internal MSFS V-Sync via NVIDIA Reflex."
+    )
+    vsync_tooltip_dlssg = (
+        f"Description: Internal MSFS vertical synchronization (currently bypassed by DX12 NVIDIA DLSSG / MFG).\n"
+        f"Current: {vsync_val} (Bypassed in-sim while NVIDIA DLSSG is active).\n"
+        f"DX12 MFG Behavior: Enabling NVIDIA DLSSG / Multi-Frame Generation disables internal MSFS V-Sync and delegates pacing to NVIDIA Reflex + VRR (G-Sync), ensuring V-Sync divisors never cap {screen_hz}Hz MFG output."
+    )
+    vsync_tooltip_vr = (
+        f"Description: Vertical synchronization with physical 2D monitor refresh cycle.\n"
+        f"Current: {vsync_val}.\n"
+        f"VR Session Recommendation: Set to OFF during VR flights so the 2D monitor's refresh cadence cannot throttle DX12 swapchain pacing."
+    )
+    vsync_rec_std = "ON (Native 2D) or OFF (G-Sync / VRR)"
+    vsync_rec_dlssg = f"Bypassed by NVIDIA DLSSG • Reflex + VRR prevents V-Sync divisors from capping {screen_hz}Hz MFG"
+    vsync_rec_vr = "OFF (Optimal for VR) • Prevents 2D monitor refresh from throttling DX12 swapchain pacing"
+
+    if vr_targeted:
+        vsync_active_ok = (vsync_val == "OFF")
+        vsync_active_tooltip = vsync_tooltip_vr
+        vsync_active_rec = vsync_rec_vr
+        vsync_active_reason = "Optimal for VR sessions: prevents 2D monitor refresh from throttling DX12 swapchain pacing." if vsync_val == "OFF" else "2D Monitor V-Sync ON: turn OFF during VR sessions."
+    elif is_dlssg_2d:
+        vsync_active_ok = (vsync_val == "OFF")
+        vsync_active_tooltip = vsync_tooltip_dlssg
+        vsync_active_rec = vsync_rec_dlssg
+        vsync_active_reason = "Bypassed by DX12 NVIDIA DLSSG / MFG: NVIDIA Reflex + VRR manages frame presentation so V-Sync divisors never cap high-Hz MFG output."
+    else:
+        vsync_active_ok = (vsync_val == "ON")
+        vsync_active_tooltip = vsync_tooltip_std
+        vsync_active_rec = vsync_rec_std
+        vsync_active_reason = "V-Sync locks native 2D presentation to refresh boundaries, eliminating tearing." if vsync_val == "ON" else "V-Sync OFF: relies on G-Sync / FreeSync VRR to prevent tearing."
+
+    fg_2d_tag_reason = (
+        f"OPTISHADE SAFETY WARNING: {optishade_fg_warn}"
+        if (optishade_detected and fg_2d.startswith("OFF"))
+        else (
+            "VR-Safe Recommendation: 2D DLSSG/FSR 3 does NOT render inside VR headsets and steals ~1 GB VRAM & DX12 resources if left ON."
+            if (vr_targeted and fg_2d.startswith("OFF"))
+            else (
+                "2D Monitor Only: DLSSG/FSR 3 does NOT render in VR headsets and wastes ~1 GB VRAM + DX12 swapchain resources in the background."
+                if vr_targeted
+                else (
+                    "NVIDIA DLSSG active: hardware AI frame generation with Reflex VRR pacing and zero CPU MainThread cost."
+                    if "DLSSG" in fg_2d
+                    else (
+                        "AMD FSR 3 Frame Generation active on 2D monitor."
+                        if "FSR" in fg_2d
+                        else "Frame Generation is OFF; all 2D frames are rendered natively."
+                    )
+                )
+            )
+        )
+    )
+
+    page1_2d_items = [
+        make_setting_item("resolution", "Full Screen Resolution", res_formatted, res_raw, True, res_rating, res_color, res_label, f"Description: Native screen rendering resolution for MSFS.\nCurrent: {res_formatted}.\nRecommendation: Match physical monitor native resolution and leverage DLSS or DLAA for optimal sharpness.", res_options, page=1, tag_reason=res_tag_reason, rec_guidance=f"Native resolution {native_w}x{native_h} recommended", is_vr=False),
+        make_setting_item("max_frame_rate", "Max Frame Rate", f"{fps_2d} FPS" if not is_2d_fps_off else "OFF", fps_2d, False, fps_2d_rating, fps_2d_color, fps_2d_label, f"Description: MSFS engine native frame rate limiter (TargetFrameRate / FrameLimiter in UserCfg.opt). Direct numeric input supported.\nCurrent: {'OFF (Uncapped — Reflex / VRR Pacing)' if is_2d_fps_off else f'{fps_2d} FPS (Native Base Cap)'}.\nNote with DLSSG / MFG: Caps the native base render rate before Multi-Frame Generation (e.g. 36 native FPS x 4X MFG = 144 displayed FPS), or leave OFF to let NVIDIA Reflex + VRR regulate high-Hz output.", fps_options, page=1, is_numeric=True, min_val=0, max_val=240, step=1, tag_reason=fps_2d_reason, rec_guidance=f"{target_2d_fps} FPS (1/2 Sync) or OFF with Reflex / VRR + MFG", is_vr=False, is_active=not is_2d_fps_off, target_fps=target_2d_fps),
+        make_setting_item("vsync", "V-Sync", vsync_val, vsync_raw, True, "optimum" if vsync_active_ok else "acceptable", "emerald" if vsync_active_ok else "amber", "SWEET SPOT" if vsync_active_ok else "ACCEPTABLE", vsync_active_tooltip, ["ON", "OFF"], page=1, tag_reason=vsync_active_reason, rec_guidance=vsync_active_rec, is_vr=False),
+    ]
+    if has_vsync_interval_in_cfg or not is_msfs_2024_cfg:
+        page1_2d_items.append(
+            make_setting_item("vsync_interval", "V-Sync Interval", vsync_interval_val, vsync_interval_raw_str, True, vsi_rating, vsi_color, vsi_label, f"Description: Legacy MSFS 2020 swapchain divisor relative to display refresh rate ({screen_hz} Hz). Decoupled from FrameLimiter.\nCurrent: {vsync_interval_val}.\nRecommendation: 50% (1/2 divisor) for native 2D without VRR; bypassed when DX12 DLSSG is active.", vsync_interval_options, page=1, tag_reason=vsi_reason, rec_guidance=vsi_guidance, is_vr=False)
+        )
+    page1_2d_items.extend([
+        make_setting_item("reflex", "NVIDIA Reflex", reflex_2d, reflex_2d, False, reflex_2d_rating, reflex_2d_color, reflex_2d_label, f"Description: NVIDIA Reflex low-latency GPU queue pacing technology. Synchronizes CPU/GPU frame submission to eliminate input lag and governs VRR ceiling when DLSSG / MFG is active.\nCurrent: {reflex_2d}.\nRecommendation: Set to ON for optimal flight control responsiveness and MFG pacing (or ON+BOOST if GPU downclocking occurs).", ["ON", "ON+BOOST", "OFF"], page=1, tag_reason=reflex_2d_reason, rec_guidance="ON • Drains GPU queue and governs DLSSG / MFG VRR pacing", is_vr=False),
+        make_setting_item("frame_generation", "Frame Generation Technology", fg_2d, fg_2d_raw, False, "optimum" if (fg_2d.startswith("OFF") if vr_targeted else ("DLSSG" in fg_2d)) else ("suboptimal" if vr_targeted else "acceptable"), "emerald" if (fg_2d.startswith("OFF") if vr_targeted else ("DLSSG" in fg_2d)) else ("orange" if vr_targeted else "amber"), "SWEET SPOT" if (fg_2d.startswith("OFF") if vr_targeted else ("DLSSG" in fg_2d)) else ("SUBOPTIMAL" if vr_targeted else "ACCEPTABLE"), fg_2d_tooltip, ["NVIDIA DLSSG", "AMD FSR 3", "OFF"], page=1, tag_reason=fg_2d_tag_reason, rec_guidance=fg_2d_rec_active, is_vr=False),
+        make_setting_item("framerate_multiplier", "Multi-Frame Generation", mult_2d_display, mult_2d, False, mult_2d_rating, mult_2d_color, mult_2d_lbl, f"Description: Number of AI interpolated frames generated per native rendered frame in MSFS 2024 (UserCfg NBFramesToGenerate: {mult_2d}).\nCurrent: {mult_2d_display}.\nTrade-off Guide: 2X gives lowest latency & cleanest glass-cockpit tapes (30-40 native FPS); 3X/4X saturate 120Hz-240Hz VRR displays on RTX 50-series GPUs when native base stays >= 35-40 FPS.", mult_2d_options, page=1, tag_reason=mult_2d_reason, rec_guidance=f"{'3X Sweet Spot on RTX 50 • 2X Lowest Latency • 4X Max Fluidity (>=35-40 Base FPS)' if (is_rtx_50 and screen_hz >= 120) else '2X Lowest Latency • 3X / 4X High-Hz MFG (Keep Base >= 35-40 FPS)'}", is_vr=False),
+    ])
+
     matrix_2d = [
-        # PAGE 1: FRAME RATE & SYNC (6)
-        make_setting_item("resolution", "Full Screen Resolution", res_formatted, res_raw, True, res_rating, res_color, res_label, f"Description: Native screen rendering resolution for MSFS.\nCurrent: {res_formatted}.\nRecommendation: Match physical monitor native resolution and leverage DLSS for optimal sharpness.", res_options, page=1, tag_reason=res_tag_reason, rec_guidance=f"Native resolution {native_w}x{native_h} recommended", is_vr=False),
-        make_setting_item("max_frame_rate", "Max Frame Rate", f"{fps_2d} FPS" if not is_2d_fps_off else "OFF", fps_2d, False, fps_2d_rating, fps_2d_color, fps_2d_label, f"Description: Frame rate limiter to synchronize frame delivery with monitor refresh intervals. Direct numeric input supported.\nCurrent: {'OFF (Uncapped)' if is_2d_fps_off else f'{fps_2d} FPS'} ({'Synchronized' if is_2d_fps_opt else ('OFF / Uncapped' if is_2d_fps_off else 'Custom')}).\nRecommendation: Lock to an exact sync divisor of your monitor (e.g. 60, 72, 80, 82, 90 FPS) to eliminate frame pacing jitter, or OFF if using external limiter.", fps_options, page=1, is_numeric=True, min_val=0, max_val=240, step=1, tag_reason=fps_2d_reason, rec_guidance=f"{target_2d_fps} FPS • Display refresh rate divided by 2 ({screen_hz}Hz / 2)", is_vr=False, is_active=not is_2d_fps_off, target_fps=target_2d_fps),
-        make_setting_item("vsync", "V-Sync", vsync_val, vsync_raw, True, "optimum" if vsync_val == "ON" else "acceptable", "emerald" if vsync_val == "ON" else "amber", "OPTIMUM" if vsync_val == "ON" else "ACCEPTABLE", f"Description: Vertical synchronization with physical monitor refresh cycle.\nCurrent: {vsync_val}.\nRecommendation: Keep ON with G-Sync/FreeSync and frame rate limiter to eliminate screen tearing.", ["ON", "OFF"], page=1, tag_reason="V-Sync locks buffer presentation to refresh boundaries, eliminating tearing." if vsync_val == "ON" else "V-Sync OFF may cause horizontal tearing lines during fast camera pans.", rec_guidance="ON • Eliminates screen tearing with G-Sync / FreeSync", is_vr=False),
-        make_setting_item("vsync_interval", "V-Sync Interval", vsync_interval_val, vsync_interval_raw_str, True, vsi_rating, vsi_color, vsi_label, f"Description: Swap chain presentation interval relative to physical display refresh rate ({screen_hz} Hz).\nCurrent: {vsync_interval_val}.\nRecommendation: 50% (1/2 divisor) provides the smoothest frame pacing for flight simulation.", vsync_interval_options, page=1, tag_reason=vsi_reason, rec_guidance=vsi_guidance, is_vr=False),
-        make_setting_item("reflex", "NVIDIA Reflex", reflex_2d, reflex_2d, False, reflex_2d_rating, reflex_2d_color, reflex_2d_label, f"Description: NVIDIA Reflex low-latency GPU queue pacing technology. Synchronizes CPU/GPU frame submission to eliminate input lag. Has 0 GB impact on VRAM allocation (acts purely on MainThread CPU latency and GPU clock pacing).\nCurrent: {reflex_2d}.\nRecommendation: Set to ON for optimal flight control responsiveness and efficiency (or ON+BOOST if GPU downclocking occurs).", ["ON", "ON+BOOST", "OFF"], page=1, tag_reason=reflex_2d_reason, rec_guidance="ON • Drains GPU queue and minimizes input latency", is_vr=False),
-        make_setting_item("frame_generation", "Frame Generation", fg_2d, fg_2d_raw, False, "optimum" if fg_2d.startswith("DLSSG") else "acceptable", "emerald" if fg_2d.startswith("DLSSG") else "amber", "OPTIMUM" if fg_2d.startswith("DLSSG") else "ACCEPTABLE", f"Description: AI optical flow frame interpolation (DLSS 3 Frame Generation / FSR 3).\nCurrent: {fg_2d}.\nRecommendation: Keep ON (DLSSG 2X) in 2D mode for doubled motion smoothness without increasing CPU MainThread load.", ["DLSSG (2X)", "FSR3 (2X)", "OFF"], page=1, tag_reason="Doubles motion smoothness via optical flow without CPU overhead." if fg_2d.startswith("DLSSG") else "Frame generation is inactive; native rendering requires more CPU/GPU pacing.", rec_guidance="DLSSG (2X) • Doubles motion smoothness with zero CPU cost", is_vr=False),
-        make_setting_item("framerate_multiplier", "Framerate Multiplier", "1 (2X Interpolation)" if not fg_2d.startswith("OFF") else "OFF (Inactive)", mult_2d, False, "optimum" if not fg_2d.startswith("OFF") else "acceptable", "emerald" if not fg_2d.startswith("OFF") else "amber", "OPTIMUM" if not fg_2d.startswith("OFF") else "INACTIVE", f"Description: Number of interpolated frames generated per native frame via Optical Flow Accelerator (OFA).\nCurrent: {'1 (2X Interpolation)' if not fg_2d.startswith('OFF') else 'OFF (Inactive)'}.\nRecommendation: Set to 1 (2X interpolation) when Frame Generation is active. Generates 1 AI frame per native frame with zero CPU MainThread cost.", ["1 (2X Interpolation)"] if not fg_2d.startswith("OFF") else ["OFF (Inactive)"], page=1, tag_reason="Standard 2X optical flow interpolation factor (1 generated frame per native frame)." if not fg_2d.startswith("OFF") else "Frame Generation is inactive; optical flow multiplier is idle.", rec_guidance="1 (2X) • Standard Optical Flow DLSS 3 multiplier", is_vr=False),
+        # PAGE 1: FRAME RATE & SYNC
+        *page1_2d_items,
 
         # PAGE 2: TERRAIN & TEXTURES (6)
-        make_setting_item("texture_resolution", "Texture Resolution", format_tex_display(tex_2d_val), tex_2d_raw, True, tex_2d_rating, tex_2d_color, tex_2d_label, tex_2d_tip, tex_options, page=2, tag_reason=tex_2d_reason, rec_guidance=f"{rec_tex_2d_str} (Recommended for {vram_gb:.0f} GB VRAM) • {'ULTRA for VFR/GA' if is_liner and vram_gb >= 15.0 else 'Calibrated for D3D12 stability'}", is_vr=False),
+        make_setting_item("texture_resolution", "Texture Resolution", format_tex_display(tex_2d_val), tex_2d_raw, False, tex_2d_rating, tex_2d_color, tex_2d_label, tex_2d_tip, tex_options, page=2, tag_reason=tex_2d_reason, rec_guidance=f"{rec_tex_2d_str} (Recommended for {vram_gb:.0f} GB VRAM) • {'ULTRA for VFR/GA' if is_liner and vram_gb >= 15.0 else 'Calibrated for D3D12 stability'}", is_vr=False),
         make_setting_item("anisotropic_filtering", "Anisotropic Filtering", aniso_2d_val, aniso_2d_raw, True, "optimum" if aniso_2d_val == "16X" else "acceptable", "emerald" if aniso_2d_val == "16X" else "amber", "OPTIMUM" if aniso_2d_val == "16X" else "ACCEPTABLE", "Description: Global texture sampling filter. Prevents runway markings and taxiway lines from blurring at acute angles.\nRecommendation: 16X.", aniso_options, page=2, tag_reason="16X keeps markings sharp at glancing angles.", rec_guidance="16X • Crisp runway markings and lines at acute angles", is_vr=False),
         make_setting_item("tlod", "Terrain LOD (TLOD)", f"{tlod_2d_val}" if not autofps else f"Dynamic ({tlod_2d_val})", str(tlod_2d_val), False, tlod_2d_rating, tlod_2d_color, tlod_2d_label, f"Description: Terrain mesh geometric complexity and photogrammetry draw distance. Major driver of CPU MainThread frame time! Direct numeric input supported up to 400.\nCurrent: {tlod_2d_val}{' (Managed by AutoFPS)' if autofps else ''}.\nRecommendation: {'Airliners: Keep 100-120 (or dynamic with AutoFPS) to ensure CPU MainThread stays under 25ms during landing flare.' if is_liner else 'GA: 150-200 provides rich ground relief and mountain detail.'}", lod_options, page=2, is_numeric=True, min_val=10, max_val=400, step=5, tag_reason=tlod_2d_reason, rec_guidance="100 - 120 (IFR Liners) • 150 - 200 (GA/VFR low altitude)", is_vr=False),
         make_setting_item("olod", "Objects LOD (OLOD)", f"{olod_2d_val}" if not autofps else f"Dynamic ({olod_2d_val})", str(olod_2d_val), False, olod_2d_rating, olod_2d_color, olod_2d_label, f"Description: Geometric draw distance for 3D airport buildings, hangars, and autogen. Direct numeric input supported up to 400.\nCurrent: {olod_2d_val}.\nRecommendation: 100-120 for airliners; 120-150 for GA. Values above 200 severely increase CPU draw calls at busy airports.", lod_options, page=2, is_numeric=True, min_val=10, max_val=400, step=5, tag_reason=olod_2d_reason, rec_guidance="100 - 120 • Optimal balance for airport 3D object draw calls", is_vr=False),
@@ -9378,11 +10718,12 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
                 if str(fps_vr) == curr_target:
                     update_msfs_user_cfg_setting("VR", "max_frame_rate", str(prev_fps), path, create_backup=False)
                     fps_vr = str(prev_fps)
-                    is_vr_fps_opt = (fps_vr == str(target_vr_fps))
                     is_vr_fps_off = (fps_vr == '0' or str(fps_vr).upper() == 'OFF')
-                    vr_fps_rating = "optimum" if is_vr_fps_opt else ("acceptable" if is_vr_fps_off else "suboptimal")
-                    vr_fps_color = "emerald" if is_vr_fps_opt else ("slate" if is_vr_fps_off else "orange")
-                    vr_fps_label = "OPTIMUM" if is_vr_fps_opt else ("OFF" if is_vr_fps_off else "SUBOPTIMAL")
+                    is_vr_fps_half_match = (fps_vr in [str(target_vr_fps), "45"])
+                    is_vr_fps_opt = is_vr_fps_off or is_vr_fps_half_match
+                    vr_fps_rating = "optimum" if is_vr_fps_opt else ("acceptable" if str(fps_vr) in ["30", "36", "40", "45", "60", "72", "80", "90"] else "suboptimal")
+                    vr_fps_color = "emerald" if is_vr_fps_opt else ("amber" if vr_fps_rating == "acceptable" else "orange")
+                    vr_fps_label = "SWEET SPOT" if is_vr_fps_opt else vr_fps_rating.upper()
             except Exception:
                 pass
     else:
@@ -9452,10 +10793,37 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         )
         ofxr_rec_guidance = "3X (36 FPS base -> 108 Hz) or 2X (45 FPS base -> 90 Hz) • Reprojection OFF mandatory"
 
+    fps_options_vr = ["OFF"] + fps_options
+    if pre_vr_val == "High":
+        pre_vr_rating, pre_vr_color, pre_vr_lbl = "optimum", "emerald", "SWEET SPOT"
+        pre_vr_reason = f"Calibrated Sweet Spot for {vram_gb:.0f} GB VRAM: eliminates head-turning micro-stutters without overflowing VR stereo VRAM."
+    elif pre_vr_val == "Ultra":
+        if vram_gb >= 22.0:
+            pre_vr_rating, pre_vr_color, pre_vr_lbl = "optimum", "emerald", "OPTIMUM"
+            pre_vr_reason = "Full 360° Scene Pre-Load (24 GB VRAM Target): supported by your 24 GB+ VRAM buffer."
+        else:
+            pre_vr_rating, pre_vr_color, pre_vr_lbl = "suboptimal", "orange", "SUBOPTIMAL"
+            pre_vr_reason = f"Targets 24 GB VRAM GPUs: reserves ~1.5-2.0 GB extra stereo VRAM on your {vram_gb:.0f} GB GPU—switch to HIGH (★ Sweet Spot)."
+    elif pre_vr_val == "Medium":
+        pre_vr_rating, pre_vr_color, pre_vr_lbl = "acceptable", "amber", "ACCEPTABLE"
+        pre_vr_reason = "Narrow pre-caching buffer; may exhibit border pop-in during rapid VR head rotation."
+    else:
+        pre_vr_rating, pre_vr_color, pre_vr_lbl = "hazard", "rose", "HAZARD"
+        pre_vr_reason = "HAZARD in VR: zero background pre-caching causes severe hitches whenever turning your head."
+    pre_vr_guidance = (
+        "HIGH (★ Sweet Spot for 16 GB VRAM) • Eliminates head-turning stutters (Ultra targets 24 GB VRAM)"
+        if vram_gb < 22.0
+        else "HIGH or ULTRA (24 GB VRAM) • Mandatory in VR to eliminate head-turning micro-stutters"
+    )
+
+    ofxr_install_info = detect_ofxr_installation()
+    ofxr_installed = bool(ofxr_install_info.get("installed"))
+    ofxr_exe_path = str(ofxr_install_info.get("exe_path") or "")
+
     matrix_vr = [
         # PAGE 1: VR HEADSET & SYNC (6)
         make_setting_item("primary_scaling_vr", "VR Render Scale", scale_vr_pct, scale_vr_raw, False, scale_vr_rating, scale_vr_color, scale_vr_lbl, scale_vr_tooltip, scale_vr_options, page=1, tag_reason=scale_vr_reason, rec_guidance="100% • Native 1:1 render scale for crystal clear gauges", is_vr=True),
-        make_setting_item("max_frame_rate", "Max Frame Rate (VR)", f"{fps_vr} FPS" if not is_vr_fps_off else "OFF", fps_vr, False, vr_fps_rating, vr_fps_color, vr_fps_label, vr_fps_tooltip, fps_options, page=1, is_numeric=True, min_val=0, max_val=240, step=1, tag_reason=vr_fps_reason, rec_guidance=f"{target_vr_fps} FPS • Headset refresh rate divided by 2 ({vr_hz}Hz / 2)", is_vr=True, is_active=not is_vr_fps_off, target_fps=target_vr_fps),
+        make_setting_item("max_frame_rate", "Max Frame Rate (VR)", f"{fps_vr} FPS" if not is_vr_fps_off else "OFF", fps_vr, False, vr_fps_rating, vr_fps_color, vr_fps_label, vr_fps_tooltip, fps_options_vr, page=1, is_numeric=True, min_val=0, max_val=240, step=1, tag_reason=vr_fps_reason, rec_guidance=f"OFF or {target_vr_fps} FPS • {vr_fps_off_tip}", is_vr=True, is_active=not is_vr_fps_off, target_fps=target_vr_fps),
         make_setting_item("reprojection_mode", "Reprojection Mode", reproj_vr_val, reproj_vr_raw, False, "optimum" if reproj_is_opt else "acceptable", "emerald" if reproj_is_opt else "amber", "OPTIMUM" if reproj_is_opt else "ACCEPTABLE", f"Description: Motion reprojection mode for VR headset.\nCurrent: {reproj_vr_val}.\nRecommendation: OFF (zero warping & pure latency, mandatory with OFXR Bridge) or AUTO / 1/2 REPROJECTION (cadence smoothing).", reproj_options, page=1, tag_reason=reproj_reason_desc, rec_guidance="OFF (pure latency & zero warping) or 1/2 REPROJ (locked sync)", is_vr=True),
         make_setting_item("reflex", "NVIDIA Reflex (VR)", reflex_vr, reflex_vr, False, reflex_vr_rating, reflex_vr_color, reflex_vr_label, f"Description: NVIDIA Reflex low-latency GPU queue pacing in VR. Synchronizes headset frame pacing and eliminates control lag. Has 0 GB impact on VRAM allocation (acts purely on MainThread and motion-to-photon latency).\nCurrent: {reflex_vr}.\nRecommendation: Set to ON to minimize VR motion-to-photon latency and eliminate control lag.", ["ON", "ON+BOOST", "OFF"], page=1, tag_reason=reflex_vr_reason, rec_guidance="ON • Minimizes headset motion-to-photon latency", is_vr=True),
         make_setting_item("sharpen_amount_vr", "VR Sharpening", sharpen_vr_val, sharpen_vr_raw, False, "optimum" if abs(float(sharpen_vr_val) - 0.20) < 0.05 else "acceptable", "emerald" if abs(float(sharpen_vr_val) - 0.20) < 0.05 else "amber", "OPTIMUM" if abs(float(sharpen_vr_val) - 0.20) < 0.05 else "ACCEPTABLE", f"Description: Post-processing sharpening filter in VR headset.\nCurrent: {sharpen_vr_val}.\nRecommendation: Set to 0.20 when using DLSS. Excessive values (>1.0) cause harsh shimmering on runway lines and horizon.", sharpen_vr_options, page=1, is_numeric=True, min_val=0.0, max_val=2.0, step=0.1, tag_reason="Subtle sharpening without shimmering." if abs(float(sharpen_vr_val) - 0.20) < 0.05 else "High sharpening causes noise and shimmering in VR.", rec_guidance="0.20 • Clean clarity without noise or horizon shimmering", is_vr=True),
@@ -9468,10 +10836,10 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         make_setting_item("foveated_scale", "Foveated Scale", fov_scale_pct, fov_scale_raw, False, "optimum" if "50%" in fov_scale_pct else "acceptable", "emerald" if "50%" in fov_scale_pct else "amber", "SWEET SPOT" if "50%" in fov_scale_pct else "ACCEPTABLE", f"Description: Inner foveal resolution radius.\nCurrent: {fov_scale_pct}.\nRecommendation: 50% offers the calibrated optical sweet spot between peripheral performance gain and full cockpit avionics clarity.", fov_scale_options, page=2, tag_reason="Optimal 50% foveal radius covering cockpit avionics with 10-15% peripheral GPU savings." if "50%" in fov_scale_pct else "Foveal resolution radius calibrated for VR optics.", rec_guidance="50% • Optimal balance of central clarity and GPU savings", is_vr=True, is_active=(fov_vr_val == "ON")),
 
         # PAGE 3: TERRAIN & TEXTURES VR (5)
-        make_setting_item("texture_resolution", "Texture Resolution (VR)", format_tex_display(tex_vr_val), tex_vr_raw, True, tex_vr_rating, tex_vr_color, tex_vr_label, tex_vr_tip, tex_options, page=3, tag_reason=tex_vr_reason, rec_guidance=f"{rec_tex_vr_str} • Recommended for {vram_gb:.0f} GB VRAM in VR stereo", is_vr=True),
+        make_setting_item("texture_resolution", "Texture Resolution (VR)", format_tex_display(tex_vr_val), tex_vr_raw, False, tex_vr_rating, tex_vr_color, tex_vr_label, tex_vr_tip, tex_options, page=3, tag_reason=tex_vr_reason, rec_guidance=f"{rec_tex_vr_str} (★ Sweet Spot for {vram_gb:.0f} GB VRAM) • Calibrated for VR stereo", is_vr=True),
         make_setting_item("tlod", "Terrain LOD (TLOD)", f"{tlod_vr_val}" if not autofps else f"Dynamic ({tlod_vr_val})", str(tlod_vr_val), False, tlod_vr_rating, tlod_vr_color, tlod_vr_label, f"Description: Terrain mesh and photogrammetry draw distance in VR stereo. Direct numeric input supported up to 400.\nCurrent: {tlod_vr_val}{' (Managed by AutoFPS)' if autofps else ''}.\nRecommendation: Keep TLOD <= 100 in VR on ground to protect stereo frame time budget and prevent motion reprojection drops.", lod_options, page=3, is_numeric=True, min_val=10, max_val=400, step=5, tag_reason=tlod_vr_reason, rec_guidance="80 - 100 • Protects MainThread to avoid stereo reprojection drops", is_vr=True),
         make_setting_item("olod", "Objects LOD (OLOD)", f"{olod_vr_val}" if not autofps else f"Dynamic ({olod_vr_val})", str(olod_vr_val), False, olod_vr_rating, olod_vr_color, olod_vr_label, f"Description: 3D objects distance in VR up to 400.\nCurrent: {olod_vr_val}.\nRecommendation: Keep OLOD <= 100 in VR.", lod_options, page=3, is_numeric=True, min_val=10, max_val=400, step=5, tag_reason=olod_vr_reason, rec_guidance="80 - 100 • Reduces 3D object draw calls in both eye viewports", is_vr=True),
-        make_setting_item("offscreen_precaching", "Off Screen Pre-Caching", format_precaching_display(pre_vr_val), pre_vr_raw, False, "optimum" if pre_vr_val == "High" else "acceptable", "emerald" if pre_vr_val == "High" else "amber", "OPTIMUM" if pre_vr_val == "High" else "ACCEPTABLE", f"Description: Scenery pre-caching in VR.\nCurrent: {pre_vr_val}.\nRecommendation: HIGH is essential for smooth head rotation in VR without stutter.", precaching_options, page=3, tag_reason="Essential for smooth head rotation without border popping in VR.", rec_guidance="HIGH • Mandatory in VR to eliminate head-turning micro-stutters", is_vr=True),
+        make_setting_item("offscreen_precaching", "Off Screen Pre-Caching", format_precaching_display(pre_vr_val), pre_vr_raw, False, pre_vr_rating, pre_vr_color, pre_vr_lbl, f"Description: Scenery pre-caching in VR.\nCurrent: {pre_vr_val}.\nRecommendation: HIGH is the ★ SWEET SPOT for 16 GB VRAM GPUs to eliminate head-turning stutters without overflowing VRAM (Ultra targets 24 GB VRAM).", precaching_options, page=3, tag_reason=pre_vr_reason, rec_guidance=pre_vr_guidance, is_vr=True),
         make_setting_item("displacement_mapping", "Displacement Mapping", format_disp_display(disp_vr), "1" if disp_vr == "ON" else "0", False, "optimum" if disp_vr == "OFF" else "hazard", "emerald" if disp_vr == "OFF" else "rose", "OPTIMUM" if disp_vr == "OFF" else "HAZARD", f"Description: Displacement micro-tessellation in VR.\nCurrent: {disp_vr}.\nRecommendation: Keep OFF in VR. In VR, displacement mapping severely overloads MainThread and VRAM without visible benefit!", disp_options, page=3, tag_reason="Disabled displacement mapping saves GPU compute and prevents VR stutters." if disp_vr == "OFF" else "HAZARD: Displacement mapping in VR causes severe frame drops and MainThread hitches.", rec_guidance="OFF • Mandatory in VR: eliminates judder and saves MainThread", is_vr=True),
 
         # PAGE 4: ENVIRONMENT VR (5)
@@ -9549,6 +10917,41 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         make_setting_item("motion_blur", "Motion Blur (VR)", mb_vr_val, "OFF" if mb_vr_val == "OFF" else mb_vr_raw, False, "optimum" if mb_vr_val == "OFF" else "suboptimal", "emerald" if mb_vr_val == "OFF" else "orange", "OPTIMUM" if mb_vr_val == "OFF" else "SUBOPTIMAL", f"Description: Camera motion smearing in VR.\nCurrent: {mb_vr_val}.\nRecommendation: Keep strictly OFF in VR to eliminate VR motion sickness and smearing during head movements.", mb_options, page=6, tag_reason="Disabled motion blur prevents simulator sickness in headset." if mb_vr_val == "OFF" else "Motion blur in VR causes severe motion disorientation.", rec_guidance="OFF • Eliminates VR motion sickness and rotation smearing", is_vr=True),
     ]
 
+    fg_opts_2d_std = calculate_option_ratings("frame_generation", ["NVIDIA DLSSG", "AMD FSR 3", "OFF"], is_liner, False, vram_gb, target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=False, screen_hz=screen_hz, dlssg_active=is_dlssg_2d)
+    fg_opts_vr_tgt = calculate_option_ratings("frame_generation", ["NVIDIA DLSSG", "AMD FSR 3", "OFF"], is_liner, False, vram_gb, target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=True, screen_hz=screen_hz, dlssg_active=is_dlssg_2d)
+    vs_opts_2d_std = calculate_option_ratings("vsync", ["ON", "OFF"], is_liner, False, vram_gb, target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=False, screen_hz=screen_hz, dlssg_active=False)
+    vs_opts_2d_dlssg = calculate_option_ratings("vsync", ["ON", "OFF"], is_liner, False, vram_gb, target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=False, screen_hz=screen_hz, dlssg_active=True)
+    vs_opts_vr_tgt = calculate_option_ratings("vsync", ["ON", "OFF"], is_liner, False, vram_gb, target_2d_fps, native_w=native_w, native_h=native_h, gpu=gpu, cpu=cpu, vr_targeted=True, screen_hz=screen_hz, dlssg_active=False)
+
+    for it2d in matrix_2d:
+        k2d = it2d.get("key")
+        if k2d == "frame_generation":
+            it2d["optishade_detected"] = optishade_detected
+            it2d["optimfg_detected"] = bool(optishade_info.get("optimfg_detected"))
+            it2d["optishade_markers"] = optishade_info.get("markers", [])
+            it2d["optishade_warning"] = optishade_fg_warn
+            it2d["option_ratings_2d_standard"] = fg_opts_2d_std
+            it2d["option_ratings_vr_targeted"] = fg_opts_vr_tgt
+            it2d["rec_guidance_2d_standard"] = fg_2d_rec_std
+            it2d["rec_guidance_vr_targeted"] = fg_2d_rec_vr
+            it2d["tooltip_2d_standard"] = fg_2d_tooltip_2d_std
+            it2d["tooltip_vr_targeted"] = fg_2d_tooltip_vr_tgt
+        elif k2d == "vsync":
+            it2d["bypassed_by_dlssg"] = bool(is_dlssg_2d and not vr_targeted)
+            it2d["option_ratings_2d_standard"] = vs_opts_2d_std
+            it2d["option_ratings_2d_dlssg"] = vs_opts_2d_dlssg
+            it2d["option_ratings_vr_targeted"] = vs_opts_vr_tgt
+            it2d["rec_guidance_2d_standard"] = vsync_rec_std
+            it2d["rec_guidance_2d_dlssg"] = vsync_rec_dlssg
+            it2d["rec_guidance_vr_targeted"] = vsync_rec_vr
+            it2d["tooltip_2d_standard"] = vsync_tooltip_std
+            it2d["tooltip_2d_dlssg"] = vsync_tooltip_dlssg
+            it2d["tooltip_vr_targeted"] = vsync_tooltip_vr
+        elif k2d == "vsync_interval":
+            it2d["bypassed_by_dlssg"] = bool(is_dlssg_2d)
+        elif k2d == "framerate_multiplier":
+            it2d["saved_mult_raw"] = mult_2d_saved_raw
+
     for it in matrix_vr:
         if it.get("key") == "ofxr_frame_gen":
             it["ofxr_running"] = ofxr_running
@@ -9556,6 +10959,8 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
             it["ofxr_mode"] = ofxr_mode
             it["ofxr_target_fps"] = ofxr_target_fps
             it["ofxr_sync_smart_lod"] = ofxr_sync_smart_lod
+            it["ofxr_installed"] = ofxr_installed
+            it["ofxr_exe_path"] = ofxr_exe_path
             break
 
     # Cross-Settings Interdependences Analysis
@@ -9563,6 +10968,13 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     conflicts_2d = []
     synergies_vr = []
     conflicts_vr = []
+
+    if optishade_detected:
+        if fg_2d.startswith("OFF"):
+            conflicts_2d.append(optishade_fg_warn)
+        conflicts_vr.append(
+            "OptiShade / OptiMFG detected in MSFS folder: hooks DX12 2D Frame Generation on the 2D mirror window (wasting VRAM & GPU frame time in VR) and can trigger a 0xc0000005 startup crash if 2D Frame Generation is set to OFF. VR pilots should remove OptiShade via OptiShade Manager."
+        )
 
     # OFXR Frame Generation & Reprojection Synergy
     if ofxr_running or ofxr_mode in ["2X", "3X"]:
@@ -9576,13 +10988,27 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         else:
             conflicts_vr.append(f"OFXR Bridge Active with MSFS Reprojection {reproj_vr_val}: Conflict hazard. Set Reprojection to OFF.")
 
-    # 1. Frame Gen & V-Sync
-    is_fg_2d = any(fg_2d.startswith(k) for k in ["DLSSG", "FSR3"])
-    fg_tech_name = "DLSS 3" if "DLSSG" in fg_2d else "FSR 3"
-    if is_fg_2d and vsync_val == "ON":
-        synergies_2d.append(f"{fg_tech_name} Frame Gen + VSync: Smooth frame pacing without CPU MainThread load.")
-    elif is_fg_2d and vsync_val == "OFF":
-        conflicts_2d.append("Frame Gen Active with VSync OFF: May cause micro-tearing and pacing jitter.")
+    # 1. Frame Gen & V-Sync (DX12 DLSSG/MFG bypasses internal MSFS V-Sync via NVIDIA Reflex + VRR)
+    is_fg_2d = any(k in fg_2d.upper() for k in ["DLSSG", "FSR3", "FSR 3"])
+    mult_factor_2d = (int(mult_2d) + 1) if (str(mult_2d).isdigit() and int(mult_2d) >= 1) else 2
+    fg_tech_name = "NVIDIA DLSSG" if "DLSSG" in fg_2d.upper() else "AMD FSR 3"
+    if vr_targeted:
+        if is_fg_2d and not optishade_detected:
+            conflicts_2d.append("2D Frame Generation (Monitor Only) is ON while VR is targeted: does NOT render inside VR headsets and steals ~1 GB VRAM & DX12 swapchain resources.")
+        elif not is_fg_2d and not optishade_detected:
+            synergies_2d.append("2D Frame Generation OFF (VR-Safe): Frees ~1 GB VRAM & DX12 resources for VR stereo rendering.")
+        if vsync_val == "OFF":
+            synergies_2d.append("2D V-Sync OFF (Optimal for VR): Prevents 2D monitor refresh from throttling DX12 swapchain pacing.")
+    else:
+        if is_dlssg_2d:
+            synergies_2d.append(f"NVIDIA DLSSG ({mult_factor_2d}X) + Reflex/VRR: Internal MSFS V-Sync is bypassed in DX12 so V-Sync divisors never cap {screen_hz}Hz MFG output.")
+        elif is_fg_2d and vsync_val == "ON":
+            synergies_2d.append(f"{fg_tech_name} + VSync: Smooth 2D monitor frame pacing without CPU MainThread load.")
+
+    if is_fg_2d and not optishade_detected:
+        conflicts_vr.append("2D Frame Generation (Monitor Only) is ON: does NOT render inside VR headsets and steals ~1 GB VRAM & DX12 swapchain resources on the 2D mirror window. Set to OFF for VR.")
+    elif not is_fg_2d and not optishade_detected:
+        synergies_vr.append("2D Frame Generation (Monitor Only) OFF: Frees ~1 GB VRAM & DX12 swapchain headroom for VR stereo.")
 
     if fg_vr != "OFF":
         conflicts_vr.append("VR + Frame Generation: Severe motion distortion and tracking latency in headset. Keep OFF.")
@@ -9612,25 +11038,115 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         synergies_2d.append("AutoFPS Linked: Dynamic LOD management active, relaxing MainThread at busy airports.")
         synergies_vr.append("AutoFPS Linked: Dynamic VR LODs prevent stereo stutter on final approach.")
 
-    # 5. VR Headset Sync Divisor
+    # 5. VR Headset Sync Divisor & Runtime Half-Rate Lock
+    if is_vr_fps_off:
+        synergies_vr.append("Max Frame Rate (VR) OFF: Cleanly delegates 45 FPS @ 90Hz / half-rate sync to VR headset runtime (Pimax Play / OpenXR) with zero double-limiter judder.")
+    elif fps_vr in [str(target_vr_fps), "45"]:
+        synergies_vr.append(f"VR {vr_hz} Hz Headset locked to 1/2 sync ({fps_vr} FPS): Smooth motion cadence.")
+    elif reproj_vr_val != "OFF":
+        conflicts_vr.append(f"VR {vr_hz} Hz frame cap ({fps_vr} FPS) differs from OFF or 1/2 target ({target_vr_fps} FPS): Reprojection judder risk.")
+
     if reproj_vr_val == "OFF":
         synergies_vr.append("Reprojection OFF: Pure native frame presentation without compositor warping or OFXR conflict.")
-    elif fps_vr == str(target_vr_fps):
-        synergies_vr.append(f"VR {vr_hz} Hz Headset locked to exact 1/2 sync ({target_vr_fps} FPS): Maximum reprojection fluidity.")
-    else:
-        conflicts_vr.append(f"VR {vr_hz} Hz frame cap ({fps_vr} FPS) differs from 1/2 target ({target_vr_fps} FPS): Reprojection judder hazard.")
 
     # VRAM calculation
     vram_headroom_2d = "+ 6.4 GB FREE" if tex_2d_val == "Low" else ("+ 4.2 GB FREE" if tex_2d_val == "Medium" else "+ 2.1 GB FREE")
     vram_headroom_vr = "+ 5.6 GB FREE" if tex_vr_val == "Low" else ("+ 3.6 GB FREE" if tex_vr_val == "Medium" else "+ 1.2 GB FREE")
 
+    unapplied_changes: List[Dict[str, Any]] = []
+    if _include_disk_baseline:
+        if disk_content is None or content == disk_content:
+            for lst in (matrix_common, matrix_2d, matrix_vr):
+                for it in lst:
+                    it["disk_value"] = it.get("value", "")
+                    it["disk_raw_value"] = it.get("raw_value", "")
+                    it["is_modified"] = False
+        else:
+            disk_mat = build_msfs_settings_matrix(
+                user_cfg_path=path,
+                gpu_info=gpu,
+                cpu_info=cpu,
+                storage_info=storage,
+                flight_profile=flight_profile,
+                vr_refresh_rate=vr_hz,
+                preferred_display_id=preferred_display_id,
+                all_displays_info=all_displays,
+                vr_headset_info=vr_headset_info,
+                custom_cfg_content=disk_content,
+                target_mode=target_mode,
+                active_profile_is_vr=active_profile_is_vr,
+                _apply_staged=False,
+                _include_disk_baseline=False
+            )
+            disk_common_map = {it["key"]: it for it in (disk_mat.get("matrix_common") or [])}
+            disk_2d_map = {it["key"]: it for it in (disk_mat.get("matrix_2d") or [])}
+            disk_vr_map = {it["key"]: it for it in (disk_mat.get("matrix_vr") or [])}
+            seen_shared_keys = set()
+
+            def _annotate_list(items_list: List[Dict[str, Any]], disk_map: Dict[str, Dict[str, Any]], mode_code: str, scope_label: str):
+                for it in items_list:
+                    k = it.get("key", "")
+                    if k == "ofxr_frame_gen":
+                        it["disk_value"] = it.get("value", "")
+                        it["disk_raw_value"] = it.get("raw_value", "")
+                        it["is_modified"] = False
+                        continue
+                    d_it = disk_map.get(k) or disk_common_map.get(k) or {}
+                    d_val = str(d_it.get("value", it.get("value", ""))).strip()
+                    d_raw = str(d_it.get("raw_value", it.get("raw_value", ""))).strip()
+                    c_val = str(it.get("value", "")).strip()
+                    c_raw = str(it.get("raw_value", "")).strip()
+                    is_mod = (c_val != d_val)
+                    it["disk_value"] = d_val
+                    it["disk_raw_value"] = d_raw
+                    it["is_modified"] = is_mod
+                    is_shared = bool(it.get("shared")) or (k.lower() in _COMMON_SYNC_SETTING_KEYS)
+                    if not is_mod and custom_cfg_content is None:
+                        if is_shared:
+                            for mm in ("2D", "VR"):
+                                _staged_user_cfg_settings.get(mm, {}).pop(k, None)
+                        elif mode_code in ("2D", "VR"):
+                            _staged_user_cfg_settings.get(mode_code, {}).pop(k, None)
+                    elif is_mod:
+                        if is_shared:
+                            if k in seen_shared_keys:
+                                continue
+                            seen_shared_keys.add(k)
+                            eff_scope = "Shared (2D & VR)"
+                            eff_mode = "COMMON"
+                        else:
+                            eff_scope = scope_label
+                            eff_mode = mode_code
+                        unapplied_changes.append({
+                            "mode": eff_mode,
+                            "scope": eff_scope,
+                            "key": k,
+                            "name": it.get("name", k),
+                            "current_value": d_val,
+                            "proposed_value": c_val,
+                            "current_raw": d_raw,
+                            "proposed_raw": c_raw
+                        })
+
+            _annotate_list(matrix_common, disk_common_map, "COMMON", "Shared (2D & VR)")
+            _annotate_list(matrix_2d, disk_2d_map, "2D", "2D Display")
+            _annotate_list(matrix_vr, disk_vr_map, "VR", "VR Headset")
+
     return {
         "found": True,
         "path": path,
+        "is_msfs_2024": is_msfs_2024_cfg,
+        "unapplied_changes": unapplied_changes,
+        "unapplied_count": len(unapplied_changes),
         "flight_profile": flight_profile,
         "vr_refresh_rate": vr_hz,
         "vram_total_gb": vram_gb,
         "autofps_active": autofps,
+        "vr_targeted": vr_targeted,
+        "msfs_running": msfs_running,
+        "msfs_running_edition": msfs_ed,
+        "msfs_exe_name": msfs_exe_name,
+        "optishade": optishade_info,
         "matrix_common": matrix_common,
         "matrix_2d": matrix_2d,
         "matrix_vr": matrix_vr,
@@ -9639,21 +11155,23 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         "ofxr_mode": ofxr_mode,
         "ofxr_target_fps": ofxr_target_fps,
         "ofxr_sync_smart_lod": ofxr_sync_smart_lod,
+        "ofxr_installed": ofxr_installed,
+        "ofxr_exe_path": ofxr_exe_path,
         "all_displays": all_displays,
         "active_display": active_disp,
         "target_pacing_2d": {
             "target_fps": f"{fps_2d} FPS" if fps_2d != '0' else f"{target_2d_fps} FPS",
             "calculated_target_fps": target_2d_fps,
             "screen_hz": screen_hz,
-            "frame_gen_label": f"{fg_tech_name.upper()} FRAME GEN (2X)" if is_fg_2d else "NATIVE SYNC",
+            "frame_gen_label": f"{fg_tech_name.upper()} FRAME GEN ({mult_factor_2d}X)" if is_fg_2d else "NATIVE SYNC",
             "frame_gen_color": "emerald" if "DLSSG" in fg_2d else ("cyan" if "FSR3" in fg_2d else "slate"),
-            "target_mainthread": f"~{2000.0 / target_2d_fps:.1f} ms" if is_fg_2d else f"~{1000.0 / target_2d_fps:.1f} ms",
+            "target_mainthread": f"~{(float(mult_factor_2d) * 1000.0) / target_2d_fps:.1f} ms" if is_fg_2d else f"~{1000.0 / target_2d_fps:.1f} ms",
             "mainthread_color": "emerald",
             "vram_headroom": vram_headroom_2d,
             "vram_color": "emerald"
         },
         "target_pacing_vr": {
-            "target_fps": f"{fps_vr} FPS" if fps_vr != '0' else f"{target_vr_fps} FPS",
+            "target_fps": "OFF (Runtime)" if is_vr_fps_off else f"{fps_vr} FPS",
             "calculated_target_fps": target_vr_fps,
             "vr_hz": vr_hz,
             "frame_gen_label": f"NATIVE 1:1 ({vr_hz} Hz)" if reproj_vr_val == "OFF" else f"1/2 REPROJECTION ({target_vr_fps} FPS)",
@@ -9668,7 +11186,7 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
             "title": f"2D Graphics Profile Advisory ({'IFR Airliners' if is_liner else 'VFR General Aviation'})",
             "summary": f"Configured for {'complex airliners (VRAM optimizations)' if is_liner else 'VFR general aviation flights'}.",
             "recommendations": [
-                "Low/Medium textures eliminate D3D12 paging freezes with complex airliners." if is_liner else "High/Ultra textures maximize terrain & cockpit visual fidelity in GA.",
+                f"{rec_tex_2d_str} textures calibrated for {vram_gb:.0f} GB VRAM." if is_liner else "High/Ultra textures maximize terrain & cockpit visual fidelity in GA.",
                 "Offscreen Pre-Caching HIGH eliminates camera panning judder.",
                 "Throttle Glass Cockpits to Medium/Low on airliners to protect CPU MainThread." if is_liner else "Full Glass Cockpit refresh provides peak synthetic vision fidelity."
             ],
@@ -9678,11 +11196,11 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
         "graphics_advisory_vr": {
             "status": "optimal" if not conflicts_vr else "suboptimal",
             "title": f"VR Headset Profile Advisory ({vr_hz} Hz - {'IFR Airliners' if is_liner else 'VFR GA'})",
-            "summary": f"Calibrated for {vr_hz} Hz VR Headset. {target_vr_fps} FPS lock provides 1/2 sync motion reprojection.",
+            "summary": f"Calibrated for {vr_hz} Hz VR Headset ({vram_gb:.0f} GB VRAM). Keep Max Frame Rate (VR) OFF when your VR runtime manages half-rate sync, or {target_vr_fps} FPS.",
             "recommendations": [
-                f"Lock MSFS to {target_vr_fps} FPS for your {vr_hz} Hz headset to eliminate motion judder.",
-                "Keep Frame Generation OFF in VR to avoid head-tracking latency and artifacting.",
-                "Low textures in VR save 6-8 GB VRAM, preventing compositor crashes on heavy airliners." if is_liner else "Medium or High textures offer crisp immersion for VFR flights in VR."
+                vr_fps_off_tip,
+                "Keep 2D Frame Generation (Monitor Only) & 2D V-Sync OFF during VR sessions so they don't steal ~1 GB VRAM or throttle DX12 swapchains.",
+                f"Texture Resolution (VR) {rec_tex_vr_str} + Off Screen Pre-Caching HIGH are the calibrated ★ Sweet Spots for {vram_gb:.0f} GB VRAM (Ultra pre-caching targets 24 GB VRAM)." if vram_gb >= 15.0 else "Low textures in VR save 6-8 GB VRAM on <=12 GB GPUs."
             ],
             "synergies": synergies_vr,
             "conflicts": conflicts_vr
@@ -9690,10 +11208,52 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     }
 
 
-def get_active_profile_snapshot() -> Dict[str, Any]:
+def _clean_report_setting_label(key: str, val: str) -> str:
+    """Formats a UI setting label cleanly for telemetry reports without stripping presets like DLSS (Quality) or 4X."""
+    s = str(val or "").strip()
+    if not s:
+        return "--"
+    k = str(key or "").lower()
+    if k in ("anti_aliasing", "anti_aliasing_vr"):
+        up = s.upper()
+        if "DLAA" in up:
+            return "DLAA (100% Native AI)"
+        if "ULTRA PERFORMANCE" in up:
+            return "DLSS (Ultra Performance)"
+        if "PERFORMANCE" in up:
+            return "DLSS (Performance)"
+        if "BALANCED" in up:
+            return "DLSS (Balanced)"
+        if "QUALITY" in up:
+            return "DLSS (Quality)"
+        if "FSR" in up:
+            return "AMD FSR 2"
+        if "TAA" in up:
+            return "TAA (Native 100%)"
+        return s.split("•")[0].rstrip(" (").strip()
+    if "—" in s:
+        # e.g. "4X — 3 generated frames per native" -> "4X (3 gen / native)"
+        parts = [p.strip() for p in s.split("—", 1)]
+        m_g = re.search(r'(\d+)\s+generated', parts[1], re.I) if len(parts) > 1 else None
+        if m_g:
+            return f"{parts[0]} ({m_g.group(1)} gen / native)"
+        return parts[0]
+    if "•" in s:
+        head = s.split("•", 1)[0].strip()
+        if head.endswith("("):
+            head = head[:-1].strip()
+        elif "(" in head and ")" not in head:
+            head = head.split("(", 1)[0].strip()
+        return head
+    if s.startswith("Dynamic (") and s.endswith(")"):
+        return s[len("Dynamic ("):-1].strip()
+    return s
+
+
+def get_active_profile_snapshot(is_vr_override: Optional[bool] = None) -> Dict[str, Any]:
     """
-    Returns a clean snapshot of the currently active graphics profile and its settings
-    for inclusion in telemetry / benchmark flight reports.
+    Returns an accurate snapshot of the true disk UserCfg.opt configuration (plus active profile metadata
+    and SceneryX hardware-calibrated recommendations) for inclusion in telemetry / benchmark flight reports.
     """
     try:
         active_id = get_active_profile_id()
@@ -9702,40 +11262,94 @@ def get_active_profile_snapshot() -> Dict[str, Any]:
         if not active_prof and profiles:
             active_prof = profiles[0]
 
-        profile_name = active_prof.get("name", "Active Profile") if active_prof else "Active Profile"
+        profile_name = active_prof.get("name", "UserCfg.opt (Live)") if active_prof else "UserCfg.opt (Live)"
         profile_content = active_prof.get("content") if active_prof else None
 
-        matrix = build_msfs_settings_matrix(custom_cfg_content=profile_content)
-        is_vr = "VR" in profile_name.upper()
+        # Always read actual disk UserCfg.opt first (unstaged!) so reports reflect true in-sim configuration
+        matrix = build_msfs_settings_matrix(
+            custom_cfg_content=None,
+            _apply_staged=False,
+            _include_disk_baseline=False
+        )
+        if not matrix.get("found") and profile_content:
+            matrix = build_msfs_settings_matrix(
+                custom_cfg_content=profile_content,
+                _apply_staged=False,
+                _include_disk_baseline=False
+            )
+
+        if is_vr_override is not None:
+            is_vr = bool(is_vr_override)
+        else:
+            is_vr = bool(matrix.get("vr_targeted")) or ("VR" in profile_name.upper())
         mode_label = "VR Headset" if is_vr else "2D Desktop"
 
         chosen_matrix = matrix.get("matrix_vr" if is_vr else "matrix_2d", [])
         if not chosen_matrix:
             chosen_matrix = matrix.get("matrix_vr") or matrix.get("matrix_2d") or []
+        common_matrix = matrix.get("matrix_common", []) or []
 
-        highlights = {}
-        for item in chosen_matrix:
-            k = item.get("key", "")
-            val = str(item.get("value", ""))
-            if k in ["anti_aliasing", "anti_aliasing_vr"]:
-                highlights["Anti-Aliasing"] = val.split("(")[0].strip()
-            elif k in ["primary_scaling", "primary_scaling_vr", "resolution", "vr_resolution"]:
-                highlights["Render Scale"] = val
-            elif k in ["tlod", "tlod_vr"]:
-                highlights["Terrain LOD (TLOD)"] = val
-            elif k in ["olod", "olod_vr"]:
-                highlights["Objects LOD (OLOD)"] = val
-            elif k in ["texture_resolution", "texture_resolution_vr"]:
-                highlights["Texture Resolution"] = val.split("(")[0].strip()
-            elif k in ["volumetric_clouds", "volumetric_clouds_vr"]:
-                highlights["Clouds Quality"] = val.split("(")[0].strip()
+        settings_by_key: Dict[str, Dict[str, Any]] = {}
+        for item in list(common_matrix) + list(chosen_matrix):
+            ik = str(item.get("key") or "")
+            if ik:
+                settings_by_key[ik] = {
+                    "key": ik,
+                    "name": item.get("name", ik),
+                    "value": str(item.get("value", "")),
+                    "clean_value": _clean_report_setting_label(ik, str(item.get("value", ""))),
+                    "raw_value": str(item.get("raw_value", "")),
+                    "rating": item.get("rating", ""),
+                    "rating_label": item.get("rating_label", ""),
+                    "rating_color": item.get("rating_color", ""),
+                    "rec_guidance": str(item.get("rec_guidance", "")),
+                }
+
+        fg_tech_item = settings_by_key.get("frame_generation") or settings_by_key.get("frame_generation_vr") or {}
+        fg_mult_item = settings_by_key.get("framerate_multiplier") or settings_by_key.get("framerate_multiplier_vr") or {}
+        fg_tech_clean = fg_tech_item.get("clean_value") or "OFF"
+        fg_mult_clean = fg_mult_item.get("clean_value") or "OFF"
+        if is_vr:
+            ofxr_it = settings_by_key.get("ofxr_frame_gen") or {}
+            ofxr_v = str(ofxr_it.get("clean_value") or "OFF")
+            fg_headline = f"OFXR ({ofxr_v})" if ofxr_v.upper() not in ("OFF", "NONE", "--") else "Native VR (FG OFF)"
+        elif fg_tech_clean.upper().startswith("OFF"):
+            fg_headline = "OFF (Native 1X)"
+        else:
+            mult_tag = fg_mult_clean.split("(")[0].strip() if not fg_mult_clean.upper().startswith("OFF") else "2X"
+            fg_headline = f"{fg_tech_clean} ({mult_tag})"
+
+        highlights: Dict[str, str] = {}
+        aa_it = settings_by_key.get("anti_aliasing_vr" if is_vr else "anti_aliasing") or settings_by_key.get("anti_aliasing")
+        if aa_it:
+            highlights["Anti-Aliasing"] = aa_it["clean_value"]
+        highlights["Frame Generation"] = fg_headline
+        res_it = settings_by_key.get("primary_scaling_vr" if is_vr else "resolution") or settings_by_key.get("resolution")
+        if res_it:
+            highlights["Render Scale" if is_vr else "Resolution"] = res_it["clean_value"]
+        tlod_it = settings_by_key.get("tlod_vr" if is_vr else "tlod") or settings_by_key.get("tlod")
+        if tlod_it:
+            highlights["Terrain LOD (TLOD)"] = tlod_it["clean_value"]
+        olod_it = settings_by_key.get("olod_vr" if is_vr else "olod") or settings_by_key.get("olod")
+        if olod_it:
+            highlights["Objects LOD (OLOD)"] = olod_it["clean_value"]
+        tex_it = settings_by_key.get("texture_resolution_vr" if is_vr else "texture_resolution") or settings_by_key.get("texture_resolution")
+        if tex_it:
+            highlights["Texture Resolution"] = tex_it["clean_value"]
+        cld_it = settings_by_key.get("volumetric_clouds_vr" if is_vr else "volumetric_clouds") or settings_by_key.get("volumetric_clouds")
+        if cld_it:
+            highlights["Volumetric Clouds"] = cld_it["clean_value"]
 
         return {
             "name": profile_name,
+            "source": "UserCfg.opt",
+            "user_cfg_path": matrix.get("path", ""),
+            "is_msfs_2024": bool(matrix.get("is_msfs_2024", True)),
             "id": active_prof.get("id") if active_prof else "active",
             "mode": mode_label,
             "is_vr": is_vr,
             "highlights": highlights,
+            "settings_by_key": settings_by_key,
             "settings": chosen_matrix,
             "count": len(chosen_matrix)
         }
@@ -9746,6 +11360,7 @@ def get_active_profile_snapshot() -> Dict[str, Any]:
             "mode": "Standard",
             "is_vr": False,
             "highlights": {},
+            "settings_by_key": {},
             "settings": [],
             "count": 0,
             "error": str(e)
@@ -9782,6 +11397,8 @@ def update_msfs_user_cfg_setting(mode: str, setting_key: str, new_value: Any, us
         with open(path, 'w', encoding='utf-8') as f:
             f.write(content)
 
+        _record_sceneryx_usercfg_write(path)
+        _notify_live_graphics_sync(changed_key=setting_key)
         return {
             "status": "success",
             "message": f"Updated {setting_key} to {new_value} for {mode} mode.",
@@ -9839,7 +11456,7 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
     gpu_name = (gpu.get("name") or "").upper()
     vram_gb = float(gpu.get("vram_total_gb") or gpu.get("vram_gb") or 0.0)
     tex_recs = get_recommended_texture_settings(vram_gb, flight_profile)
-    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu, ram_gb, flight_profile)
+    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu, ram_gb, flight_profile, vram_gb=vram_gb)
     has_dlssg = any(k in gpu_name for k in ["RTX 40", "RTX 50", "4060", "4070", "4080", "4090", "5060", "5070", "5080", "5090"])
     is_nvidia = "NVIDIA" in gpu_name or "GEFORCE" in gpu_name or "RTX" in gpu_name or "GTX" in gpu_name
     has_dlss = is_nvidia and any(k in gpu_name for k in ["RTX", "20", "30", "40", "50"])
@@ -9855,7 +11472,7 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
             precache_val = str(cpu_ram_recs["offscreen_precaching"])
             glass_val = 'Medium (Half)' if is_liner else 'High (Full)'
             aa_val_2d = ('DLSS (Quality)' if not is_entry_gpu else 'DLSS (Balanced)') if has_dlss else 'TAA'
-            fg_val_2d = 'DLSSG (2X)' if has_dlssg else ('FSR3 (2X)' if not is_nvidia and not is_entry_gpu else 'OFF')
+            fg_val_2d = 'NVIDIA DLSSG' if has_dlssg else ('AMD FSR 3' if not is_nvidia and not is_entry_gpu else 'OFF')
             cld_val_2d = 'High' if not is_entry_gpu else 'Medium'
             bld_val_2d = 'High' if not is_entry_gpu else 'Medium'
             tree_val_2d = 'High' if not is_entry_gpu else 'Medium'
@@ -9864,7 +11481,7 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
             # Page 1
             update_msfs_user_cfg_setting('2D', 'anti_aliasing', aa_val_2d, path, create_backup=False)
             update_msfs_user_cfg_setting('2D', 'frame_generation', fg_val_2d, path, create_backup=False)
-            update_msfs_user_cfg_setting('2D', 'vsync', 'ON', path, create_backup=False)
+            update_msfs_user_cfg_setting('2D', 'vsync', 'OFF' if has_dlssg else 'ON', path, create_backup=False)
             update_msfs_user_cfg_setting('2D', 'max_frame_rate', str(target_2d_fps), path, create_backup=False)
             update_msfs_user_cfg_setting('2D', 'dynamic_settings', 'OFF', path, create_backup=False)
             update_msfs_user_cfg_setting('2D', 'reflex', 'ON', path, create_backup=False)
@@ -9896,7 +11513,7 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
             tex_val = tex_recs["texture_vr"]
             tlod_vr_val = str(cpu_ram_recs["tlod_vr"])
             olod_vr_val = str(cpu_ram_recs["olod_vr"])
-            precache_vr_val = str(cpu_ram_recs["offscreen_precaching"])
+            precache_vr_val = str(cpu_ram_recs["offscreen_precaching_vr"])
             glass_val = 'Low (Quarter)' if is_liner else 'Medium (Half)'
             grass_val_vr = 'Low' if is_liner else 'Medium'
             aa_val_vr = ('DLSS (Quality)' if (is_flagship_gpu or is_high_tier_gpu) else 'DLSS (Balanced)') if has_dlss else 'TAA'
@@ -9904,11 +11521,14 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
             bld_val_vr = 'High' if (is_flagship_gpu or is_high_tier_gpu) else 'Medium'
             tree_val_vr = 'High' if (is_flagship_gpu or is_high_tier_gpu) else 'Medium'
             water_val_vr = 'High (512)' if (is_flagship_gpu or is_high_tier_gpu) else 'Medium (256)'
+            opti_vr_check = detect_optishade_status()
             
             # Page 1
             update_msfs_user_cfg_setting('VR', 'anti_aliasing', aa_val_vr, path, create_backup=False)
             update_msfs_user_cfg_setting('VR', 'frame_generation', 'OFF', path, create_backup=False)
-            update_msfs_user_cfg_setting('VR', 'vsync', 'ON', path, create_backup=False)
+            if not opti_vr_check.get("detected"):
+                update_msfs_user_cfg_setting('2D', 'frame_generation', 'OFF', path, create_backup=False)
+            update_msfs_user_cfg_setting('VR', 'vsync', 'OFF', path, create_backup=False)
             update_msfs_user_cfg_setting('VR', 'max_frame_rate', str(target_vr_fps), path, create_backup=False)
             update_msfs_user_cfg_setting('VR', 'dynamic_settings', 'OFF', path, create_backup=False)
             update_msfs_user_cfg_setting('VR', 'reflex', 'ON', path, create_backup=False)
@@ -9945,6 +11565,7 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
 
         # Clear staged overrides now that they have been committed to disk
         clear_staged_settings(mode)
+        _notify_live_graphics_sync(clear_all_overrides=True)
 
         profile_desc = "IFR Airliners (VRAM Saver)" if is_liner else "VFR General Aviation (High Detail)"
         return {
@@ -9959,40 +11580,129 @@ def apply_recommended_msfs_settings(mode: str, flight_profile: str = 'LINER', vr
         return {"status": "error", "message": str(e), "backup_created": os.path.basename(backup_path) if backup_path else ""}
 
 
-def detect_msfs_user_cfg() -> Dict[str, Any]:
-    """Analyse les réglages actuels de UserCfg.opt de MSFS 2024 / 2020."""
-    result = {
+_user_cfg_detect_cache: Dict[str, Any] = {"path": "", "mtime": -1.0, "data": None}
+
+
+def detect_msfs_user_cfg(user_cfg_path: Optional[str] = None) -> Dict[str, Any]:
+    """Parses current MSFS 2024 / 2020 UserCfg.opt settings (including DLSS/DLAA & MFG 2X/3X/4X) with mtime caching."""
+    global _user_cfg_detect_cache
+    p = user_cfg_path or get_user_cfg_path()
+    if p and os.path.exists(p):
+        try:
+            cur_mtime = os.path.getmtime(p)
+        except Exception:
+            cur_mtime = -1.0
+        if (
+            user_cfg_path is None
+            and _user_cfg_detect_cache.get("path") == p
+            and _user_cfg_detect_cache.get("mtime") == cur_mtime
+            and isinstance(_user_cfg_detect_cache.get("data"), dict)
+        ):
+            return dict(_user_cfg_detect_cache["data"])
+    else:
+        cur_mtime = -1.0
+
+    result: Dict[str, Any] = {
         "found": False,
         "path": "",
+        "anti_aliasing_raw": "TAA",
+        "anti_aliasing": "TAA",
         "dlss_mode": "Auto",
         "frame_generation": False,
         "generation_mode": "NONE",
+        "nb_frames_to_generate": 1,
+        "fg_multiplier": 1,
+        "fg_label": "NATIVE",
         "target_fps": 0,
         "vsync": False,
         "terrain_lod": 100,
-        "object_lod": 100
+        "object_lod": 100,
+        "texture_resolution": "High",
+        "volumetric_clouds": "High",
     }
-    p = get_user_cfg_path()
-    if p:
+    if p and os.path.exists(p):
         result["found"] = True
         result["path"] = p
         try:
             with open(p, 'r', encoding='utf-8', errors='ignore') as f:
                 content = f.read()
-                m_dlss = re.search(r'DLSSMode\s+(\w+)', content, re.I)
-                if m_dlss: result["dlss_mode"] = m_dlss.group(1).upper()
-                m_fg = re.search(r'FrameGeneration\s+(\w+)', content, re.I)
-                if m_fg:
-                    fg_val = m_fg.group(1).upper()
-                    result["generation_mode"] = fg_val
-                    result["frame_generation"] = fg_val in ["DLSSG", "FSR3", "1", "ON"]
-                if re.search(r'VSync\s+1', content, re.I): result["vsync"] = True
-                m_fps = re.search(r'TargetFrameRate\s+(\d+)', content, re.I)
-                if m_fps: result["target_fps"] = int(m_fps.group(1))
+            q_map_local = {'0': 'Low', '1': 'Medium', '2': 'High', '3': 'Ultra'}
+            video_blk = extract_block(content, '{Video') or content
+            gfx_blk = extract_block(content, '{Graphics\n') or extract_block(content, '{Graphics\r') or extract_block(content, '{Graphics ') or content
+
+            m_aa = re.search(r'(?m)^\s*AntiAliasing\s+([^\r\n]+)', video_blk, re.I)
+            aa_raw = m_aa.group(1).strip() if m_aa else "TAA"
+            m_dlss = re.search(r'(?m)^\s*DLSSMode\s+(\w+)', video_blk, re.I)
+            dlss_raw = m_dlss.group(1).strip().upper() if m_dlss else "QUALITY"
+            result["anti_aliasing_raw"] = aa_raw
+            if m_dlss:
+                result["dlss_mode"] = dlss_raw
+            result["anti_aliasing"] = resolve_user_cfg_aa_label(aa_raw, dlss_raw)
+
+            m_fg = re.search(r'(?m)^\s*FrameGeneration\s+(\w+)', video_blk, re.I)
+            fg_val = m_fg.group(1).strip().upper() if m_fg else "NONE"
+            result["generation_mode"] = fg_val
+            fg_enabled = fg_val in ("DLSSG", "FSR3", "1", "ON")
+
+            m_nb = re.search(r'(?m)^\s*NBFramesToGenerate\s+([^\r\n]+)', video_blk, re.I)
+            nb_parsed_str = parse_nb_frames_to_generate(m_nb.group(1).strip()) if m_nb else "1"
+            try:
+                nb_gen = int(nb_parsed_str)
+            except Exception:
+                nb_gen = 1
+            result["nb_frames_to_generate"] = nb_gen
+
+            if fg_enabled and nb_gen >= 1:
+                result["frame_generation"] = True
+                if fg_val == "FSR3":
+                    fg_mult = max(2, nb_gen + 1) if m_nb else 2
+                    result["fg_multiplier"] = fg_mult
+                    result["fg_label"] = f"AMD FSR 3 ({fg_mult}X)"
+                else:
+                    fg_mult = max(2, nb_gen + 1)
+                    result["fg_multiplier"] = fg_mult
+                    result["fg_label"] = f"NVIDIA DLSSG ({fg_mult}X)"
+            else:
+                result["frame_generation"] = False
+                result["fg_multiplier"] = 1
+                result["fg_label"] = "NATIVE"
+
+            if re.search(r'(?m)^\s*VSync\s+1\b', video_blk, re.I):
+                result["vsync"] = True
+            m_fps = re.search(r'(?m)^\s*TargetFrameRate\s+(\d+)', video_blk, re.I)
+            if not m_fps:
+                m_fps = re.search(r'(?m)^\s*FrameLimiter\s+(\d+)', content, re.I)
+            if m_fps:
+                result["target_fps"] = int(m_fps.group(1))
+
+            terr_blk = extract_block(gfx_blk, '{Terrain')
+            m_tlod = re.search(r'LoDFactor\s+([\d\.]+)', terr_blk, re.I) if terr_blk else None
+            if not m_tlod:
                 m_tlod = re.search(r'TerrainLoDFactor\s+([\d\.]+)', content, re.I)
-                if m_tlod: result["terrain_lod"] = round(float(m_tlod.group(1)) * 100)
+            if m_tlod:
+                result["terrain_lod"] = round(float(m_tlod.group(1)) * 100)
+
+            obj_blk = extract_block(gfx_blk, '{ObjectsLoD')
+            m_olod = re.search(r'LoDFactor\s+([\d\.]+)', obj_blk, re.I) if obj_blk else None
+            if not m_olod:
                 m_olod = re.search(r'ObjectsLoDFactor\s+([\d\.]+)', content, re.I)
-                if m_olod: result["object_lod"] = round(float(m_olod.group(1)) * 100)
+            if m_olod:
+                result["object_lod"] = round(float(m_olod.group(1)) * 100)
+
+            tex_blk = extract_block(gfx_blk, '{Texture')
+            m_tex = re.search(r'Quality\s+(\d+)', tex_blk, re.I) if tex_blk else None
+            if m_tex:
+                # Note: in MSFS UserCfg.opt {Texture} Quality: 0=Ultra, 1=High, 2=Medium, 3=Low!
+                tex_inv_map = {'0': 'Ultra', '1': 'High', '2': 'Medium', '3': 'Low'}
+                result["texture_resolution"] = tex_inv_map.get(m_tex.group(1), 'High')
+
+            cld_blk = extract_block(gfx_blk, '{VolumetricClouds')
+            m_cld = re.search(r'Quality\s+(\d+)', cld_blk, re.I) if cld_blk else None
+            if m_cld:
+                result["volumetric_clouds"] = q_map_local.get(m_cld.group(1), 'High')
+
+            if user_cfg_path is None:
+                _user_cfg_detect_cache = {"path": p, "mtime": cur_mtime, "data": dict(result)}
         except Exception:
             pass
     return result
@@ -10115,7 +11825,7 @@ def generate_optimized_rig_profile(user_specs: Dict[str, Any]) -> Dict[str, Any]
     studio_profile = AIRCRAFT_STUDIO_PROFILES.get(studio_id, AIRCRAFT_STUDIO_PROFILES["fslabs"])
     pacing = calculate_frame_pacing(screen_hz, use_frame_gen=has_frame_gen)
     tex_recs = get_recommended_texture_settings(vram_gb, flight_prof)
-    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu_info, ram_gb, flight_prof)
+    cpu_ram_recs = get_recommended_cpu_ram_settings(cpu_info, ram_gb, flight_prof, vram_gb=vram_gb)
 
     if vram_gb <= 10.5:
         terrain_detail = "LOW"
@@ -10184,7 +11894,7 @@ def generate_optimized_rig_profile(user_specs: Dict[str, Any]) -> Dict[str, Any]
 
 _cached_hardware_specs: Optional[Dict[str, Any]] = None
 
-def get_full_rig_diagnostics(flight_profile: str = 'LINER', vr_refresh_rate: int = 72, preferred_display_id: Optional[str] = None, force_refresh: bool = False, profile_id: Optional[str] = None) -> Dict[str, Any]:
+def get_full_rig_diagnostics(flight_profile: str = 'LINER', vr_refresh_rate: int = 72, preferred_display_id: Optional[str] = None, force_refresh: bool = False, profile_id: Optional[str] = None, target_mode: Optional[str] = None) -> Dict[str, Any]:
     """Point d'entrée complet : retourne le diagnostic matériel complet et les listes pour l'UI."""
     global _cached_hardware_specs
     if force_refresh or _cached_hardware_specs is None:
@@ -10247,16 +11957,23 @@ def get_full_rig_diagnostics(flight_profile: str = 'LINER', vr_refresh_rate: int
     ensure_original_user_cfg_backup(cfg.get("path"))
 
     custom_cfg_content = None
-    effective_pid = profile_id or get_active_profile_id()
-    if effective_pid:
-        profiles = get_custom_profiles()
-        target_p = next((p for p in profiles if p.get("id") == effective_pid), None)
-        if target_p and target_p.get("content"):
-            custom_cfg_content = target_p.get("content")
+    active_profile_is_vr = None
+    force_disk_read = (str(profile_id or "").strip().upper() == "__DISK__") or (profile_id is None and (_prefer_disk_user_cfg or not _is_active_profile_applied_to_disk()))
+    if not force_disk_read:
+        effective_pid = profile_id or get_active_profile_id()
+        if effective_pid:
+            profiles = get_custom_profiles()
+            target_p = next((p for p in profiles if p.get("id") == effective_pid), None)
+            if target_p:
+                p_name_up = str(target_p.get("name") or "").upper()
+                p_id_low = str(target_p.get("id") or "").lower()
+                active_profile_is_vr = ("VR" in p_name_up) or ("vr" in p_id_low)
+                if target_p.get("content"):
+                    custom_cfg_content = target_p.get("content")
 
     effective_vr_hz = vr_headset["refresh_rate_hz"] if (vr_headset.get("detected") and vr_headset.get("refresh_rate_hz")) else 72
 
-    matrix_data = build_msfs_settings_matrix(user_cfg_path=cfg.get("path"), gpu_info=gpu, cpu_info=cpu, storage_info=storage, flight_profile=flight_profile, vr_refresh_rate=effective_vr_hz, preferred_display_id=preferred_display_id, all_displays_info=all_displays, vr_headset_info=vr_headset, custom_cfg_content=custom_cfg_content)
+    matrix_data = build_msfs_settings_matrix(user_cfg_path=cfg.get("path"), gpu_info=gpu, cpu_info=cpu, storage_info=storage, flight_profile=flight_profile, vr_refresh_rate=effective_vr_hz, preferred_display_id=preferred_display_id, all_displays_info=all_displays, vr_headset_info=vr_headset, custom_cfg_content=custom_cfg_content, target_mode=target_mode, active_profile_is_vr=active_profile_is_vr)
     backups = get_available_user_cfg_backups(cfg.get("path"))
 
     initial_specs = {
@@ -10320,64 +12037,45 @@ def _format_maintenance_bytes(size_bytes: int) -> str:
 
 
 def _is_msfs_running_now() -> bool:
-    """Checks via Win32 Toolhelp32 snapshot (~2ms) if FlightSimulator2024.exe or FlightSimulator.exe is active."""
-    try:
-        TH32CS_SNAPPROCESS = 0x00000002
-        class PROCESSENTRY32(ctypes.Structure):
-            _fields_ = [
-                ('dwSize', ctypes.wintypes.DWORD),
-                ('cntUsage', ctypes.wintypes.DWORD),
-                ('th32ProcessID', ctypes.wintypes.DWORD),
-                ('th32DefaultHeapID', ctypes.c_void_p),
-                ('th32ModuleID', ctypes.wintypes.DWORD),
-                ('cntThreads', ctypes.wintypes.DWORD),
-                ('th32ParentProcessID', ctypes.wintypes.DWORD),
-                ('pcPriClassBase', ctypes.c_long),
-                ('dwFlags', ctypes.wintypes.DWORD),
-                ('szExeFile', ctypes.c_char * 260)
-            ]
-        hSnap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-        if hSnap and hSnap != -1:
-            pe = PROCESSENTRY32()
-            pe.dwSize = ctypes.sizeof(PROCESSENTRY32)
-            found = False
-            if ctypes.windll.kernel32.Process32First(hSnap, ctypes.byref(pe)):
-                while True:
-                    exe_lower = pe.szExeFile.decode('utf-8', errors='ignore').lower()
-                    if exe_lower in ('flightsimulator2024.exe', 'flightsimulator.exe'):
-                        found = True
-                        break
-                    if not ctypes.windll.kernel32.Process32Next(hSnap, ctypes.byref(pe)):
-                        break
-            ctypes.windll.kernel32.CloseHandle(hSnap)
-            return found
-    except Exception:
-        pass
-    return False
+    """Checks via Win32 Toolhelp32 snapshot (~1-2ms) if FlightSimulator2024.exe or FlightSimulator.exe is active."""
+    return _detect_running_msfs_edition() is not None
+
+
+def _get_msfs_localcache_dirs_by_edition() -> Dict[str, List[str]]:
+    """Returns existing LocalCache / Roaming root directories grouped by MSFS edition ('2024' vs '2020')."""
+    dirs_2024 = [
+        os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache"),
+        os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator 2024"),
+    ]
+    dirs_2020 = [
+        os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache"),
+        os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator"),
+    ]
+    out: Dict[str, List[str]] = {"2024": [], "2020": []}
+    for ed, raw_list in (("2024", dirs_2024), ("2020", dirs_2020)):
+        seen = set()
+        for c in raw_list:
+            norm = os.path.normpath(c)
+            if norm.lower() not in seen and os.path.isdir(norm):
+                seen.add(norm.lower())
+                out[ed].append(norm)
+    return out
 
 
 def _get_all_msfs_localcache_dirs() -> List[str]:
-    """Returns all existing MSFS 2024 / 2020 LocalCache / Roaming root directories on this machine."""
-    candidates = [
-        os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache"),
-        os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator 2024"),
-        os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache"),
-        os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator")
-    ]
+    """Returns all existing MSFS 2024 / 2020 LocalCache / Roaming root directories on this machine,
+    prioritizing the active running simulator edition first."""
+    by_ed = _get_msfs_localcache_dirs_by_edition()
+    running_ed = _detect_running_msfs_edition()
+    ordered = (by_ed["2020"] + by_ed["2024"]) if running_ed == "2020" else (by_ed["2024"] + by_ed["2020"])
+
     cfg_path = get_user_cfg_path()
     if cfg_path and os.path.exists(cfg_path):
-        cfg_dir = os.path.dirname(cfg_path)
-        if cfg_dir not in candidates:
-            candidates.insert(0, cfg_dir)
+        cfg_dir = os.path.normpath(os.path.dirname(cfg_path))
+        if os.path.isdir(cfg_dir) and cfg_dir.lower() not in {d.lower() for d in ordered}:
+            ordered.insert(0, cfg_dir)
 
-    seen = set()
-    existing = []
-    for c in candidates:
-        norm = os.path.normpath(c)
-        if norm.lower() not in seen and os.path.isdir(norm):
-            seen.add(norm.lower())
-            existing.append(norm)
-    return existing
+    return ordered
 
 
 def _get_safe_update_state_path() -> str:
@@ -10590,38 +12288,168 @@ def _collect_wasm_compiled_files() -> Tuple[int, int, List[str]]:
     return len(unique_files), total_bytes, unique_files
 
 
-def _collect_rolling_cache_files() -> Tuple[int, int, List[str]]:
-    candidates = []
-    for lc in _get_all_msfs_localcache_dirs():
-        rc = os.path.join(lc, "ROLLINGCACHE.CCC")
-        if os.path.isfile(rc):
-            candidates.append(rc)
-        ucfg = os.path.join(lc, "UserCfg.opt")
-        if os.path.isfile(ucfg):
+def _get_file_size_lock_safe(path: str) -> Optional[int]:
+    """Queries exact byte size of a file strictly via lock-safe filesystem metadata
+    (GetFileAttributesExW / os.stat / FindFirstFileW) without EVER calling open(),
+    avoiding ERROR_SHARING_VIOLATION while FlightSimulator2024.exe holds an exclusive lock."""
+    if not path:
+        return None
+    norm = os.path.normpath(path)
+    FILE_ATTRIBUTE_DIRECTORY = 0x10
+    INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF
+
+    # 1. Win32 GetFileAttributesExW (reads NTFS directory metadata without opening file handle)
+    try:
+        class WIN32_FILE_ATTRIBUTE_DATA(ctypes.Structure):
+            _fields_ = [
+                ("dwFileAttributes", ctypes.wintypes.DWORD),
+                ("ftCreationTime", ctypes.wintypes.FILETIME),
+                ("ftLastAccessTime", ctypes.wintypes.FILETIME),
+                ("ftLastWriteTime", ctypes.wintypes.FILETIME),
+                ("nFileSizeHigh", ctypes.wintypes.DWORD),
+                ("nFileSizeLow", ctypes.wintypes.DWORD),
+            ]
+        fad = WIN32_FILE_ATTRIBUTE_DATA()
+        if ctypes.windll.kernel32.GetFileAttributesExW(ctypes.c_wchar_p(norm), 0, ctypes.byref(fad)):
+            if fad.dwFileAttributes != INVALID_FILE_ATTRIBUTES and not (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY):
+                return (int(fad.nFileSizeHigh) << 32) | int(fad.nFileSizeLow)
+            if fad.dwFileAttributes != INVALID_FILE_ATTRIBUTES and (fad.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY):
+                return None
+    except Exception:
+        pass
+
+    # 2. POSIX/Win32 os.stat fallback
+    try:
+        import stat as _stat_mod
+        st = os.stat(norm)
+        if not _stat_mod.S_ISDIR(st.st_mode):
+            return int(st.st_size)
+        return None
+    except Exception:
+        pass
+
+    # 3. Win32 FindFirstFileW fallback
+    try:
+        class WIN32_FIND_DATAW(ctypes.Structure):
+            _fields_ = [
+                ("dwFileAttributes", ctypes.wintypes.DWORD),
+                ("ftCreationTime", ctypes.wintypes.FILETIME),
+                ("ftLastAccessTime", ctypes.wintypes.FILETIME),
+                ("ftLastWriteTime", ctypes.wintypes.FILETIME),
+                ("nFileSizeHigh", ctypes.wintypes.DWORD),
+                ("nFileSizeLow", ctypes.wintypes.DWORD),
+                ("dwReserved0", ctypes.wintypes.DWORD),
+                ("dwReserved1", ctypes.wintypes.DWORD),
+                ("cFileName", ctypes.c_wchar * 260),
+                ("cAlternateFileName", ctypes.c_wchar * 14),
+            ]
+        fdata = WIN32_FIND_DATAW()
+        hFind = ctypes.windll.kernel32.FindFirstFileW(ctypes.c_wchar_p(norm), ctypes.byref(fdata))
+        if hFind and hFind != ctypes.c_void_p(-1).value and hFind != -1:
             try:
-                with open(ucfg, "r", encoding="utf-8", errors="ignore") as f:
-                    for line in f:
-                        if "RollingCachePath" in line and not line.strip().startswith("//"):
-                            parts = line.split('"')
-                            if len(parts) >= 2 and os.path.isdir(parts[1].strip()):
-                                custom_rc = os.path.join(parts[1].strip(), "ROLLINGCACHE.CCC")
-                                if os.path.isfile(custom_rc):
-                                    candidates.append(custom_rc)
-            except Exception:
-                pass
+                if not (fdata.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY):
+                    return (int(fdata.nFileSizeHigh) << 32) | int(fdata.nFileSizeLow)
+            finally:
+                ctypes.windll.kernel32.FindClose(hFind)
+    except Exception:
+        pass
+
+    return None
+
+
+def _extract_rolling_cache_candidates_from_localcache(lc: str) -> List[str]:
+    """Extracts candidate ROLLINGCACHE.CCC file paths for a single MSFS LocalCache directory,
+    supporting custom RollingCachePath entries pointing either to a directory OR directly to a .CCC file."""
+    found: List[str] = []
+    if not lc or not os.path.isdir(lc):
+        return found
+
+    for cfg_name in ("UserCfg.opt", "FlightSimulator2024.CFG", "FlightSimulator.CFG"):
+        cfg_file = os.path.join(lc, cfg_name)
+        if not os.path.isfile(cfg_file):
+            continue
+        try:
+            with open(cfg_file, "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    stripped = line.strip()
+                    if not stripped or stripped.startswith("//") or stripped.startswith(";"):
+                        continue
+                    low = stripped.lower()
+                    if "rollingcachepath" not in low and "rollingcachefile" not in low:
+                        continue
+                    raw_target = ""
+                    if '"' in stripped:
+                        parts = stripped.split('"')
+                        if len(parts) >= 2:
+                            raw_target = parts[1].strip()
+                    elif "=" in stripped:
+                        raw_target = stripped.split("=", 1)[1].strip().strip('"\'')
+                    else:
+                        toks = stripped.split(None, 1)
+                        if len(toks) >= 2:
+                            raw_target = toks[1].strip().strip('"\'')
+                    if not raw_target:
+                        continue
+                    norm_t = os.path.normpath(os.path.expandvars(raw_target))
+                    if norm_t.lower().endswith(".ccc") or _get_file_size_lock_safe(norm_t) is not None:
+                        found.append(norm_t)
+                    elif os.path.isdir(norm_t):
+                        found.append(os.path.join(norm_t, "ROLLINGCACHE.CCC"))
+        except Exception:
+            pass
+
+    found.append(os.path.join(lc, "ROLLINGCACHE.CCC"))
+    return found
+
+
+def _collect_rolling_cache_files(active_sim_only: bool = False) -> Tuple[int, int, List[str]]:
+    by_ed = _get_msfs_localcache_dirs_by_edition()
+    running_ed = _detect_running_msfs_edition()
+
+    if active_sim_only:
+        if running_ed == "2024":
+            lc_dirs = by_ed["2024"]
+        elif running_ed == "2020":
+            lc_dirs = by_ed["2020"]
+        elif by_ed["2024"]:
+            lc_dirs = by_ed["2024"]
+        else:
+            lc_dirs = by_ed["2020"]
+    else:
+        lc_dirs = _get_all_msfs_localcache_dirs()
+
+    candidates: List[str] = []
+    for lc in lc_dirs:
+        candidates.extend(_extract_rolling_cache_candidates_from_localcache(lc))
+
     seen = set()
-    files = []
+    files: List[str] = []
     total_bytes = 0
     for c in candidates:
         nc = os.path.normpath(c)
-        if nc.lower() not in seen and os.path.isfile(nc):
+        if nc.lower() in seen:
+            continue
+        sz = _get_file_size_lock_safe(nc)
+        if sz is not None:
             seen.add(nc.lower())
-            try:
-                total_bytes += os.path.getsize(nc)
-                files.append(nc)
-            except Exception:
-                pass
+            total_bytes += sz
+            files.append(nc)
     return len(files), total_bytes, files
+
+
+def get_active_rolling_cache_size_gib() -> float:
+    """Shared lock-safe Rolling Cache size resolver for the In-Game Panel telemetry backend.
+    Prioritizes the active running simulator (never falling back to a stale MSFS 2020 path
+    when MSFS 2024 is active) and returns size in binary GiB (bytes / 1024**3)."""
+    try:
+        count, _, files = _collect_rolling_cache_files(active_sim_only=True)
+        if count > 0 and files:
+            first_sz = _get_file_size_lock_safe(files[0])
+            if first_sz is not None and first_sz > 0:
+                return round(first_sz / float(1024 ** 3), 1)
+    except Exception:
+        pass
+    return 0.0
 
 
 def _collect_streamed_and_modellib_cache() -> Tuple[int, int, List[str]]:
@@ -10769,8 +12597,10 @@ def get_sim_maintenance_status() -> Dict[str, Any]:
         }
     ]
 
-    total_reclaimable = idx_bytes + wasm_bytes + rc_bytes + strm_bytes + shd_bytes + bak_bytes
-    cleanable_categories = sum(1 for it in items if not it["is_clean"])
+    # Exclude rolling_cache from 1-click PURGE ALL CACHES summary (manual DELETE only)
+    purge_all_items = [it for it in items if it["id"] != "rolling_cache"]
+    total_reclaimable = idx_bytes + wasm_bytes + strm_bytes + shd_bytes + bak_bytes
+    cleanable_categories = sum(1 for it in purge_all_items if not it["is_clean"])
 
     if len(comm_folders) >= 2:
         f0 = comm_folders[0]
@@ -10942,7 +12772,8 @@ def run_sim_maintenance_action(action_id: str) -> Dict[str, Any]:
 
     targets_to_run = []
     if action_id == "purge_all":
-        targets_to_run = ["scenery_indexes", "wasm_cache", "rolling_cache", "streamed_modellib", "shader_caches", "config_backups"]
+        # Strictly preserve ROLLINGCACHE.CCC during 1-click PURGE ALL CACHES
+        targets_to_run = ["scenery_indexes", "wasm_cache", "streamed_modellib", "shader_caches", "config_backups"]
     else:
         targets_to_run = [action_id]
 
@@ -11001,7 +12832,7 @@ def run_sim_maintenance_action(action_id: str) -> Dict[str, Any]:
         "streamed_modellib": "StreamedPackages & ModelLibCache purged",
         "shader_caches": "DirectX & GPU Shader caches purged",
         "config_backups": "Obsolete UserCfg.opt backups cleaned",
-        "purge_all": "All MSFS & GPU caches cleaned"
+        "purge_all": "All temporary MSFS & GPU caches cleaned (Rolling Cache preserved)"
     }
     base_msg = label_map.get(action_id, "Maintenance action completed")
     if deleted_count > 0:

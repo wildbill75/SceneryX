@@ -19,7 +19,11 @@ from datetime import datetime
 import flight_rig_optimizer
 import flight_perf_tracker
 import flight_bug_reporter
-from scanner import run_scan, get_settings, save_settings, load_ratings, save_rating, save_custom_price, save_custom_category, load_custom_prices, get_estimated_price, get_default_gsx_path, load_airport_database, SPECIAL_BUNDLE_MAP, OUTPUT_JSON_PATH, compute_scan_delta, build_library_snapshot, SNAPSHOT_JSON_PATH, get_resource_file_path, audit_all_gsx_profiles, audit_single_airport_gsx, extract_icao_from_gsx_filename, find_bundled_gsx, bundle_gsx_files, _normalize_gsx_stem, USER_DATA_DIR, IS_LITE, APP_VERSION
+import hangar_scanner
+import dispatch_engine
+import msfs_lifecycle
+import gatefinder_bridge
+from scanner import run_scan, get_settings, save_settings, load_ratings, save_rating, save_custom_price, save_custom_category, load_custom_prices, get_estimated_price, get_default_gsx_path, load_airport_database, SPECIAL_BUNDLE_MAP, OUTPUT_JSON_PATH, compute_scan_delta, build_library_snapshot, SNAPSHOT_JSON_PATH, get_resource_file_path, audit_all_gsx_profiles, audit_single_airport_gsx, extract_icao_from_gsx_filename, find_bundled_gsx, bundle_gsx_files, _normalize_gsx_stem, USER_DATA_DIR, IS_LITE, APP_VERSION, apply_user_scenery_audit_override, reconcile_cached_addons_metadata
 
 try:
     import webview.platforms.winforms as wf
@@ -69,14 +73,100 @@ KNOWN_CONFLICT_SECONDARY_PACKAGES = {
     'LHBP': ['fs24-microsoft-scenery-budapest-rbr2']
 }
 
+def _get_enforced_conflict_secondary_packages_lower(settings=None, airports_cache=None):
+    """
+    Returns the lowercase set of secondary conflicting package names that should remain disabled.
+    Safety guarantees:
+    1. Respects explicit user choices stored in settings['resolved_conflicts'][icao].
+    2. Only enforces disabling a secondary package for `icao` when at least one OTHER non-default
+       primary scenery package is actually installed for that `icao` (never disables a user's sole scenery).
+    """
+    enforced = set()
+    try:
+        st = settings if isinstance(settings, dict) else get_settings()
+        rc_map = st.get("resolved_conflicts", {}) if isinstance(st, dict) else {}
+        if not isinstance(rc_map, dict):
+            rc_map = {}
+
+        if airports_cache is None and OUTPUT_JSON_PATH and os.path.exists(OUTPUT_JSON_PATH):
+            try:
+                with open(OUTPUT_JSON_PATH, "r", encoding="utf-8") as af:
+                    loaded_ap = json.load(af)
+                    if isinstance(loaded_ap, list):
+                        airports_cache = loaded_ap
+                    elif isinstance(loaded_ap, dict) and isinstance(loaded_ap.get("airports"), list):
+                        airports_cache = loaded_ap["airports"]
+            except Exception:
+                airports_cache = None
+
+        if not isinstance(airports_cache, list):
+            return enforced
+
+        icao_sources_map = {}
+        for ap in airports_cache:
+            if isinstance(ap, dict):
+                ic = str(ap.get("icao") or "").strip().upper()
+                if ic:
+                    icao_sources_map[ic] = ap.get("all_sources") or []
+
+        for icao, sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.items():
+            ic_up = icao.upper()
+            sec_clean_list = [(k[:-9] if k.endswith('.disabled') else k).lower() for k in sec_list]
+            sec_norm_set = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in sec_clean_list}
+            sec_all_set = set(sec_clean_list) | sec_norm_set
+
+            sources = icao_sources_map.get(ic_up) or []
+            has_other_primary = False
+            for src in sources:
+                if not isinstance(src, dict):
+                    continue
+                fn = str(src.get("folder_name") or "").strip()
+                if not fn or fn.lower().startswith("msfs-default-") or src.get("is_default"):
+                    continue
+                fn_clean = (fn[:-9] if fn.endswith(".disabled") else fn).lower()
+                fn_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', fn_clean)
+                if fn_clean not in sec_all_set and fn_norm not in sec_all_set:
+                    has_other_primary = True
+                    break
+
+            if not has_other_primary:
+                continue
+
+            rc_entry = rc_map.get(ic_up)
+            chosen_clean = ""
+            chosen_norm = ""
+            if isinstance(rc_entry, dict):
+                chosen_raw = str(rc_entry.get("chosen") or "").strip()
+                chosen_clean = (chosen_raw[:-9] if chosen_raw.endswith(".disabled") else chosen_raw).lower()
+                chosen_norm = str(rc_entry.get("chosen_norm") or re.sub(r'^(community|official)?(fs20|fs24)?-?', '', chosen_clean)).strip().lower()
+
+            for k_clean in sec_clean_list:
+                k_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k_clean)
+                if chosen_clean and (
+                    chosen_clean == k_clean
+                    or chosen_norm == k_norm
+                    or (chosen_clean == "default")
+                ):
+                    continue
+                enforced.add(k_clean)
+    except Exception as e:
+        print(f"[ConflictSafeguard] Notice evaluating enforced secondary conflicts: {e}")
+    return enforced
+
+
 def auto_resolve_known_conflicts():
     """
     Guarantees that secondary conflicting packages remain disabled so conflicts never resurrect.
-    Only keeps secondary packages disabled when a primary scenery is present.
+    Only keeps secondary packages disabled when a primary scenery is present and not overridden by user choice.
     """
     try:
         comm_dirs = []
         settings = get_settings()
+        enforced_sec_lower = _get_enforced_conflict_secondary_packages_lower(settings=settings)
+        if not enforced_sec_lower:
+            return
+        enforced_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in enforced_sec_lower}
+
         for cfg in settings.get("scan_paths", []):
             dp = cfg.get('path', '')
             if dp and os.path.exists(dp):
@@ -90,6 +180,8 @@ def auto_resolve_known_conflicts():
             for icao, sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.items():
                 for sec_name in sec_list:
                     clean_sec = sec_name[:-9] if sec_name.endswith('.disabled') else sec_name
+                    if clean_sec.lower() not in enforced_sec_lower:
+                        continue
                     sec_path = os.path.join(cd, clean_sec)
                     dis_path = sec_path + '.disabled'
                     if os.path.exists(sec_path) or os.path.islink(sec_path) or (hasattr(os.path, 'isjunction') and os.path.isjunction(sec_path)):
@@ -105,7 +197,6 @@ def auto_resolve_known_conflicts():
                             print(f"Error ensuring manifest/layout disabled on {dis_path}: {e}")
 
         # 2. MSFS Content.xml
-        all_sec_lower = {k.lower() for sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.values() for k in sec_list}
         for xml_path in get_content_xml_paths():
             if not os.path.exists(xml_path):
                 continue
@@ -118,7 +209,7 @@ def auto_resolve_known_conflicts():
                     name = p.get('name', '')
                     clean_name = (name[:-9] if name.endswith('.disabled') else name).lower()
                     clean_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', clean_name)
-                    if clean_name in all_sec_lower or clean_norm in all_sec_lower:
+                    if clean_name in enforced_sec_lower or clean_norm in enforced_norm_lower:
                         if p.get('active') != 'UserDisabled':
                             p.set('active', 'UserDisabled')
                             changed = True
@@ -207,7 +298,9 @@ def is_core_or_library_package(pkg_path_or_name):
             return True
         if PROTECTED_TOKEN_REGEX.search(base_lower) or PROTECTED_TOKEN_REGEX.search(norm_name):
             return True
-        if any(k in base_lower or k in norm_name for k in ['sound', 'bridges', 'harbor', 'harbour', 'marina', 'marinas', 'seaport']):
+        if any(k in base_lower or k in norm_name for k in ['sound', 'bridges', 'harbor', 'harbour', 'marina', 'marinas', 'seaport', 'modellib', 'model-lib', 'model_lib', 'commonlibrary', 'object-library', 'object_library']):
+            return True
+        if base_lower.endswith(('-library', '_library', '-libraries', '_libraries')):
             return True
     else:
         # Even for explicit airport packages, always protect sceneryx/aircraft/livery if ever misnamed
@@ -843,7 +936,8 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                 flight_disabled_set_lower = {x.lower() for x in (flight_disabled_xml or [])}
                 flight_added_set_lower = {x.lower() for x in (flight_added_xml or [])}
                 pre_existing_xml_lower = {x.lower() for x in (pre_existing_disabled_xml or [])}
-                all_conflict_sec_lower = {k.lower() for sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.values() for k in sec_list}
+                all_conflict_sec_lower = _get_enforced_conflict_secondary_packages_lower(airports_cache=all_airports)
+                all_conflict_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in all_conflict_sec_lower}
 
                 for elem in list(tree.findall('Package')):
                     name = elem.get('name', '')
@@ -858,8 +952,8 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                         changed = True
                         continue
 
-                    # STRICT SAFEGUARD: Never re-enable known secondary conflicting packages or pre-existing disabled packages
-                    if name_clean_lower in all_conflict_sec_lower or name_norm in all_conflict_sec_lower:
+                    # STRICT SAFEGUARD: Never re-enable enforced secondary conflicting packages or pre-existing disabled packages
+                    if name_clean_lower in all_conflict_sec_lower or name_norm in all_conflict_norm_lower:
                         continue
                     if not full_reset and (name_lower in pre_existing_xml_lower or name_clean_lower in pre_existing_xml_lower):
                         continue
@@ -901,8 +995,9 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                                 disabled_xml_packages.add(name)
                                 changed = True
                         else:
-                            all_conflict_sec_lower = {k.lower() for sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.values() for k in sec_list}
-                            if elem.get('active') == 'UserDisabled' and clean_lower not in all_conflict_sec_lower and norm not in all_conflict_sec_lower:
+                            all_conflict_sec_lower = _get_enforced_conflict_secondary_packages_lower(airports_cache=all_airports)
+                            all_conflict_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in all_conflict_sec_lower}
+                            if elem.get('active') == 'UserDisabled' and clean_lower not in all_conflict_sec_lower and norm not in all_conflict_norm_lower:
                                 elem.set('active', 'Activated')
                                 changed = True
                     elif name.endswith('.disabled') and not is_core_or_library_package(name):
@@ -1210,6 +1305,11 @@ def fast_update_airport_cache(icao_target, target_pkg_name=None, toggle_all=Fals
                 os.remove(OUTPUT_JSON_PATH)
             os.rename(tmp_path, OUTPUT_JSON_PATH)
 
+        AIRPORTS_CACHE = airports
+        try:
+            Api._invalidate_scenery_caches()
+        except Exception:
+            pass
         import threading
         threading.Thread(target=sync_library_snapshot, args=(airports,), daemon=True).start()
         return airports
@@ -1278,11 +1378,157 @@ def finish_splash_and_reveal_main():
 
 class Api:
     _main_window_instance = None
+    _AIRPORTS_JSON_CACHE = None
+    _HANGAR_JSON_CACHE = None
+    _HANGAR_JSON_CACHE_TS = 0.0
+    _HANGAR_STATE_OBJ_CACHE = None
+    _LOGBOOK_MEM_CACHE = {}
+    _DISPATCH_SEARCH_CACHE = {}
+    _DISPATCH_REROLL_DECK_CACHE = {}
+    _SCENERY_CACHE_VER = 1
+    _HANGAR_CACHE_VER = 1
+    _LOGBOOK_CACHE_VER = 1
+    _LOGBOOK_INDEXES_ENSURED = False
+    _CACHE_LOCK = threading.RLock()
+
+    @classmethod
+    def _invalidate_scenery_caches(cls):
+        with cls._CACHE_LOCK:
+            cls._AIRPORTS_JSON_CACHE = None
+            cls._SCENERY_CACHE_VER += 1
+            cls._DISPATCH_SEARCH_CACHE.clear()
+            cls._DISPATCH_REROLL_DECK_CACHE.clear()
+            cls._LOGBOOK_MEM_CACHE.clear()
+        try:
+            import logbook_db
+            logbook_db.invalidate_analytics_caches()
+        except Exception:
+            pass
+
+    @classmethod
+    def _invalidate_hangar_caches(cls, new_state=None, new_json=None):
+        with cls._CACHE_LOCK:
+            cls._HANGAR_CACHE_VER += 1
+            cls._DISPATCH_SEARCH_CACHE.clear()
+            cls._DISPATCH_REROLL_DECK_CACHE.clear()
+            if new_state is not None and new_json is not None:
+                cls._HANGAR_STATE_OBJ_CACHE = new_state
+                cls._HANGAR_JSON_CACHE = new_json
+                cls._HANGAR_JSON_CACHE_TS = time.time()
+            else:
+                cls._HANGAR_STATE_OBJ_CACHE = None
+                cls._HANGAR_JSON_CACHE = None
+                cls._HANGAR_JSON_CACHE_TS = 0.0
+        try:
+            if hasattr(dispatch_engine, "invalidate_hangar_fast_cache"):
+                dispatch_engine.invalidate_hangar_fast_cache()
+        except Exception:
+            pass
+
+    @classmethod
+    def _invalidate_logbook_caches(cls):
+        with cls._CACHE_LOCK:
+            cls._LOGBOOK_CACHE_VER += 1
+            cls._LOGBOOK_MEM_CACHE.clear()
+            cls._DISPATCH_REROLL_DECK_CACHE.clear()
+        try:
+            import logbook_db
+            logbook_db.invalidate_analytics_caches()
+        except Exception:
+            pass
+
+    @classmethod
+    def _get_logbook_db_mtime(cls):
+        try:
+            import logbook_db
+            p = logbook_db.get_default_logbook_path()
+            return os.path.getmtime(p) if (p and os.path.exists(p)) else 0.0
+        except Exception:
+            return 0.0
+
+    @classmethod
+    def _ensure_logbook_perf_indexes(cls):
+        if cls._LOGBOOK_INDEXES_ENSURED:
+            return
+        try:
+            import sqlite3
+            import logbook_db
+            db_path = logbook_db.get_default_logbook_path()
+            if not db_path or not os.path.exists(db_path):
+                logbook_db.init_db(db_path)
+            if db_path and os.path.exists(db_path):
+                con = sqlite3.connect(db_path, timeout=5.0)
+                try:
+                    con.execute("PRAGMA journal_mode=WAL;")
+                    con.execute("PRAGMA synchronous=NORMAL;")
+                    con.execute("PRAGMA temp_store=MEMORY;")
+                    for _idx_sql in (
+                        "CREATE INDEX IF NOT EXISTS idx_flights_dep_icao ON flights(dep_icao);",
+                        "CREATE INDEX IF NOT EXISTS idx_flights_arr_icao ON flights(arr_icao);",
+                        "CREATE INDEX IF NOT EXISTS idx_flights_rotation_id ON flights(rotation_id);",
+                        "CREATE INDEX IF NOT EXISTS idx_flights_timestamp ON flights(completed_unix_ts DESC);",
+                        "CREATE INDEX IF NOT EXISTS idx_rotations_status ON rotations_log(duty_status);",
+                    ):
+                        try:
+                            con.execute(_idx_sql)
+                        except Exception:
+                            pass
+                    con.commit()
+                finally:
+                    con.close()
+                cls._LOGBOOK_INDEXES_ENSURED = True
+        except Exception as _ie:
+            print(f"[LogbookIndex] Notice: {_ie}")
+
+    @classmethod
+    def _compute_scan_dirs_fingerprint(cls, scan_paths_cfg):
+        """Ultra-fast (~3-6ms) top-level directory entry + mtime fingerprint to skip redundant startup disk scans when 0 sceneries changed."""
+        import hashlib
+        h = hashlib.sha1()
+        try:
+            for cfg in (scan_paths_cfg or []):
+                dp = cfg.get("path", "") if isinstance(cfg, dict) else str(cfg or "")
+                if not dp or not os.path.isdir(dp):
+                    continue
+                onestore = os.path.join(dp, "OneStore")
+                tdirs = [onestore] if os.path.isdir(onestore) else [dp]
+                for td in tdirs:
+                    h.update(td.lower().encode("utf-8", errors="ignore"))
+                    try:
+                        entries = []
+                        with os.scandir(td) as it:
+                            for e in it:
+                                try:
+                                    st = e.stat(follow_symlinks=False)
+                                    entries.append((e.name.lower(), st.st_mtime_ns))
+                                except Exception:
+                                    entries.append((e.name.lower(), 0))
+                        entries.sort()
+                        h.update(str(len(entries)).encode("ascii"))
+                        for name_l, mt in entries:
+                            h.update(name_l.encode("utf-8", errors="ignore"))
+                            h.update(str(mt).encode("ascii"))
+                    except Exception:
+                        pass
+            # Also fold Content.xml mtime/size so external MSFS package activations invalidate fast startup cleanly
+            try:
+                for cxml in (get_existing_content_xml_paths() or []):
+                    if cxml and os.path.exists(cxml):
+                        cst = os.stat(cxml)
+                        h.update(cxml.lower().encode("utf-8", errors="ignore"))
+                        h.update(f"{cst.st_size}:{cst.st_mtime_ns}".encode("ascii"))
+            except Exception:
+                pass
+        except Exception:
+            return ""
+        return h.hexdigest()
 
     def __init__(self):
         self._scenery_mutation_lock = threading.RLock()
         self._startup_delta = {"added": [], "removed": [], "total_changes": 0}
         self._startup_scanned = False
+        self._startup_auto_restore_notice = None
+        threading.Thread(target=Api._ensure_logbook_perf_indexes, daemon=True).start()
         if not IS_LITE:
             threading.Thread(target=self._auto_sync_installed_ingame_panel, daemon=True).start()
         threading.Thread(target=self._auto_preload_simbrief_ofp, daemon=True).start()
@@ -1292,14 +1538,18 @@ class Api:
             flight_perf_tracker.get_simbrief_flight_plan(force_refresh=True)
         except Exception:
             pass
+        try:
+            self.fetch_simbrief("")
+        except Exception:
+            pass
 
     def _auto_sync_installed_ingame_panel(self):
         if IS_LITE:
             return
         try:
             import shutil
-            all_paths = self._get_all_community_paths()
-            if not all_paths:
+            install_paths, purge_paths, has_fs20, has_fs24_only = self._partition_community_paths_for_panel()
+            if not install_paths:
                 return
             base_dir = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
             src_dir = os.path.join(base_dir, "sceneryx-ingame-panel")
@@ -1308,7 +1558,17 @@ class Api:
             if not os.path.exists(src_dir):
                 return
             migrated_or_updated = False
-            for c_path in all_paths:
+            # Purge any duplicate Community2024 or legacy package sharing the same MSFS Packages VFS root
+            for dup_root in purge_paths:
+                for dup_name in ("sceneryx-ingame-panel", "wildbill75-sceneryx"):
+                    dup_dir = os.path.join(dup_root, dup_name)
+                    if os.path.exists(dup_dir):
+                        try:
+                            shutil.rmtree(dup_dir)
+                            migrated_or_updated = True
+                        except Exception:
+                            pass
+            for c_path in install_paths:
                 legacy_dir = os.path.join(c_path, "wildbill75-sceneryx")
                 target_dir = os.path.join(c_path, "sceneryx-ingame-panel")
                 had_legacy = os.path.exists(legacy_dir)
@@ -1317,24 +1577,11 @@ class Api:
                         shutil.rmtree(legacy_dir)
                     except Exception:
                         pass
-                if had_legacy or os.path.exists(os.path.join(target_dir, "manifest.json")):
+                if had_legacy or os.path.exists(os.path.join(target_dir, "manifest.json")) or migrated_or_updated:
                     shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
                     migrated_or_updated = True
             if migrated_or_updated:
-                for p in get_content_xml_paths():
-                    if os.path.exists(p):
-                        try:
-                            with open(p, "r", encoding="utf-8") as f:
-                                cxml = f.read()
-                            cxml_new = re.sub(r'\s*<Package name="[^"]*wildbill75-sceneryx"[^>]*/>', '', cxml)
-                            for pk in ["communityfs20-sceneryx-ingame-panel", "communityfs24-sceneryx-ingame-panel"]:
-                                if f'<Package name="{pk}"' not in cxml_new and '</Packages>' in cxml_new:
-                                    cxml_new = cxml_new.replace('</Packages>', f'\t<Package name="{pk}" active="Activated" />\n</Packages>')
-                            if cxml_new != cxml:
-                                with open(p, "w", encoding="utf-8") as f:
-                                    f.write(cxml_new)
-                        except Exception:
-                            pass
+                self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)
         except Exception:
             pass
 
@@ -1454,7 +1701,21 @@ class Api:
             if not isinstance(data, list):
                 return content
             changed = False
+            visits_map = {}
+            try:
+                visits_map = dispatch_engine.load_scenery_visits() or {}
+            except Exception:
+                visits_map = {}
             for ap in data:
+                if isinstance(ap, dict):
+                    ic = str(ap.get('icao') or '').strip().upper()
+                    v_entry = visits_map.get(ic) if isinstance(visits_map, dict) else None
+                    new_vc = int(v_entry.get('visit_count', 0)) if isinstance(v_entry, dict) else 0
+                    new_lv = v_entry.get('last_visited_at') if isinstance(v_entry, dict) else None
+                    if ap.get('visit_count') != new_vc or ap.get('last_visited_at') != new_lv:
+                        ap['visit_count'] = new_vc
+                        ap['last_visited_at'] = new_lv
+                        changed = True
                 sources = ap.get('all_sources')
                 if not isinstance(sources, list) or len(sources) == 0:
                     continue
@@ -1512,6 +1773,8 @@ class Api:
                     ap['conflict_count'] = len(non_fix) if len(non_fix) > 0 else 1
                     active_non_fix = [s for s in non_fix if not s.get('is_disabled')]
                     ap['has_conflict'] = len(active_non_fix) > 1
+            if reconcile_cached_addons_metadata(data):
+                changed = True
             if changed:
                 new_content = json.dumps(data, separators=(',', ':'), ensure_ascii=False)
                 with open(json_path, 'w', encoding='utf-8') as f:
@@ -1530,33 +1793,98 @@ class Api:
             self._startup_delta = {"added": [], "removed": [], "total_changes": 0}
             return json.dumps([], ensure_ascii=False)
 
-        # If already scanned during this startup session, return cached data without re-running delta
+        global AIRPORTS_CACHE
+
+        # Mini-Batch 16F: Instant O(1) RAM cache hit on subsequent calls in the same session (<1ms vs 409ms!)
+        if self._startup_scanned and self._startup_delta is not None and Api._AIRPORTS_JSON_CACHE:
+            return Api._AIRPORTS_JSON_CACHE
+
         if self._startup_scanned and self._startup_delta is not None and os.path.exists(OUTPUT_JSON_PATH):
             pruned = self._prune_cached_ghost_sources(OUTPUT_JSON_PATH)
             if pruned and len(pruned) > 100:
+                Api._AIRPORTS_JSON_CACHE = pruned
                 return pruned
 
-        global AIRPORTS_CACHE
+        def _launch_bg_warmups(raw_json_for_mem=None):
+            def _bg_warmup_all():
+                global AIRPORTS_CACHE
+                try:
+                    if raw_json_for_mem and AIRPORTS_CACHE is None:
+                        parsed = json.loads(raw_json_for_mem)
+                        if isinstance(parsed, list) and parsed:
+                            AIRPORTS_CACHE = parsed
+                except Exception:
+                    pass
+                if not IS_LITE:
+                    try:
+                        st = hangar_scanner.get_or_scan_hangar_state(force_rescan=False)
+                        if isinstance(st, dict):
+                            st["is_lite"] = IS_LITE
+                            Api._HANGAR_STATE_OBJ_CACHE = st
+                            Api._HANGAR_JSON_CACHE = json.dumps(st, ensure_ascii=False)
+                            Api._HANGAR_JSON_CACHE_TS = time.time()
+                    except Exception as _he:
+                        print(f"[HangarScanner] Background startup warm-up warning: {_he}")
+                    try:
+                        dispatch_engine._load_static_databases()
+                    except Exception:
+                        pass
+            threading.Thread(target=_bg_warmup_all, daemon=True).start()
+
         auto_scan = settings.get("auto_scan_on_startup", True)
+        scan_paths_cfg = settings.get("scan_paths", [])
+        dir_fp = Api._compute_scan_dirs_fingerprint(scan_paths_cfg) if scan_paths_cfg else ""
+        saved_fp = str(settings.get("_last_scan_dir_fingerprint") or "")
+
+        # Mini-Batch 16F Fast Startup Path: if OUTPUT_JSON_PATH exists and top-level scan folders have ZERO changes,
+        # skip the blocking 3.6s full disk run_scan() and serve cached JSON immediately!
+        if os.path.exists(OUTPUT_JSON_PATH) and dir_fp and saved_fp == dir_fp:
+            try:
+                with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
+                    cached_content = f.read()
+                if cached_content and len(cached_content) > 100:
+                    Api._AIRPORTS_JSON_CACHE = cached_content
+                    self._startup_delta = {"added": [], "removed": [], "total_changes": 0}
+                    self._startup_scanned = True
+                    _launch_bg_warmups(cached_content)
+                    return cached_content
+            except Exception as _ce:
+                print(f"[FastStartup] Cached airports read fallback: {_ce}")
+
         if auto_scan:
+            _launch_bg_warmups(None)
             airports = run_scan()
             AIRPORTS_CACHE = airports
             self._startup_delta = compute_scan_delta(airports, update_snapshot=True)
             self._startup_scanned = True
+            post_dir_fp = Api._compute_scan_dirs_fingerprint(scan_paths_cfg) if scan_paths_cfg else dir_fp
+            if post_dir_fp:
+                try:
+                    settings["_last_scan_dir_fingerprint"] = post_dir_fp
+                    save_settings(settings)
+                except Exception:
+                    pass
             if os.path.exists(OUTPUT_JSON_PATH):
                 try:
                     with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
-                        return f.read()
+                        raw_str = f.read()
+                    if raw_str and len(raw_str) > 100:
+                        Api._AIRPORTS_JSON_CACHE = raw_str
+                        return raw_str
                 except Exception:
                     pass
-            return json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+            raw_str = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+            Api._AIRPORTS_JSON_CACHE = raw_str
+            return raw_str
 
         if os.path.exists(OUTPUT_JSON_PATH):
             try:
                 content = self._prune_cached_ghost_sources(OUTPUT_JSON_PATH)
                 if content and len(content) > 10:
+                    Api._AIRPORTS_JSON_CACHE = content
                     self._startup_delta = {"added": [], "removed": [], "total_changes": 0}
                     self._startup_scanned = True
+                    _launch_bg_warmups(content)
                     return content
             except Exception as e:
                 print("Error reading cached installed_airports.json, performing fresh scan:", e)
@@ -1565,20 +1893,43 @@ class Api:
         AIRPORTS_CACHE = airports
         self._startup_delta = compute_scan_delta(airports, update_snapshot=True)
         self._startup_scanned = True
+        if dir_fp:
+            try:
+                settings["_last_scan_dir_fingerprint"] = dir_fp
+                save_settings(settings)
+            except Exception:
+                pass
         if os.path.exists(OUTPUT_JSON_PATH):
             try:
                 with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
-                    return f.read()
+                    raw_str = f.read()
+                if raw_str and len(raw_str) > 100:
+                    Api._AIRPORTS_JSON_CACHE = raw_str
+                    return raw_str
             except Exception:
                 pass
-        return json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+        raw_str = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+        Api._AIRPORTS_JSON_CACHE = raw_str
+        return raw_str
 
     def initial_scan(self):
         """
         Runs the first-time scan right after the user accepts the Terms of Use.
         Builds the baseline library_snapshot.json and saves installed_airports.json.
         """
+        global AIRPORTS_CACHE
         airports = run_scan()
+        AIRPORTS_CACHE = airports
+        Api._invalidate_scenery_caches()
+        Api._AIRPORTS_JSON_CACHE = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+        try:
+            st = get_settings()
+            fp = Api._compute_scan_dirs_fingerprint(st.get("scan_paths", []))
+            if fp:
+                st["_last_scan_dir_fingerprint"] = fp
+                save_settings(st)
+        except Exception:
+            pass
         current_snapshot = build_library_snapshot(airports)
         try:
             with open(SNAPSHOT_JSON_PATH, 'w', encoding='utf-8') as f:
@@ -1798,23 +2149,192 @@ class Api:
             global AIRPORTS_CACHE
             airports = run_scan()
             AIRPORTS_CACHE = airports
+            Api._invalidate_scenery_caches()
+            Api._AIRPORTS_JSON_CACHE = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
+            try:
+                st = get_settings()
+                fp = Api._compute_scan_dirs_fingerprint(st.get("scan_paths", []))
+                if fp:
+                    st["_last_scan_dir_fingerprint"] = fp
+                    save_settings(st)
+            except Exception:
+                pass
             delta = compute_scan_delta(airports, update_snapshot=True)
             self._startup_delta = delta
+            try:
+                h_state = hangar_scanner.scan_hangar_packages()
+                if isinstance(h_state, dict):
+                    h_state["is_lite"] = IS_LITE
+                    Api._invalidate_hangar_caches(h_state, json.dumps(h_state, ensure_ascii=False))
+            except Exception as _he:
+                Api._invalidate_hangar_caches()
+                print(f"[HangarScanner] Rescan notice: {_he}")
             return json.dumps({"airports": airports, "delta": delta}, separators=(',', ':'), ensure_ascii=False)
 
     def rescan_packages(self):
         return self.rescan()
 
+    def _extract_simbrief_ofp_briefing(self, data, alternates=None):
+        """Extracts a clean, ASCII-safe operational OFP briefing summary for Desktop & VR In-Game Panel."""
+        try:
+            from datetime import datetime, timezone
+            params = data.get("params") if isinstance(data.get("params"), dict) else {}
+            general = data.get("general") if isinstance(data.get("general"), dict) else {}
+            origin = data.get("origin") if isinstance(data.get("origin"), dict) else {}
+            dest = data.get("destination") if isinstance(data.get("destination"), dict) else {}
+            aircraft_obj = data.get("aircraft") if isinstance(data.get("aircraft"), dict) else {}
+            fuel = data.get("fuel") if isinstance(data.get("fuel"), dict) else {}
+            weights = data.get("weights") if isinstance(data.get("weights"), dict) else {}
+            times_obj = data.get("times") if isinstance(data.get("times"), dict) else {}
+            atc = data.get("atc") if isinstance(data.get("atc"), dict) else {}
+
+            def _safe_int(val, default=0):
+                try:
+                    return int(round(float(val or 0)))
+                except Exception:
+                    return default
+
+            t_gen = _safe_int(params.get("time_generated"), 0)
+            units_raw = str(params.get("units") or "kgs").strip().lower()
+            weight_unit = "LB" if "lb" in units_raw else "KG"
+            airac_code = str(params.get("airac") or general.get("airac") or "").strip()
+
+            airline_ic = str(general.get("icao_airline") or "").strip().upper()
+            flt_no = str(general.get("flight_number") or "").strip()
+            atc_cs = str(atc.get("callsign") or f"{airline_ic}{flt_no}" or "").strip().upper()
+            display_flt = f"{airline_ic} {flt_no}".strip() if airline_ic else (flt_no or atc_cs)
+
+            ac_icao = str(aircraft_obj.get("icaocode") or aircraft_obj.get("base_type") or "").strip().upper()
+            ac_name = str(aircraft_obj.get("name") or ac_icao or "").strip()
+            raw_reg = str(aircraft_obj.get("reg") or "").strip()
+            reg = (
+                hangar_scanner.format_canonical_registration(raw_reg)
+                if raw_reg and hangar_scanner.is_valid_aircraft_registration(raw_reg, allow_unhyphenated_icao=True)
+                else raw_reg.upper()
+            )
+
+            orig_ic = str(origin.get("icao_code") or "").strip().upper()
+            orig_rwy = str(origin.get("plan_rwy") or "").strip().upper()
+            dest_ic = str(dest.get("icao_code") or "").strip().upper()
+            dest_rwy = str(dest.get("plan_rwy") or "").strip().upper()
+
+            alt_raw = data.get("alternate")
+            alt0 = None
+            if isinstance(alt_raw, list) and alt_raw:
+                alt0 = alt_raw[0] if isinstance(alt_raw[0], dict) else None
+            elif isinstance(alt_raw, dict):
+                alt0 = alt_raw
+            altn_ic = str((alt0 or {}).get("icao_code") or "").strip().upper()
+            altn_rwy = str((alt0 or {}).get("plan_rwy") or "").strip().upper()
+            altn_list = [a["icao"] for a in (alternates or []) if isinstance(a, dict) and a.get("icao")]
+            if not altn_ic and altn_list:
+                altn_ic = altn_list[0]
+
+            init_alt_raw = str(general.get("initial_altitude") or "").strip()
+            init_alt_ft = _safe_int(init_alt_raw, 0)
+            if init_alt_ft >= 1000:
+                cruise_fl = f"FL{int(init_alt_ft // 100):03d}"
+            else:
+                cruise_fl = init_alt_raw or "--"
+
+            ci_val = str(general.get("costindex") or "").strip().upper()
+            if not ci_val:
+                ci_val = str(general.get("cruise_profile") or "AUTO").strip().upper()
+
+            route_str = str(general.get("route") or atc.get("route") or "").strip()
+            route_dist = _safe_int(general.get("route_distance") or general.get("gc_distance"), 0)
+
+            block_fuel = _safe_int(fuel.get("plan_ramp"), 0)
+            trip_fuel = _safe_int(fuel.get("enroute_burn"), 0)
+            taxi_fuel = _safe_int(fuel.get("taxi"), 0)
+            reserve_fuel = _safe_int(
+                float(fuel.get("contingency") or 0)
+                + float(fuel.get("alternate_burn") or 0)
+                + float(fuel.get("reserve") or 0),
+                0,
+            )
+
+            est_zfw = _safe_int(weights.get("est_zfw"), 0)
+            payload = _safe_int(weights.get("payload"), 0)
+            est_tow = _safe_int(weights.get("est_tow"), 0)
+            est_ldw = _safe_int(weights.get("est_ldw"), 0)
+            pax_count = _safe_int(weights.get("pax_count_actual") or weights.get("pax_count"), 0)
+
+            ete_sec = _safe_int(times_obj.get("est_time_enroute"), 0)
+            ete_str = f"{ete_sec // 3600}h{(ete_sec % 3600) // 60:02d}" if ete_sec > 0 else "--"
+            taxi_in_sec = _safe_int(times_obj.get("taxi_in"), 0)
+            taxi_out_sec = _safe_int(times_obj.get("taxi_out"), 0)
+            taxi_in_min = int(round(taxi_in_sec / 60.0)) if taxi_in_sec > 0 else 0
+
+            out_epoch = _safe_int(times_obj.get("sched_out") or times_obj.get("est_out"), 0)
+            sched_out_utc = ""
+            if out_epoch > 1000000000:
+                dt_out = datetime.fromtimestamp(out_epoch, tz=timezone.utc)
+                sched_out_utc = f"{dt_out.hour:02d}:{dt_out.minute:02d}Z"
+
+            navlog_waypoints = []
+            try:
+                import flight_remote_server as _frs_nl
+                navlog_waypoints = _frs_nl.extract_simbrief_navlog_waypoints(data)
+            except Exception:
+                navlog_waypoints = []
+
+            return {
+                "time_generated": t_gen,
+                "units": weight_unit,
+                "airac": airac_code,
+                "airline_icao": airline_ic,
+                "flight_number": flt_no,
+                "callsign": atc_cs,
+                "display_flight": display_flt,
+                "aircraft_icao": ac_icao,
+                "aircraft_name": ac_name,
+                "registration": reg,
+                "orig_icao": orig_ic,
+                "orig_rwy": orig_rwy,
+                "dest_icao": dest_ic,
+                "dest_rwy": dest_rwy,
+                "altn_icao": altn_ic,
+                "altn_rwy": altn_rwy,
+                "altn_list": altn_list,
+                "route": route_str,
+                "route_distance_nm": route_dist,
+                "cruise_fl": cruise_fl,
+                "initial_altitude_ft": init_alt_ft,
+                "cost_index": ci_val,
+                "block_fuel": block_fuel,
+                "trip_fuel": trip_fuel,
+                "taxi_fuel": taxi_fuel,
+                "reserve_fuel": reserve_fuel,
+                "est_zfw": est_zfw,
+                "payload": payload,
+                "est_tow": est_tow,
+                "est_ldw": est_ldw,
+                "pax_count": pax_count,
+                "ete_seconds": ete_sec,
+                "ete_str": ete_str,
+                "taxi_in_seconds": taxi_in_sec,
+                "taxi_in_min": taxi_in_min,
+                "taxi_out_seconds": taxi_out_sec,
+                "sched_out_utc": sched_out_utc,
+                "navlog_waypoints": navlog_waypoints,
+            }
+        except Exception as e:
+            print(f"[SimBrief] Briefing summary parse notice: {e}")
+            return {}
+
     def fetch_simbrief(self, identifier):
         if IS_LITE:
             return json.dumps({"status": "locked", "is_lite": True, "message": "SimBrief Integration is only available in SceneryX Pro."})
-        identifier = str(identifier).strip()
+        st = get_settings()
+        stored_username = str(st.get('simbrief_username', '') or '').strip()
+        stored_userid = str(st.get('simbrief_userid', '') or '').strip()
+
+        identifier = str(identifier or '').strip()
+        if not identifier:
+            identifier = stored_userid or stored_username
         if not identifier:
             return json.dumps({"status": "error", "message": "Identifier empty"})
-
-        st = get_settings()
-        stored_username = st.get('simbrief_username', '')
-        stored_userid = st.get('simbrief_userid', '')
 
         known_map = st.get('simbrief_map', {})
 
@@ -1933,33 +2453,59 @@ class Api:
                 all_flight_icaos = [origin_icao, dest_icao] + [a['icao'] for a in alternates]
                 all_flight_icaos = list(dict.fromkeys([icao.upper() for icao in all_flight_icaos if icao]))
 
+                times_obj = data.get('times', {}) if isinstance(data.get('times'), dict) else {}
+                try:
+                    ete_seconds = int(float(times_obj.get('est_time_enroute', 0) or 0))
+                except Exception:
+                    ete_seconds = 0
+                airline_icao_ofp = str(general.get('icao_airline', '') or '').strip().upper()
+                raw_ofp_reg = str(aircraft_obj.get('reg', '') or '').strip()
+                ofp_reg = hangar_scanner.format_canonical_registration(raw_ofp_reg) if raw_ofp_reg and hangar_scanner.is_valid_aircraft_registration(raw_ofp_reg, allow_unhyphenated_icao=True) else ''
+                ofp_airframe_id = str(aircraft_obj.get('internal_id', '') or '').strip()
+
+                ofp_briefing = self._extract_simbrief_ofp_briefing(data, alternates=alternates)
+
                 flight_data = {
                     "origin": {
                         "icao": origin_icao,
                         "name": origin_name,
+                        "plan_rwy": ofp_briefing.get("orig_rwy", ""),
                         "lat": float(data.get('origin', {}).get('pos_lat', 0)) if data.get('origin', {}).get('pos_lat') else None,
                         "lon": float(data.get('origin', {}).get('pos_long', 0)) if data.get('origin', {}).get('pos_long') else None
                     },
                     "destination": {
                         "icao": dest_icao,
                         "name": dest_name,
+                        "plan_rwy": ofp_briefing.get("dest_rwy", ""),
                         "lat": float(data.get('destination', {}).get('pos_lat', 0)) if data.get('destination', {}).get('pos_lat') else None,
                         "lon": float(data.get('destination', {}).get('pos_long', 0)) if data.get('destination', {}).get('pos_long') else None
                     },
                     "alternates": alternates,
+                    "airline_icao": airline_icao_ofp,
                     "flight_number": flight_num,
                     "aircraft": aircraft,
                     "aircraft_icao": aircraft_icao,
+                    "registration": ofp_reg,
+                    "airframe_id": ofp_airframe_id,
+                    "ete_seconds": ete_seconds,
                     "cruise_fl": cruise_fl,
                     "route_distance": route_dist,
                     "airac": airac_code,
                     "waypoints": waypoints,
                     "route": route,
                     "flight_icaos": all_flight_icaos,
+                    "time_generated": ofp_briefing.get("time_generated", 0),
+                    "ofp_briefing": ofp_briefing,
                     "fetched_at": time.time()
                 }
                 cross_audit = self._build_simbrief_cross_audit(flight_data)
                 flight_data["cross_audit"] = cross_audit
+
+                try:
+                    import flight_remote_server as _frs_sb
+                    _frs_sb.sync_latest_simbrief_ofp_briefing(ofp_briefing)
+                except Exception:
+                    pass
 
                 st['latest_simbrief_flight'] = flight_data
                 save_settings(st)
@@ -2462,6 +3008,10 @@ class Api:
                     save_settings(st)
 
             active_id = st.get('active_loadout_id') or 'ALL'
+            if active_id == 'NONE_ROUTE_ONLY':
+                active_id = 'ALL'
+                st['active_loadout_id'] = 'ALL'
+                save_settings(st)
             sim_running = self._is_sim_running_guard()
             return json.dumps({
                 "status": "ok",
@@ -2693,6 +3243,7 @@ class Api:
                     except Exception as cache_err:
                         print(f"[Loadout Cache Sync] Error saving OUTPUT_JSON_PATH: {cache_err}")
                     AIRPORTS_CACHE = all_airports
+                    Api._invalidate_scenery_caches()
 
                     st['active_loadout_id'] = 'ALL'
                     st['flight_mode'] = {
@@ -2910,6 +3461,7 @@ class Api:
                 except Exception as cache_err:
                     print(f"[Loadout Cache Sync] Error saving OUTPUT_JSON_PATH: {cache_err}")
                 AIRPORTS_CACHE = all_airports
+                Api._invalidate_scenery_caches()
 
                 parked_cnt = max(0, total_custom_airports - len(keep_icaos_list))
                 snapshot_data = {
@@ -3034,6 +3586,9 @@ class Api:
             save_settings(st)
 
             airports = run_scan()
+            global AIRPORTS_CACHE
+            AIRPORTS_CACHE = airports
+            Api._invalidate_scenery_caches()
             return json.dumps({
                 "status": "success",
                 "airports": airports
@@ -3043,21 +3598,233 @@ class Api:
 
     def get_settings(self):
         try:
-            return json.dumps(get_settings(), ensure_ascii=False)
+            cfg = dict(get_settings() or {})
+            try:
+                import leaderboard_sync
+                ident = leaderboard_sync.load_local_identity()
+                cfg["pilot_callsign"] = str(ident.get("callsign") or "")
+            except Exception:
+                pass
+            return json.dumps(cfg, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
 
-    def exit_app(self, restore=False):
-        try:
-            if restore:
-                self.restore_all_sceneries(full_reset=True)
+    def _get_active_isolation_info(self):
+        """Inspects settings.json and flight_isolation_snapshot.json to report active/orphaned isolation state."""
+        st = get_settings()
+        fm = st.get("flight_mode", {})
+        if not isinstance(fm, dict):
+            fm = {}
+        snap = load_isolation_snapshot()
+        has_snap = isinstance(snap, dict) and bool(
+            snap.get("disabled_folders")
+            or snap.get("disabled_xml_packages")
+            or snap.get("added_xml_packages")
+            or snap.get("disabled_bundle_bgls")
+            or snap.get("route_chain_str")
+            or snap.get("keep_icaos")
+        )
+        fm_active = bool(fm.get("active"))
+        pending = bool(st.get("pending_auto_restore", False)) or bool(
+            isinstance(snap, dict) and snap.get("pending_auto_restore", False)
+        )
+        disabled_count = int(fm.get("disabled_count") or 0)
+        if disabled_count <= 0:
+            dis_f = fm.get("disabled_folders") or (snap.get("disabled_folders") if isinstance(snap, dict) else []) or []
+            dis_x = fm.get("disabled_xml_packages") or (snap.get("disabled_xml_packages") if isinstance(snap, dict) else []) or []
+            disabled_count = len(dis_f) + len(dis_x)
+        return {
+            "active": fm_active,
+            "has_snapshot": has_snap,
+            "has_any_isolation": bool(fm_active or has_snap),
+            "pending_auto_restore": pending,
+            "disabled_count": disabled_count,
+        }
 
-            self._force_closing = True
-            if getattr(self, '_tray_icon', None):
+    def _set_pending_auto_restore(self, flag: bool):
+        """Atomically persists `pending_auto_restore` in settings.json and active snapshot (if present)."""
+        try:
+            st = get_settings()
+            st["pending_auto_restore"] = bool(flag)
+            save_settings(st)
+        except Exception as e:
+            print(f"[AutoRestore] Failed to persist pending_auto_restore in settings: {e}")
+        try:
+            snap = load_isolation_snapshot()
+            if isinstance(snap, dict):
+                snap["pending_auto_restore"] = bool(flag)
+                save_isolation_snapshot(snap)
+        except Exception as e:
+            print(f"[AutoRestore] Failed to persist pending_auto_restore in snapshot: {e}")
+
+    def _perform_silent_auto_restore(self, reason="auto", skip_rescan=False):
+        """
+        Safely restores isolated sceneries on disk without user popups while preserving
+        pre_existing_disabled_folders / pre_existing_disabled_xml and conflict secondaries.
+        STRICT INVARIANT: Never mutates scenery folders while MSFS is running!
+        """
+        if self._is_sim_running_guard():
+            info = self._get_active_isolation_info()
+            if info["has_any_isolation"]:
+                self._set_pending_auto_restore(True)
+            return {"restored": False, "reason": "sim_running", "re_enabled_count": 0}
+
+        info = self._get_active_isolation_info()
+        if not info["has_any_isolation"] and not info["pending_auto_restore"]:
+            return {"restored": False, "reason": "none", "re_enabled_count": 0}
+
+        if not info["has_any_isolation"] and info["pending_auto_restore"]:
+            self._set_pending_auto_restore(False)
+            return {"restored": False, "reason": "cleared_stale_flag", "re_enabled_count": 0}
+
+        print(f"[AutoRestore] Silent scenery restore triggered (reason={reason}, isolated~{info['disabled_count']})...")
+        raw_res = self.restore_all_sceneries(full_reset=False, skip_rescan=skip_rescan)
+        parsed = {}
+        try:
+            parsed = json.loads(raw_res) if isinstance(raw_res, str) else (raw_res or {})
+        except Exception:
+            parsed = {}
+        if parsed.get("status") == "ok":
+            self._set_pending_auto_restore(False)
+            re_cnt = int(parsed.get("re_enabled_count") or 0)
+            return {
+                "restored": True,
+                "reason": reason,
+                "re_enabled_count": re_cnt,
+                "message": "Previous scenery isolation automatically restored",
+            }
+        return {
+            "restored": False,
+            "reason": str(parsed.get("status") or "error"),
+            "re_enabled_count": 0,
+        }
+
+    def check_startup_orphaned_isolation(self):
+        """
+        Runs on SceneryX launch:
+        - If pending_auto_restore == True OR orphaned isolation snapshot / flight_mode.active exists:
+          - MSFS NOT running -> silent automatic restore before map scan + queue subtle startup notice.
+          - MSFS IS running  -> keep safety lock active and persist pending_auto_restore=True for post-MSFS restore.
+        """
+        try:
+            info = self._get_active_isolation_info()
+            if not info["has_any_isolation"] and not info["pending_auto_restore"]:
+                return {"restored": False, "reason": "clean"}
+            if self._is_sim_running_guard():
+                if info["has_any_isolation"]:
+                    self._set_pending_auto_restore(True)
+                print("[AutoRestore] Startup detected active/orphaned isolation while MSFS is running — deferred until MSFS closes.")
+                return {"restored": False, "reason": "deferred_sim_running"}
+            res = self._perform_silent_auto_restore(reason="startup_orphan_recovery", skip_rescan=True)
+            if res.get("restored"):
+                self._startup_auto_restore_notice = {
+                    "restored": True,
+                    "re_enabled_count": int(res.get("re_enabled_count") or 0),
+                    "message": "Previous scenery isolation automatically restored",
+                }
+            return res
+        except Exception as e:
+            print(f"[AutoRestore] Startup check error: {e}")
+            return {"restored": False, "reason": "error"}
+
+    def consume_startup_auto_restore_notice(self):
+        """Returns and clears the one-shot startup auto-restore notice for the UI."""
+        notice = getattr(self, "_startup_auto_restore_notice", None)
+        self._startup_auto_restore_notice = None
+        return json.dumps(notice or {"restored": False}, ensure_ascii=False)
+
+    def on_msfs_stopped_cleanup(self):
+        """
+        Triggered by SimulatorLifecycleMonitor after MSFS transitions RUNNING -> STOPPED
+        and file-lock settle grace delay has elapsed.
+        """
+        try:
+            # Post-landing Logbook safety net: finalize any landed leg pending IN before MSFS closed
+            try:
+                import flight_remote_server
+                fin = flight_remote_server.finalize_landed_leg_on_sim_exit()
+                if fin.get("finalized") and not getattr(self, "_force_closing", False):
+                    m_win_lb = self._get_main_pywebview_window()
+                    if m_win_lb is not None:
+                        try:
+                            m_win_lb.evaluate_js("if (window.refreshLogbookCountBadge) window.refreshLogbookCountBadge(true);")
+                        except Exception:
+                            pass
+            except Exception as lb_err:
+                print(f"[Logbook] MSFS stop finalize notice: {lb_err}")
+
+            if self._is_sim_running_guard():
+                return
+            info = self._get_active_isolation_info()
+            close_with_msfs = bool(get_settings().get("close_with_msfs", False))
+            should_restore = bool(info["pending_auto_restore"]) or (close_with_msfs and info["has_any_isolation"])
+            if not should_restore:
+                return
+            res = self._perform_silent_auto_restore(
+                reason="msfs_stopped",
+                skip_rescan=close_with_msfs,
+            )
+            if res.get("restored") and not close_with_msfs and not getattr(self, "_force_closing", False):
+                m_win = self._get_main_pywebview_window()
+                if m_win is not None:
+                    payload_js = json.dumps({
+                        "restored": True,
+                        "re_enabled_count": int(res.get("re_enabled_count") or 0),
+                        "message": "Previous scenery isolation automatically restored",
+                    }, ensure_ascii=False)
+                    try:
+                        m_win.evaluate_js(
+                            f"window.onAutoRestoredIsolationNotice && window.onAutoRestoredIsolationNotice({payload_js})"
+                        )
+                    except Exception:
+                        pass
+        except Exception as e:
+            print(f"[AutoRestore] Post-MSFS cleanup error: {e}")
+
+    def _shutdown_child_windows_and_services(self):
+        """Cleanly tears down child windows, tray icon, and local HTTP remote server."""
+        if getattr(self, "_tray_icon", None):
+            try:
+                self._tray_icon.stop()
+            except Exception:
+                pass
+        for attr in ("_simbrief_child_window", "_simbrief_bg_window"):
+            child_w = getattr(self, attr, None)
+            setattr(self, attr, None)
+            if child_w is not None:
                 try:
-                    self._tray_icon.stop()
+                    child_w.destroy()
                 except Exception:
                     pass
+        try:
+            import flight_remote_server
+            flight_remote_server.stop_remote_server()
+        except Exception:
+            pass
+
+    def quit_while_sim_running(self):
+        """Called by the flat matte 'QUIT ANYWAY' button when MSFS is running."""
+        return self.exit_app(restore=False, pending_auto_restore=True)
+
+    def exit_app(self, restore=False, pending_auto_restore=False):
+        try:
+            sim_running = bool(self._is_sim_running_guard())
+            info = self._get_active_isolation_info()
+            if sim_running:
+                # STRICT SAFETY INVARIANT: Never touch scenery files while MSFS is running!
+                if pending_auto_restore or info["has_any_isolation"]:
+                    self._set_pending_auto_restore(True)
+                try:
+                    if flight_perf_tracker.BLACKBOX.is_running:
+                        flight_perf_tracker.BLACKBOX.suspend_for_resume()
+                except Exception:
+                    pass
+            else:
+                if restore or info["has_any_isolation"] or info["pending_auto_restore"]:
+                    self._perform_silent_auto_restore(reason="app_exit", skip_rescan=True)
+
+            self._force_closing = True
+            self._shutdown_child_windows_and_services()
             import threading, os
             threading.Timer(0.05, lambda: os._exit(0)).start()
             return json.dumps({"status": "ok"})
@@ -3096,6 +3863,29 @@ class Api:
         try:
             data = json.loads(settings_json)
             updated = save_settings(data)
+            if isinstance(data, dict) and any(k in data for k in ("scan_paths", "community_path", "official_path", "sim_type", "gsx_profile_path")):
+                Api._invalidate_scenery_caches()
+                Api._invalidate_hangar_caches()
+            callsign_sync_res = None
+            if isinstance(data, dict) and "pilot_callsign" in data:
+                try:
+                    import leaderboard_sync
+                    cs_res = leaderboard_sync.save_local_callsign(data.get("pilot_callsign"))
+                    callsign_sync_res = cs_res
+                    if cs_res.get("status") == "ok":
+                        leaderboard_sync.sync_leaderboard_profile_async()
+                except Exception as cs_err:
+                    print(f"[LeaderboardSync] Settings callsign sync warning: {cs_err}")
+                    callsign_sync_res = {"status": "error", "error": str(cs_err)}
+            exe_xml_sync = None
+            if isinstance(data, dict) and "launch_with_msfs" in data:
+                try:
+                    exe_xml_sync = msfs_lifecycle.sync_msfs_exe_xml(
+                        enable=bool(updated.get("launch_with_msfs", False))
+                    )
+                except Exception as sync_err:
+                    print(f"[Lifecycle] exe.xml sync warning: {sync_err}")
+                    exe_xml_sync = {"status": "error", "message": str(sync_err)}
             norm = "fr" if str(updated.get("language", "en")).strip().lower().startswith("fr") else "en"
             try:
                 import flight_remote_server
@@ -3113,7 +3903,14 @@ class Api:
                     )
                 except Exception as ex:
                     print(f"[Tray] Dynamic language update error: {ex}")
-            return json.dumps({"status": "ok", "settings": updated}, ensure_ascii=False)
+            resp = {"status": "ok", "settings": updated}
+            if callsign_sync_res is not None:
+                resp["callsign_result"] = callsign_sync_res
+                if isinstance(callsign_sync_res.get("profile"), dict):
+                    resp["leaderboard_profile"] = callsign_sync_res["profile"]
+            if exe_xml_sync is not None:
+                resp["exe_xml_sync"] = exe_xml_sync
+            return json.dumps(resp, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
 
@@ -3135,14 +3932,16 @@ class Api:
                 compact_p = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
                 with open(OUTPUT_JSON_PATH, 'w', encoding='utf-8') as f:
                     f.write(compact_p)
-                local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
-                if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
-                    try:
-                        with open(local_json, 'w', encoding='utf-8') as f:
-                            f.write(compact_p)
-                    except Exception:
-                        pass
+                if not getattr(sys, 'frozen', False):
+                    local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
+                    if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
+                        try:
+                            with open(local_json, 'w', encoding='utf-8') as f:
+                                f.write(compact_p)
+                        except Exception:
+                            pass
 
+            Api._invalidate_scenery_caches()
             return json.dumps({"status": "ok", "ratings": ratings})
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
@@ -3150,9 +3949,18 @@ class Api:
     def set_custom_price(self, icao, price_val):
         try:
             p_float = float(price_val) if price_val is not None and str(price_val).strip() != '' else None
-            save_custom_price(icao, p_float)
-            airports = run_scan()
-            return json.dumps({"status": "ok", "airports": airports}, ensure_ascii=False)
+            updated_ap, airports, auto_switched = apply_user_scenery_audit_override(
+                icao, category=None, price_eur=p_float
+            )
+            global AIRPORTS_CACHE
+            AIRPORTS_CACHE = airports
+            Api._invalidate_scenery_caches()
+            return json.dumps({
+                "status": "ok",
+                "updated_airport": updated_ap,
+                "auto_switched_payware": bool(auto_switched),
+                "airports": airports
+            }, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
 
@@ -3738,16 +4546,18 @@ class Api:
                     compact_p = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
                     with open(OUTPUT_JSON_PATH, 'w', encoding='utf-8') as f:
                         f.write(compact_p)
-                    local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
-                    if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
-                        try:
-                            with open(local_json, 'w', encoding='utf-8') as f:
-                                f.write(compact_p)
-                        except Exception:
-                            pass
+                    if not getattr(sys, 'frozen', False):
+                        local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
+                        if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
+                            try:
+                                with open(local_json, 'w', encoding='utf-8') as f:
+                                    f.write(compact_p)
+                            except Exception:
+                                pass
                 except Exception:
                     pass
 
+            Api._invalidate_scenery_caches()
             return json.dumps({"status": "ok", "updated_airport": target_ap}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
@@ -3848,17 +4658,47 @@ class Api:
                 alternates = []
                 simbrief_flight = None
                 base_loadout_id = None
+                rotation_icaos = []
+                route_chain_str = ''
+                kept_scenery_count = 0
+                isolated_scenery_count = None
+                scope_mode = 'DIRECT'
+                include_alternates = True
+                ram_saved_gb = ''
+                vram_saved_mb = 0
+                dispatch_rotation = None
 
                 if isinstance(raw_param, dict):
-                    keep_icaos = set(raw_param.get('keep_icaos', []))
-                    dep_icao = raw_param.get('dep_icao', '')
-                    arr_icao = raw_param.get('arr_icao', '')
-                    profile = raw_param.get('profile', 'CORRIDOR')
+                    keep_icaos = {str(ic).strip().upper() for ic in (raw_param.get('keep_icaos') or []) if ic}
+                    dep_icao = str(raw_param.get('dep_icao') or '').strip().upper()
+                    arr_icao = str(raw_param.get('arr_icao') or '').strip().upper()
+                    profile = raw_param.get('profile', 'DIRECT')
+                    scope_mode = str(raw_param.get('scope_mode') or ('CORRIDOR' if profile in ('CORRIDOR', 'SIMBRIEF') else 'DIRECT')).strip().upper()
+                    if 'include_alternates' in raw_param:
+                        include_alternates = bool(raw_param.get('include_alternates'))
                     alternates = raw_param.get('alternates', [])
                     simbrief_flight = raw_param.get('simbrief_flight', None)
                     base_loadout_id = raw_param.get('base_loadout_id', None)
+                    rotation_icaos = [str(ic).strip().upper() for ic in (raw_param.get('rotation_icaos') or []) if ic]
+                    route_chain_str = str(raw_param.get('route_chain_str') or '').strip()
+                    try:
+                        kept_scenery_count = int(raw_param.get('kept_scenery_count') or 0)
+                    except Exception:
+                        kept_scenery_count = 0
+                    if raw_param.get('isolated_scenery_count') is not None:
+                        try:
+                            isolated_scenery_count = max(0, int(raw_param.get('isolated_scenery_count')))
+                        except Exception:
+                            isolated_scenery_count = None
+                    ram_saved_gb = str(raw_param.get('ram_saved_gb') or '').strip()
+                    try:
+                        vram_saved_mb = int(raw_param.get('vram_saved_mb') or 0)
+                    except Exception:
+                        vram_saved_mb = 0
+                    if isinstance(raw_param.get('dispatch_rotation'), dict):
+                        dispatch_rotation = raw_param.get('dispatch_rotation')
                 else:
-                    keep_icaos = set(raw_param)
+                    keep_icaos = {str(ic).strip().upper() for ic in (raw_param or []) if ic}
 
                 settings = get_settings()
                 if load_isolation_snapshot() or settings.get('flight_mode', {}).get('active'):
@@ -4030,7 +4870,16 @@ class Api:
                 all_added_xml = list(existing_added.union(added_xml_pkgs))
                 all_bundle_bgls = existing_bundle_bgls + [list(pair) for pair in disabled_bundle_bgls if list(pair) not in existing_bundle_bgls]
 
-                total_disabled_count = len(all_disabled_folders) + len(all_disabled_xml) + len(all_added_xml) + len(all_bundle_bgls)
+                # Compute exact unique isolated airport count (avoiding double-counting Community folders + Content.xml entries)
+                unique_disabled_pkg_names = {
+                    (f[:-9] if str(f).lower().endswith('.disabled') else str(f)).lower()
+                    for f in all_disabled_folders
+                }.union({
+                    re.sub(r'^(community|official)?(fs20|fs24)?-?', '', str(x).lower())
+                    for x in all_disabled_xml
+                })
+                raw_pkg_disabled_count = len(unique_disabled_pkg_names) + len(all_bundle_bgls)
+                total_disabled_count = isolated_scenery_count if isolated_scenery_count is not None else raw_pkg_disabled_count
 
                 # Persist atomic isolation snapshot to disk
                 snapshot_data = {
@@ -4038,6 +4887,8 @@ class Api:
                     "route": {
                         "dep_icao": dep_icao,
                         "arr_icao": arr_icao,
+                        "rotation_icaos": rotation_icaos,
+                        "route_chain_str": route_chain_str,
                         "profile": profile,
                         "alternates": alternates,
                         "keep_icaos": list(keep_icaos)
@@ -4051,15 +4902,25 @@ class Api:
                 }
                 save_isolation_snapshot(snapshot_data)
 
-                if base_loadout_id:
+                if base_loadout_id and base_loadout_id != 'NONE_ROUTE_ONLY':
                     settings['active_loadout_id'] = base_loadout_id
+                elif base_loadout_id == 'NONE_ROUTE_ONLY':
+                    settings['active_loadout_id'] = 'ALL'
 
                 settings['flight_mode'] = {
                     'active': True,
                     'disabled_count': total_disabled_count,
+                    'kept_scenery_count': kept_scenery_count,
+                    'scope_mode': scope_mode,
+                    'include_alternates': include_alternates,
+                    'ram_saved_gb': ram_saved_gb,
+                    'vram_saved_mb': vram_saved_mb,
                     'icaos': list(keep_icaos),
                     'dep_icao': dep_icao,
                     'arr_icao': arr_icao,
+                    'rotation_icaos': rotation_icaos,
+                    'route_chain_str': route_chain_str,
+                    'dispatch_rotation': dispatch_rotation,
                     'profile': profile,
                     'base_loadout_id': base_loadout_id or settings.get('active_loadout_id') or 'ALL',
                     'alternates': alternates,
@@ -4071,26 +4932,443 @@ class Api:
                 }
                 save_settings(settings)
 
+                try:
+                    raw_visit_list = rotation_icaos if rotation_icaos else [dep_icao, arr_icao]
+                    visit_targets = [ic for ic in raw_visit_list if ic and len(str(ic).strip()) in (3, 4)]
+                    if visit_targets:
+                        dispatch_engine.record_airport_visit(
+                            visit_targets,
+                            source="smart_dispatch" if dispatch_rotation else "route_optimizer"
+                        )
+                except Exception as _ve:
+                    print(f"[DispatchEngine] Visit record notice: {_ve}")
+
                 airports = run_scan()
+                global AIRPORTS_CACHE
+                AIRPORTS_CACHE = airports
+                Api._invalidate_scenery_caches()
+                Api._AIRPORTS_JSON_CACHE = json.dumps(airports, separators=(',', ':'), ensure_ascii=False)
                 return json.dumps({
                     "status": "ok",
                     "enabled_count": enabled_count,
                     "disabled_count": total_disabled_count,
+                    "kept_icaos": sorted(keep_icaos),
                     "airports": airports
                 }, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
 
-    def restore_all_flight_sceneries(self):
-        """1-Click Flight Corridor Reversal: Restores all sceneries disabled by flight mode."""
-        return self.restore_all_sceneries(full_reset=True)
+    def get_route_isolation_audit(self, params_json="{}"):
+        """
+        Read-only Package Isolation Audit & Transparency Engine.
+        Classifies all scanned Community packages and custom Marketplace/Official airport sceneries into 5 transparent buckets:
+          1. disabled_off_route     — Eligible & Disabled (Off-route airport)
+          2. kept_active_route      — Kept Enabled (Active route / corridor / base loadout)
+          3. kept_shared_library    — Kept Enabled (Shared library / dependency)
+          4. excluded_outside_scope — Excluded (Outside scope: aircraft / global tool)
+          5. unknown_manual_review  — Unknown / Manual review (unclassified folder left untouched)
+        Works both as a live preview before clicking Apply and as a post-Apply verification audit.
+        """
+        try:
+            req = {}
+            if params_json:
+                req = json.loads(params_json) if isinstance(params_json, str) else dict(params_json)
 
-    def restore_all_sceneries(self, full_reset=True):
+            settings = get_settings()
+            fm_cfg = settings.get("flight_mode", {}) if isinstance(settings.get("flight_mode"), dict) else {}
+            fm_active = bool(fm_cfg.get("active", False))
+
+            all_airports = AIRPORTS_CACHE if (isinstance(AIRPORTS_CACHE, list) and AIRPORTS_CACHE) else None
+            if not all_airports:
+                if os.path.exists(OUTPUT_JSON_PATH):
+                    try:
+                        with open(OUTPUT_JSON_PATH, "r", encoding="utf-8") as f:
+                            all_airports = json.load(f)
+                    except Exception:
+                        all_airports = []
+                if not all_airports:
+                    all_airports = run_scan()
+
+            ap_by_icao = {}
+            all_custom_icaos = set()
+            for ap in (all_airports or []):
+                if not isinstance(ap, dict):
+                    continue
+                ic = str(ap.get("icao") or "").strip().upper()
+                if not ic:
+                    continue
+                ap_by_icao[ic] = ap
+                if not ap.get("is_default") and str(ap.get("pricing_type") or "").lower() != "default":
+                    all_custom_icaos.add(ic)
+
+            has_explicit_keep = isinstance(req, dict) and ("keep_icaos" in req) and (req.get("keep_icaos") is not None)
+            if has_explicit_keep:
+                keep_icaos = {str(x).strip().upper() for x in (req.get("keep_icaos") or []) if str(x).strip()}
+                dep_icao = str(req.get("dep_icao") or "").strip().upper()
+                arr_icao = str(req.get("arr_icao") or "").strip().upper()
+                profile = str(req.get("profile") or "CORRIDOR").strip().upper()
+                is_preview = bool(req.get("is_preview", not fm_active))
+            elif fm_active:
+                keep_icaos = {str(x).strip().upper() for x in (fm_cfg.get("icaos") or []) if str(x).strip()}
+                dep_icao = str(fm_cfg.get("dep_icao") or "").strip().upper()
+                arr_icao = str(fm_cfg.get("arr_icao") or "").strip().upper()
+                profile = str(fm_cfg.get("profile") or "CORRIDOR").strip().upper()
+                is_preview = False
+            else:
+                keep_icaos = set(all_custom_icaos)
+                dep_icao = ""
+                arr_icao = ""
+                profile = "ALL ACTIVE"
+                is_preview = True
+
+            route_icaos = {str(x).strip().upper() for x in (req.get("route_icaos") or []) if str(x).strip()}
+            if dep_icao:
+                route_icaos.add(dep_icao)
+            if arr_icao:
+                route_icaos.add(arr_icao)
+            for alt_item in (req.get("alternates") or fm_cfg.get("alternates") or []):
+                alt_ic = alt_item if isinstance(alt_item, str) else (alt_item.get("icao") if isinstance(alt_item, dict) else "")
+                if alt_ic:
+                    route_icaos.add(str(alt_ic).strip().upper())
+
+            route_lbl = f"{dep_icao} ➔ {arr_icao} ({profile})" if (dep_icao and arr_icao) else (profile or "Active Ruleset")
+
+            snapshot = load_isolation_snapshot() or {}
+            pre_dis_set = {
+                (f[:-9] if str(f).lower().endswith(".disabled") else str(f)).lower()
+                for f in (snapshot.get("pre_existing_disabled_folders") or fm_cfg.get("pre_existing_disabled_folders") or [])
+                if f
+            }
+
+            folder_to_icaos, third_party_airport_pkgs = get_folder_to_icaos_map(all_airports)
+            scan_paths_cfg = settings.get("scan_paths", [])
+
+            shared_lib_keywords = (
+                "modellib", "model-lib", "model_lib", "commonlibrary", "object-library", "asset-library",
+                "assetpack", "asset-pack", "library", "-libs", "_libs", "windy-things", "dave-3d",
+                "totof", "emerald", "uk2000-common", "orbx-libs", "aerosoft-vdgs", "noolaero",
+                "gsx-world-of-jetways", "we-love-vfr", "welovevfr", "mamudesign", "puffinflight",
+                "gaist", "seafront", "vessels", "ships", "bijan", "rex-accu", "zinertek",
+                "terrain-mesh", "elevation-mesh", "lidar", "coastline", "waterfix", "water-fix",
+                "nightlighting", "night-lighting", "3d-night", "landmarks", "landmark", "citypack",
+                "city-pack", "citytimes", "moderncities", "vfr-landmarks", "obstacles", "powerlines",
+                "windfarms", "solarfarms", "material-lib", "materiallibs"
+            )
+            aircraft_livery_keywords = (
+                "aircraft", "livery", "liveries", "fnx-", "fenix", "pmdg", "flybywire", "fbw-",
+                "fslabs", "inibuilds-aircraft", "aerosoft-aircraft", "justflight-aircraft",
+                "tfdi", "maddog", "headwind", "salty", "horizon", "blackbird", "milviz", "got-friends",
+                "hpg-", "cowan", "a319", "a320", "a321", "a330", "a350", "a380", "b737", "b747", "b777", "b787", "crj"
+            )
+
+            audit_items = []
+            seen_pkg_keys = set()
+
+            for cfg in scan_paths_cfg:
+                dp = cfg.get("path", "")
+                if not dp or not os.path.exists(dp):
+                    continue
+                is_community = "community" in dp.lower()
+                if not is_community:
+                    continue
+                onestore = os.path.join(dp, "OneStore")
+                target_dirs = [onestore] if os.path.exists(onestore) else [dp]
+
+                for td in target_dirs:
+                    if not os.path.exists(td):
+                        continue
+                    try:
+                        entries = sorted(os.listdir(td), key=lambda s: s.lower())
+                    except Exception:
+                        continue
+
+                    for item in entries:
+                        item_p = os.path.join(td, item)
+                        if not os.path.isdir(item_p) or item == "OneStore":
+                            continue
+                        is_disk_disabled = item.lower().endswith(".disabled")
+                        item_clean = item[:-9] if is_disk_disabled else item
+                        item_clean_lower = item_clean.lower()
+                        item_norm = re.sub(r"^(community|official)?(fs20|fs24)?-?", "", item_clean_lower)
+                        if item_clean_lower in seen_pkg_keys:
+                            continue
+                        seen_pkg_keys.add(item_clean_lower)
+
+                        # Read lightweight manifest metadata if present
+                        mdata = {}
+                        for m_cand in ("manifest.json", "manifest.json.disabled"):
+                            mp = os.path.join(item_p, m_cand)
+                            if os.path.isfile(mp):
+                                try:
+                                    with open(mp, "r", encoding="utf-8", errors="ignore") as mf:
+                                        mdata = json.load(mf) or {}
+                                except Exception:
+                                    mdata = {}
+                                break
+                        ctype = str(mdata.get("content_type") or "").strip().upper()
+                        m_creator = str(mdata.get("creator") or mdata.get("manufacturer") or mdata.get("author") or "").strip()
+
+                        # 1. Official Asobo/Microsoft core packages placed inside Community
+                        if any(k in item_clean_lower for k in ("asobo-", "microsoft-", "fs-base")):
+                            audit_items.append({
+                                "package": item_clean,
+                                "category": "excluded_outside_scope",
+                                "icaos": [],
+                                "vendor": "Microsoft / Asobo",
+                                "scenery_type": "Core",
+                                "disk_state": "Immune",
+                                "reason": "Official Microsoft / Asobo package — immune from physical folder renaming."
+                            })
+                            continue
+
+                        # 2. Protected system / aircraft / livery / global tool / shared library check
+                        is_protected = is_core_or_library_package(item_p) or is_core_or_library_package(item_clean)
+                        if is_protected:
+                            has_airplanes_dir = (
+                                os.path.isdir(os.path.join(item_p, "SimObjects", "Airplanes"))
+                                or os.path.isdir(os.path.join(item_p, "SimObjects", "Rotorcraft"))
+                            )
+                            is_shared_lib = (
+                                (ctype == "SCENERY" and not has_airplanes_dir and not any(k in item_clean_lower for k in aircraft_livery_keywords))
+                                and (
+                                    any(k in item_clean_lower or k in item_norm for k in shared_lib_keywords)
+                                    or os.path.isdir(os.path.join(item_p, "MaterialLibs"))
+                                    or os.path.isdir(os.path.join(item_p, "ModelLib"))
+                                    or os.path.isdir(os.path.join(item_p, "scenery"))
+                                    or os.path.isdir(os.path.join(item_p, "Scenery"))
+                                )
+                            ) or any(k in item_clean_lower or k in item_norm for k in shared_lib_keywords)
+
+                            if is_shared_lib and ctype not in ("AIRCRAFT", "LIVERY", "INSTRUMENT", "AVIONICS"):
+                                audit_items.append({
+                                    "package": item_clean,
+                                    "category": "kept_shared_library",
+                                    "icaos": [],
+                                    "vendor": m_creator or "Shared Library",
+                                    "scenery_type": "Library",
+                                    "disk_state": "Parked (Manual)" if is_disk_disabled else "Active (Protected)",
+                                    "reason": "Shared 3D model, VDGS, or environment library — kept enabled so airport sceneries never miss dependencies."
+                                })
+                            else:
+                                is_acft = ctype in ("AIRCRAFT", "LIVERY") or has_airplanes_dir or any(k in item_clean_lower for k in aircraft_livery_keywords)
+                                scope_lbl = "Aircraft / Livery add-on" if is_acft else f"Global utility / tool ({ctype or 'TOOL'})"
+                                audit_items.append({
+                                    "package": item_clean,
+                                    "category": "excluded_outside_scope",
+                                    "icaos": [],
+                                    "vendor": m_creator or ("Aircraft / Livery" if is_acft else "Global Tool"),
+                                    "scenery_type": "Aircraft" if is_acft else "Utility",
+                                    "disk_state": "Immune",
+                                    "reason": f"{scope_lbl} — outside scenery scope (100% immune from isolation)."
+                                })
+                            continue
+
+                        # 3. Resolve Airport ICAOs (matching optimize_flight_mode logic)
+                        pkg_icaos = folder_to_icaos.get(item_clean_lower) or folder_to_icaos.get(item_norm)
+                        if not pkg_icaos:
+                            bundle_icaos = SPECIAL_BUNDLE_MAP.get(item_clean_lower) or SPECIAL_BUNDLE_MAP.get(item_norm)
+                            if not bundle_icaos:
+                                for bk, bv in SPECIAL_BUNDLE_MAP.items():
+                                    if bk in item_clean_lower or bk in item_norm:
+                                        bundle_icaos = bv
+                                        break
+                            if bundle_icaos:
+                                pkg_icaos = set(bundle_icaos)
+                        if not pkg_icaos:
+                            pkg_icaos = resolve_package_icaos(item_clean) or resolve_package_icaos(item_norm)
+                        if not pkg_icaos:
+                            for t_icao, t_words in [
+                                ("EGKK", ["gatwick", "egkk"]),
+                                ("EDDF", ["frankfurt", "eddf"]),
+                                ("CYVR", ["vancouver", "cyvr"]),
+                                ("LFBD", ["bordeaux", "merignac", "lfbd"]),
+                                ("LFML", ["marseille", "lfml"]),
+                                ("LFKB", ["bastia", "lfkb"]),
+                            ]:
+                                if any(w in item_clean_lower for w in t_words):
+                                    pkg_icaos = {t_icao}
+                                    break
+
+                        icaos_sorted = sorted({str(x).upper() for x in (pkg_icaos or []) if x})
+                        is_airport_pkg = (
+                            bool(icaos_sorted)
+                            or (item_clean_lower in third_party_airport_pkgs)
+                            or (item_norm in third_party_airport_pkgs)
+                            or (item_clean_lower in SPECIAL_BUNDLE_MAP)
+                            or (item_norm in SPECIAL_BUNDLE_MAP)
+                            or any(k in item_clean_lower for k in ("francevfr", "fvfr", "-airport-", "_airport_", "-airfield-", "-aerodrome-"))
+                        )
+
+                        if not is_airport_pkg:
+                            # Unrecognized non-airport folder in Community: surface in Unknown / Manual review
+                            audit_items.append({
+                                "package": item_clean,
+                                "category": "unknown_manual_review",
+                                "icaos": [],
+                                "vendor": m_creator or "Community",
+                                "scenery_type": ctype or "Custom",
+                                "disk_state": "Disabled (Manual)" if is_disk_disabled else "Kept Safe",
+                                "reason": "No airport ICAO resolved and not matched as a standard library/tool — conservatively left untouched for manual review."
+                            })
+                            continue
+
+                        # Determine vendor & Payware/Freeware badge from ap_by_icao if available
+                        primary_ap = ap_by_icao.get(icaos_sorted[0]) if icaos_sorted else None
+                        vendor_disp = (primary_ap.get("vendor") if primary_ap else None) or m_creator or "Community"
+                        sc_type = "Payware" if (primary_ap and primary_ap.get("is_payware")) else "Freeware"
+
+                        if item_clean_lower in pre_dis_set and is_disk_disabled and not any(k in keep_icaos for k in icaos_sorted):
+                            audit_items.append({
+                                "package": item_clean,
+                                "category": "disabled_off_route",
+                                "icaos": icaos_sorted,
+                                "vendor": vendor_disp,
+                                "scenery_type": sc_type,
+                                "disk_state": "Pre-Disabled",
+                                "reason": f"Pre-existing manual .disabled state ({', '.join(icaos_sorted) or 'Airport'}) — preserved untouched for lossless rollback."
+                            })
+                            continue
+
+                        kept_sub = [k for k in icaos_sorted if k in keep_icaos]
+                        dis_sub = [k for k in icaos_sorted if k not in keep_icaos]
+                        ic_label = ", ".join(icaos_sorted[:5]) + (f" +{len(icaos_sorted) - 5}" if len(icaos_sorted) > 5 else "")
+
+                        if kept_sub:
+                            if dep_icao and dep_icao in kept_sub and arr_icao and arr_icao in kept_sub:
+                                why_kept = f"Active route Departure & Arrival ({dep_icao} / {arr_icao})"
+                            elif dep_icao and dep_icao in kept_sub:
+                                why_kept = f"Active route Departure hub ({dep_icao})"
+                            elif arr_icao and arr_icao in kept_sub:
+                                why_kept = f"Active route Arrival hub ({arr_icao})"
+                            elif any(k in route_icaos for k in kept_sub):
+                                r_hits = [k for k in kept_sub if k in route_icaos]
+                                why_kept = f"Active route / corridor / alternate ({', '.join(r_hits[:4])})"
+                            else:
+                                why_kept = f"Matched by Base Environment loadout ({', '.join(kept_sub[:4])})"
+
+                            if dis_sub and len(icaos_sorted) > 1:
+                                reason_txt = f"Multi-airport bundle: {why_kept} kept active; {len(dis_sub)} off-route BGL(s) isolated."
+                                state_txt = "Active (Split BGL)"
+                            else:
+                                reason_txt = f"{why_kept} — kept enabled."
+                                state_txt = "Will Enable" if (is_preview and is_disk_disabled) else "Active"
+
+                            audit_items.append({
+                                "package": item_clean,
+                                "category": "kept_active_route",
+                                "icaos": icaos_sorted,
+                                "vendor": vendor_disp,
+                                "scenery_type": sc_type,
+                                "disk_state": state_txt,
+                                "reason": reason_txt
+                            })
+                        else:
+                            state_txt = "Parked (.disabled)" if is_disk_disabled else ("Will Park" if is_preview else "Parked")
+                            reason_txt = f"Off-route airport scenery ({ic_label or 'Custom Airport'}) — outside {route_lbl}; {'unloaded (.disabled)' if is_disk_disabled else 'eligible for unloading'} to save RAM/VRAM."
+                            audit_items.append({
+                                "package": item_clean,
+                                "category": "disabled_off_route",
+                                "icaos": icaos_sorted,
+                                "vendor": vendor_disp,
+                                "scenery_type": sc_type,
+                                "disk_state": state_txt,
+                                "reason": reason_txt
+                            })
+
+            # Also include Official / Streamed / Content.xml custom airports (Marketplace Payware & Handcrafted Asobo) not in Community
+            for ap in (all_airports or []):
+                if not isinstance(ap, dict):
+                    continue
+                if ap.get("is_default") or str(ap.get("pricing_type") or "").lower() == "default":
+                    continue
+                ic = str(ap.get("icao") or "").strip().upper()
+                if not ic:
+                    continue
+                srcs = [s for s in (ap.get("all_sources") or []) if isinstance(s, dict) and not s.get("is_default") and not s.get("is_fix_patch")]
+                if not srcs:
+                    continue
+                primary_s = srcs[0]
+                fn_raw = str(primary_s.get("folder_name") or ap.get("package_name") or "").strip()
+                fn_clean = fn_raw[:-9] if fn_raw.lower().endswith(".disabled") else fn_raw
+                if not fn_clean or fn_clean.lower() in seen_pkg_keys:
+                    continue
+                seen_pkg_keys.add(fn_clean.lower())
+
+                sc_type = "Payware" if ap.get("is_payware") else ("Asobo" if ap.get("is_asobo_official") else "Freeware")
+                vendor_disp = str(ap.get("vendor") or "Microsoft / Asobo")
+                is_cur_dis = bool(ap.get("is_disabled"))
+
+                if ic in keep_icaos:
+                    if ic == dep_icao:
+                        why_kept = f"Active route Departure hub ({ic})"
+                    elif ic == arr_icao:
+                        why_kept = f"Active route Arrival hub ({ic})"
+                    elif ic in route_icaos:
+                        why_kept = f"Active route / corridor / alternate ({ic})"
+                    else:
+                        why_kept = f"Matched by Base Environment loadout ({ic})"
+                    audit_items.append({
+                        "package": fn_clean,
+                        "category": "kept_active_route",
+                        "icaos": [ic],
+                        "vendor": vendor_disp,
+                        "scenery_type": sc_type,
+                        "disk_state": "Active (Content.xml)",
+                        "reason": f"{why_kept} — kept active in Content.xml."
+                    })
+                else:
+                    audit_items.append({
+                        "package": fn_clean,
+                        "category": "disabled_off_route",
+                        "icaos": [ic],
+                        "vendor": vendor_disp,
+                        "scenery_type": sc_type,
+                        "disk_state": "UserDisabled (XML)" if is_cur_dis else ("Will Park (XML)" if is_preview else "UserDisabled (XML)"),
+                        "reason": f"Off-route {sc_type} airport ({ic}) — outside {route_lbl}; isolated via Content.xml."
+                    })
+
+            cat_order = {
+                "kept_active_route": 0,
+                "disabled_off_route": 1,
+                "unknown_manual_review": 2,
+                "kept_shared_library": 3,
+                "excluded_outside_scope": 4,
+            }
+            audit_items.sort(key=lambda x: (cat_order.get(x["category"], 9), x["package"].lower()))
+
+            counts = {
+                "total": len(audit_items),
+                "disabled_off_route": sum(1 for x in audit_items if x["category"] == "disabled_off_route"),
+                "kept_active_route": sum(1 for x in audit_items if x["category"] == "kept_active_route"),
+                "kept_shared_library": sum(1 for x in audit_items if x["category"] == "kept_shared_library"),
+                "excluded_outside_scope": sum(1 for x in audit_items if x["category"] == "excluded_outside_scope"),
+                "unknown_manual_review": sum(1 for x in audit_items if x["category"] == "unknown_manual_review"),
+            }
+
+            return json.dumps({
+                "status": "ok",
+                "is_live_applied": fm_active and not is_preview,
+                "is_preview": is_preview,
+                "route_summary": route_lbl,
+                "counts": counts,
+                "items": audit_items
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def restore_all_flight_sceneries(self):
+        """1-Click Flight Corridor Reversal: Restores all sceneries disabled by flight mode while preserving pre-existing user manual states."""
+        return self.restore_all_sceneries(full_reset=False, fast_cache_patch=True)
+
+    def restore_all_sceneries(self, full_reset=None, skip_rescan=False, fast_cache_patch=False):
         """
         Lossless 1-Click Scenery Restoration Engine:
-        - Re-enables all disabled scenery packages across all scan folders (excluding known secondary conflict packages).
+        - When restoring from Route Isolation (or full_reset=False), preserves packages manually disabled by the user prior to isolation.
+        - When full_reset=True (e.g., explicit full library reset / --restore-defaults), re-enables all sceneries across scan folders.
         - 100% aircraft, livery, and utility immunity is enforced in Content.xml, snapshot is cleared, and settings updated.
+        - Mini-Batch 16F: fast_cache_patch=True updates AIRPORTS_CACHE in memory and persists OUTPUT_JSON_PATH asynchronously instead of blocking on a full disk run_scan().
         """
+        global AIRPORTS_CACHE
         try:
             if self._is_sim_running_guard():
                 return json.dumps({
@@ -4114,6 +5392,19 @@ class Api:
                 snapshot = load_isolation_snapshot()
                 flight_mode_cfg = settings.get('flight_mode', {})
 
+                if full_reset is None:
+                    has_isolation_context = bool(
+                        (snapshot and isinstance(snapshot, dict))
+                        or (isinstance(flight_mode_cfg, dict) and (
+                            flight_mode_cfg.get('active')
+                            or flight_mode_cfg.get('disabled_folders')
+                            or flight_mode_cfg.get('disabled_xml_packages')
+                        ))
+                    )
+                    full_reset = (not has_isolation_context)
+                else:
+                    full_reset = bool(full_reset)
+
                 flight_disabled_folders = set()
                 flight_disabled_xml = set()
                 flight_added_xml = set()
@@ -4133,13 +5424,16 @@ class Api:
                     flight_disabled_folders.update(flight_mode_cfg.get('disabled_folders', []))
                     flight_disabled_xml.update(flight_mode_cfg.get('disabled_xml_packages', []))
                     flight_added_xml.update(flight_mode_cfg.get('added_xml_packages', []))
+                    pre_existing_folders.update(flight_mode_cfg.get('pre_existing_disabled_folders', []))
+                    pre_existing_xml.update(flight_mode_cfg.get('pre_existing_disabled_xml', []))
                     for pair in flight_mode_cfg.get('disabled_bundle_bgls', []):
                         if pair not in disabled_bundle_bgls:
                             disabled_bundle_bgls.append(pair)
 
                 flight_disabled_folders_lower = {f.lower() for f in flight_disabled_folders}
                 pre_existing_folders_lower = {f.lower() for f in pre_existing_folders}
-                all_conflict_sec_lower = {k.lower() for sec_list in KNOWN_CONFLICT_SECONDARY_PACKAGES.values() for k in sec_list}
+                all_conflict_sec_lower = _get_enforced_conflict_secondary_packages_lower(settings=settings)
+                all_conflict_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in all_conflict_sec_lower}
 
                 # 1. Restore physical packages in Community
                 for cfg in scan_paths_cfg:
@@ -4160,8 +5454,8 @@ class Api:
                                     item_clean_lower = item_clean.lower()
                                     item_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', item_clean_lower)
 
-                                    # NEVER restore known secondary conflict packages!
-                                    if item_clean_lower in all_conflict_sec_lower or item_norm in all_conflict_sec_lower:
+                                    # NEVER restore enforced secondary conflict packages!
+                                    if item_clean_lower in all_conflict_sec_lower or item_norm in all_conflict_norm_lower:
                                         continue
 
                                     # Preserve packages manually disabled by the user prior to isolation when full_reset=False
@@ -4208,12 +5502,21 @@ class Api:
 
                 # 6. Clear snapshot and flight mode state
                 clear_isolation_snapshot()
+                settings['active_loadout_id'] = 'ALL'
                 settings['flight_mode'] = {
                     'active': False,
                     'icaos': [],
                     'dep_icao': '',
                     'arr_icao': '',
-                    'profile': 'CORRIDOR',
+                    'rotation_icaos': [],
+                    'route_chain_str': '',
+                    'dispatch_rotation': None,
+                    'kept_scenery_count': 0,
+                    'scope_mode': 'DIRECT',
+                    'include_alternates': True,
+                    'ram_saved_gb': '',
+                    'vram_saved_mb': 0,
+                    'profile': 'DIRECT',
                     'alternates': [],
                     'simbrief_flight': None,
                     'disabled_count': 0,
@@ -4222,9 +5525,109 @@ class Api:
                     'added_xml_packages': [],
                     'disabled_bundle_bgls': []
                 }
+                settings['pending_auto_restore'] = False
                 save_settings(settings)
 
-                airports = run_scan()
+                if skip_rescan:
+                    airports = []
+                elif fast_cache_patch:
+                    cached_aps = AIRPORTS_CACHE if (isinstance(AIRPORTS_CACHE, list) and AIRPORTS_CACHE) else None
+                    if cached_aps is None and os.path.exists(OUTPUT_JSON_PATH):
+                        try:
+                            with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
+                                loaded_aps = json.load(f)
+                            if isinstance(loaded_aps, list) and loaded_aps:
+                                cached_aps = loaded_aps
+                        except Exception:
+                            cached_aps = None
+
+                    if isinstance(cached_aps, list) and cached_aps:
+                        pre_xml_lower = {str(x).strip().lower() for x in pre_existing_xml if x}
+                        for ap in cached_aps:
+                            if not isinstance(ap, dict):
+                                continue
+                            sources = ap.get('all_sources') or []
+                            custom_sources = [
+                                s for s in sources
+                                if isinstance(s, dict)
+                                and not s.get('is_fix_patch')
+                                and not (s.get('is_default') or s.get('pricing_type') == 'Default' or str(s.get('folder_name', '')).startswith('msfs-default-'))
+                            ]
+                            raw_pt = str(ap.get('pricing_type') or 'Default').strip().lower()
+                            is_custom_ap = bool(custom_sources) or (raw_pt != 'default' and not ap.get('is_default'))
+                            if not is_custom_ap:
+                                continue
+
+                            any_enabled = False
+                            for s in custom_sources:
+                                fn_raw = str(s.get('folder_name') or '')
+                                fn_clean = fn_raw[:-9] if fn_raw.lower().endswith('.disabled') else fn_raw
+                                fn_clean_lower = fn_clean.lower()
+                                fn_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', fn_clean_lower)
+                                is_conflict_sec = (fn_clean_lower in all_conflict_sec_lower or fn_norm in all_conflict_norm_lower)
+                                is_pre_dis = (not full_reset) and (
+                                    fn_raw.lower() in pre_existing_folders_lower
+                                    or fn_clean_lower in pre_existing_folders_lower
+                                    or fn_clean_lower in pre_xml_lower
+                                    or fn_norm in pre_xml_lower
+                                )
+                                should_stay_disabled = is_conflict_sec or is_pre_dis
+                                s['is_disabled'] = should_stay_disabled
+                                if not should_stay_disabled:
+                                    any_enabled = True
+                                    if fn_raw.lower().endswith('.disabled'):
+                                        s['folder_name'] = fn_clean
+                                    sp = str(s.get('path') or '')
+                                    if sp.lower().endswith('.disabled'):
+                                        s['path'] = sp[:-9]
+                            if custom_sources:
+                                ap['is_disabled'] = not any_enabled
+                            else:
+                                pkg_raw = str(ap.get('package_name') or '')
+                                pkg_clean = pkg_raw[:-9] if pkg_raw.lower().endswith('.disabled') else pkg_raw
+                                pkg_l = pkg_clean.lower()
+                                pkg_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', pkg_l)
+                                is_conflict_sec = (pkg_l in all_conflict_sec_lower or pkg_norm in all_conflict_norm_lower)
+                                is_pre_dis = (not full_reset) and (pkg_l in pre_existing_folders_lower or pkg_l in pre_xml_lower or pkg_norm in pre_xml_lower)
+                                ap['is_disabled'] = (is_conflict_sec or is_pre_dis)
+
+                        AIRPORTS_CACHE = cached_aps
+                        airports = cached_aps
+                        Api._invalidate_scenery_caches()
+
+                        def _persist_restored_cache_async(snapshot_json_str):
+                            try:
+                                tmp_p = OUTPUT_JSON_PATH + '.tmp'
+                                with open(tmp_p, 'w', encoding='utf-8') as f_out:
+                                    f_out.write(snapshot_json_str)
+                                try:
+                                    os.replace(tmp_p, OUTPUT_JSON_PATH)
+                                except Exception:
+                                    if os.path.exists(OUTPUT_JSON_PATH):
+                                        os.remove(OUTPUT_JSON_PATH)
+                                    os.rename(tmp_p, OUTPUT_JSON_PATH)
+                            except Exception as _pe:
+                                print(f"[Restore Cache Sync] Async persist warning: {_pe}")
+
+                        try:
+                            payload_str = json.dumps(cached_aps, separators=(',', ':'), ensure_ascii=False)
+                            Api._AIRPORTS_JSON_CACHE = payload_str
+                            threading.Thread(
+                                target=_persist_restored_cache_async,
+                                args=(payload_str,),
+                                daemon=True
+                            ).start()
+                        except Exception:
+                            pass
+                    else:
+                        airports = run_scan()
+                        AIRPORTS_CACHE = airports
+                        Api._invalidate_scenery_caches()
+                else:
+                    airports = run_scan()
+                    AIRPORTS_CACHE = airports
+                    Api._invalidate_scenery_caches()
+
                 return json.dumps({
                     "status": "ok",
                     "re_enabled_count": re_enabled_count,
@@ -4365,7 +5768,7 @@ class Api:
                 seven_zip = next((p for p in seven_zip_paths if p and os.path.exists(p)), None)
                 if seven_zip:
                     try:
-                        res = subprocess.run([seven_zip, "x", archive_file_path, f"-o{temp_dir}", "-y"], capture_output=True, text=True)
+                        res = subprocess.run([seven_zip, "x", archive_file_path, f"-o{temp_dir}", "-y"], capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                         if res.returncode == 0:
                             extracted_ok = True
                         else:
@@ -4378,7 +5781,7 @@ class Api:
                 tar_exe = shutil.which("tar") or r"C:\Windows\System32\tar.exe"
                 if os.path.exists(tar_exe):
                     try:
-                        res = subprocess.run([tar_exe, "-xf", archive_file_path, "-C", temp_dir], capture_output=True, text=True)
+                        res = subprocess.run([tar_exe, "-xf", archive_file_path, "-C", temp_dir], capture_output=True, text=True, encoding='utf-8', errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                         if res.returncode == 0:
                             extracted_ok = True
                         else:
@@ -4557,9 +5960,10 @@ class Api:
 
         updated_ap = None
         json_paths = [OUTPUT_JSON_PATH]
-        local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
-        if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
-            json_paths.append(local_json)
+        if not getattr(sys, 'frozen', False):
+            local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
+            if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
+                json_paths.append(local_json)
 
         for j_path in json_paths:
             if os.path.exists(j_path):
@@ -4592,6 +5996,7 @@ class Api:
                         with open(tmp_p, 'w', encoding='utf-8') as f:
                             json.dump(airports, f, ensure_ascii=False)
                         os.replace(tmp_p, j_path)
+                        Api._invalidate_scenery_caches()
                 except Exception as e:
                     print(f"Error syncing {j_path} for {target_icao}:", e)
 
@@ -4788,9 +6193,10 @@ class Api:
             # Update bundled_gsx_profile.is_installed in installed_airports.json
             if res.get('status') == 'ok':
                 json_paths = [OUTPUT_JSON_PATH]
-                local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
-                if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
-                    json_paths.append(local_json)
+                if not getattr(sys, 'frozen', False):
+                    local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
+                    if os.path.exists(local_json) and os.path.abspath(local_json) != os.path.abspath(OUTPUT_JSON_PATH):
+                        json_paths.append(local_json)
 
                 for j_path in json_paths:
                     if os.path.exists(j_path):
@@ -5240,9 +6646,42 @@ class Api:
 
     def set_user_category_override(self, icao, category):
         try:
-            save_custom_category(icao, category)
-            airports = fast_update_airport_cache(icao)
-            return json.dumps({"status": "ok", "airports": airports}, ensure_ascii=False)
+            updated_ap, airports, auto_switched = apply_user_scenery_audit_override(
+                icao, category=category, price_eur="__UNCHANGED__"
+            )
+            global AIRPORTS_CACHE
+            AIRPORTS_CACHE = airports
+            Api._invalidate_scenery_caches()
+            return json.dumps({
+                "status": "ok",
+                "updated_airport": updated_ap,
+                "auto_switched_payware": bool(auto_switched),
+                "airports": airports
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)})
+
+    def update_scenery_audit_item(self, icao, category=None, price_val="__UNCHANGED__"):
+        """
+        Ultra-fast (<15ms) lightweight IPC update for manual Payware/Freeware toggles
+        and inline price edits (in Airport Details or Scenery Audit Modal).
+        Returns only `updated_airport` to avoid serializing 19,000+ airports on every click.
+        """
+        try:
+            p_arg = "__UNCHANGED__"
+            if price_val != "__UNCHANGED__":
+                p_arg = float(price_val) if price_val is not None and str(price_val).strip() != '' else None
+            updated_ap, airports, auto_switched = apply_user_scenery_audit_override(
+                icao, category=category, price_eur=p_arg
+            )
+            global AIRPORTS_CACHE
+            AIRPORTS_CACHE = airports
+            Api._invalidate_scenery_caches()
+            return json.dumps({
+                "status": "ok",
+                "updated_airport": updated_ap,
+                "auto_switched_payware": bool(auto_switched)
+            }, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
 
@@ -5287,33 +6726,72 @@ class Api:
         return json.dumps({"status": "ok"})
 
     def get_exports_dir(self):
-        app_root = os.path.dirname(sys.executable) if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
-        exports_dir = os.path.join(app_root, "exports")
-        os.makedirs(exports_dir, exist_ok=True)
-        return exports_dir
+        """
+        Returns a safe user-writable default directory (Documents or Downloads, falling back
+        to %APPDATA%/SceneryX/exports). NEVER touches sys.executable, __file__, or Program Files.
+        """
+        home_dir = os.path.expanduser("~")
+        candidates = []
+        try:
+            import ctypes.wintypes
+            buf = ctypes.create_unicode_buffer(ctypes.wintypes.MAX_PATH)
+            # CSIDL_PERSONAL = 5 (User's real Documents folder, including OneDrive redirection)
+            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buf) == 0 and buf.value:
+                candidates.append(buf.value)
+        except Exception:
+            pass
+        if home_dir:
+            candidates.append(os.path.join(home_dir, "Documents"))
+            candidates.append(os.path.join(home_dir, "Downloads"))
+        for cand in candidates:
+            if cand and os.path.isdir(cand):
+                return cand
+        fallback_dir = os.path.join(USER_DATA_DIR, "exports")
+        os.makedirs(fallback_dir, exist_ok=True)
+        return fallback_dir
+
+    def _get_fallback_export_file_path(self, default_filename):
+        base_dir = os.path.join(self.get_exports_dir(), "SceneryX Exports")
+        try:
+            os.makedirs(base_dir, exist_ok=True)
+        except Exception:
+            base_dir = os.path.join(USER_DATA_DIR, "exports")
+            os.makedirs(base_dir, exist_ok=True)
+        return os.path.join(base_dir, default_filename)
 
     def export_collection_csv(self, airports_json_str):
         import csv
         try:
             airports = json.loads(airports_json_str)
-            window = webview.windows[0]
             exports_dir = self.get_exports_dir()
-            result = window.create_file_dialog(
-                webview.SAVE_DIALOG,
-                directory=exports_dir,
-                save_filename="SceneryX_Collection.csv",
-                file_types=('CSV Files (*.csv)', 'All files (*.*)')
-            )
-            if not result:
-                return json.dumps({"status": "cancelled"})
-            
-            file_path = result[0] if isinstance(result, (list, tuple)) else result
-            
+            default_fname = f"SceneryX_Collection_{datetime.now().strftime('%Y-%m-%d')}.csv"
+            file_path = None
+            try:
+                window = webview.windows[0] if getattr(webview, 'windows', None) else None
+                if window is not None:
+                    result = window.create_file_dialog(
+                        webview.SAVE_DIALOG,
+                        directory=exports_dir,
+                        save_filename=default_fname,
+                        file_types=('CSV Files (*.csv)', 'All files (*.*)')
+                    )
+                    if not result:
+                        return json.dumps({"status": "cancelled"})
+                    file_path = result[0] if isinstance(result, (list, tuple)) else result
+                else:
+                    file_path = self._get_fallback_export_file_path(default_fname)
+            except Exception:
+                file_path = self._get_fallback_export_file_path(default_fname)
+
+            if not str(file_path).lower().endswith('.csv'):
+                file_path = f"{file_path}.csv"
+
+            os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
             with open(file_path, 'w', newline='', encoding='utf-8-sig') as f:
                 writer = csv.writer(f)
                 writer.writerow([
-                    'ICAO', 'Name', 'City', 'Country', 'Pricing Model', 
-                    'Vendor/Developer', 'Version', 'Package Name', 'Disk Size', 
+                    'ICAO', 'Name', 'City', 'Country', 'Pricing Model',
+                    'Vendor/Developer', 'Manifest Creator', 'Version', 'Package Name', 'Disk Size',
                     'GSX Profile', 'GSX INI File', 'Price (EUR)', 'User Rating'
                 ])
                 for ap in airports:
@@ -5324,6 +6802,7 @@ class Api:
                         ap.get('country', ''),
                         ap.get('pricing_type', ''),
                         ap.get('vendor', ''),
+                        ap.get('manifest_creator', ''),
                         ap.get('version', ''),
                         ap.get('package_name', ''),
                         ap.get('size_str', ''),
@@ -5935,22 +7414,33 @@ class Api:
     def export_collection_json(self, airports_json_str):
         try:
             airports = json.loads(airports_json_str)
-            window = webview.windows[0]
             exports_dir = self.get_exports_dir()
-            result = window.create_file_dialog(
-                webview.SAVE_DIALOG,
-                directory=exports_dir,
-                save_filename="SceneryX_Collection.json",
-                file_types=('JSON Files (*.json)', 'All files (*.*)')
-            )
-            if not result:
-                return json.dumps({"status": "cancelled"})
-            
-            file_path = result[0] if isinstance(result, (list, tuple)) else result
-            
+            default_fname = f"SceneryX_Backup_{datetime.now().strftime('%Y-%m-%d')}.json"
+            file_path = None
+            try:
+                window = webview.windows[0] if getattr(webview, 'windows', None) else None
+                if window is not None:
+                    result = window.create_file_dialog(
+                        webview.SAVE_DIALOG,
+                        directory=exports_dir,
+                        save_filename=default_fname,
+                        file_types=('JSON Files (*.json)', 'All files (*.*)')
+                    )
+                    if not result:
+                        return json.dumps({"status": "cancelled"})
+                    file_path = result[0] if isinstance(result, (list, tuple)) else result
+                else:
+                    file_path = self._get_fallback_export_file_path(default_fname)
+            except Exception:
+                file_path = self._get_fallback_export_file_path(default_fname)
+
+            if not str(file_path).lower().endswith('.json'):
+                file_path = f"{file_path}.json"
+
+            os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
             with open(file_path, 'w', encoding='utf-8') as f:
                 json.dump(airports, f, indent=2, ensure_ascii=False)
-                
+
             return json.dumps({"status": "ok", "path": file_path, "count": len(airports)}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
@@ -5959,9 +7449,15 @@ class Api:
     # SUITE PERFORMANCE : FLIGHT RIG OPTIMIZER & LIVE BLACKBOX TELEMETRY
     # =========================================================================
 
-    def get_rig_diagnostics(self, flight_profile='LINER', vr_refresh_rate=72, preferred_display_id=None, profile_id=None):
+    def get_rig_diagnostics(self, flight_profile='LINER', vr_refresh_rate=72, preferred_display_id=None, profile_id=None, target_mode=None):
         try:
-            data = flight_rig_optimizer.get_full_rig_diagnostics(flight_profile=flight_profile, vr_refresh_rate=vr_refresh_rate, preferred_display_id=preferred_display_id, profile_id=profile_id)
+            data = flight_rig_optimizer.get_full_rig_diagnostics(
+                flight_profile=flight_profile,
+                vr_refresh_rate=vr_refresh_rate,
+                preferred_display_id=preferred_display_id,
+                profile_id=profile_id,
+                target_mode=target_mode,
+            )
             return json.dumps(data, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
@@ -5974,10 +7470,13 @@ class Api:
         except Exception as e:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
 
-    def update_msfs_setting(self, mode, setting_key, new_value):
+    def update_msfs_setting(self, mode, setting_key, new_value, commit_immediately=False):
         try:
+            if commit_immediately:
+                res = flight_rig_optimizer.update_msfs_user_cfg_setting(mode, setting_key, new_value, create_backup=True)
+                flight_rig_optimizer.unstage_msfs_setting(mode, setting_key)
+                return json.dumps(res, ensure_ascii=False)
             res = flight_rig_optimizer.stage_msfs_setting(mode, setting_key, new_value)
-            flight_rig_optimizer.update_msfs_user_cfg_setting(mode, setting_key, new_value, create_backup=False)
             return json.dumps(res, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
@@ -6076,6 +7575,34 @@ class Api:
     def apply_staged_settings_to_user_cfg(self):
         try:
             res = flight_rig_optimizer.apply_staged_user_cfg_to_disk()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def reset_staged_msfs_setting(self, mode, setting_key):
+        try:
+            res = flight_rig_optimizer.unstage_msfs_setting(mode, setting_key)
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def reset_all_staged_msfs_settings(self):
+        try:
+            res = flight_rig_optimizer.reset_all_staged_msfs_settings()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_msfs_graphics_runtime_status(self, force_optishade_refresh=False):
+        try:
+            res = flight_rig_optimizer.get_msfs_graphics_runtime_status(force_optishade_refresh=bool(force_optishade_refresh))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def reload_msfs_user_cfg(self):
+        try:
+            res = flight_rig_optimizer.reload_msfs_user_cfg()
             return json.dumps(res, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
@@ -6261,15 +7788,19 @@ class Api:
             else:
                 flight_perf_tracker.BLACKBOX.stop()
 
-            st = get_settings()
-            fm = st.get('flight_mode', {})
-            if isinstance(fm, dict) and fm.get('active'):
-                return json.dumps({"status": "ok", "needs_flight_mode_prompt": True}, ensure_ascii=False)
+            if self._is_sim_running_guard():
+                info = self._get_active_isolation_info()
+                return json.dumps({
+                    "status": "ok",
+                    "needs_sim_running_prompt": True,
+                    "has_isolation": bool(info["has_any_isolation"]),
+                    "isolated_count": int(info["disabled_count"]),
+                }, ensure_ascii=False)
 
-            self.exit_app(False)
-            return json.dumps({"status": "ok", "needs_flight_mode_prompt": False}, ensure_ascii=False)
+            self.exit_app(restore=True)
+            return json.dumps({"status": "ok", "needs_sim_running_prompt": False, "needs_flight_mode_prompt": False}, ensure_ascii=False)
         except Exception as e:
-            self.exit_app(False)
+            self.exit_app(restore=False)
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
     def _parse_version_tuple(self, ver_str):
@@ -6557,7 +8088,9 @@ class Api:
         "PRO_1.1.7": "# SceneryX — Patch PRO_1.1.7\n\n" + _PATCH_1_1_7_CHANGELOG_BODY,
         "PRO_1.1.8": "# SceneryX — Patch PRO_1.1.8\n\n" + _PATCH_1_1_8_CHANGELOG_BODY,
         "PRO_1.2.0": "# SceneryX — Release PRO_1.2.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
+        "PRO_2.0.0": "# SceneryX — Release PRO_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
         "LITE_1.1.5": "# SceneryX — Patch LITE_1.1.5\n\n" + _PATCH_1_1_8_CHANGELOG_BODY,
+        "LITE_2.0.0": "# SceneryX — Release LITE_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
     }
 
     DEFAULT_PATCH_CHANGELOGS_FR = {
@@ -6570,7 +8103,9 @@ class Api:
         "PRO_1.1.7": "# SceneryX — Patch PRO_1.1.7\n\n" + _PATCH_1_1_7_CHANGELOG_BODY_FR,
         "PRO_1.1.8": "# SceneryX — Patch PRO_1.1.8\n\n" + _PATCH_1_1_8_CHANGELOG_BODY_FR,
         "PRO_1.2.0": "# SceneryX — Version PRO_1.2.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
+        "PRO_2.0.0": "# SceneryX — Version PRO_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
         "LITE_1.1.5": "# SceneryX — Patch LITE_1.1.5\n\n" + _PATCH_1_1_8_CHANGELOG_BODY_FR,
+        "LITE_2.0.0": "# SceneryX — Version LITE_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
     }
 
     def _fetch_remote_text(self, url, timeout=3.5):
@@ -6887,11 +8422,43 @@ class Api:
             if not os.path.exists(bench_dir):
                 return json.dumps([], ensure_ascii=False)
 
-            # Auto-recover any orphan CSVs (e.g. from CTD or abrupt close) before listing
+            # Mini-Batch 16D: Non-destructively migrate any stranded reports from alt dirs & recover Report_*.csv orphans
+            try:
+                if hasattr(flight_perf_tracker, "migrate_stranded_benchmarks_to_canonical"):
+                    flight_perf_tracker.migrate_stranded_benchmarks_to_canonical(bench_dir)
+            except Exception as e:
+                print(f"[Telemetry] Stranded benchmark migration notice: {e}")
+
             try:
                 flight_perf_tracker.recover_orphan_benchmarks(bench_dir)
             except Exception as e:
                 print(f"[Telemetry] Orphan check during list error: {e}")
+
+            def _short_verdict_pill(a2):
+                verdicts = (a2 or {}).get("verdicts") or []
+                if verdicts:
+                    v0 = verdicts[0]
+                    code = str(v0.get("code") or "")
+                    sev = str(v0.get("severity") or "MEDIUM").upper()
+                    if code == "HEALTHY_LOCKED_NOMINAL":
+                        return code, "LOCKED OK", "OPTIMAL"
+                    if code == "GATE_COLLAPSE_VS_AIRBORNE":
+                        hab = v0.get("historical_ab") or {}
+                        if hab.get("has_comparative_ab") and hab.get("delta_gate_mt_ms") is not None:
+                            return code, f"GATE CPU +{float(hab['delta_gate_mt_ms']):.0f}ms", sev
+                        return code, "GATE CPU", sev
+                    if code == "ARRIVAL_CPU_MAINTHREAD_DROP":
+                        return code, "ARRIVAL CPU", sev
+                    if code == "VRAM_SPILLOVER_UNISOLATED":
+                        return code, "VRAM UNISOLATED", sev
+                    if code == "VRAM_SPILLOVER_ISOLATED":
+                        return code, "VRAM PEAK", sev
+                    if code == "SMART_LOD_FG_MISMATCH":
+                        return code, "LOD / FG", sev
+                    if code == "STREAMING_IO_STUTTER":
+                        return code, "I/O STUTTER", sev
+                    return code, sev, sev
+                return "", "READY", "OPTIMAL"
 
             files = []
             html_files = [f for f in os.listdir(bench_dir) if f.endswith('.html')]
@@ -6899,15 +8466,105 @@ class Api:
             for f in html_files:
                 full_p = os.path.join(bench_dir, f)
                 stat = os.stat(full_p)
-                files.append({
+                entry = {
                     "filename": f,
                     "path": full_p,
                     "size_kb": round(stat.st_size / 1024, 1),
-                    "mtime": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M")
-                })
+                    "mtime": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                    "date": datetime.fromtimestamp(stat.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                    "dep": "",
+                    "arr": "",
+                    "route_label": "",
+                    "aircraft": "",
+                    "gate_base_fps": None,
+                    "cruise_base_fps": None,
+                    "primary_verdict_code": "",
+                    "primary_verdict_label": "",
+                    "primary_verdict_severity": "OPTIMAL",
+                    "is_vr": False,
+                    "isolation_mode": "",
+                    "schema_version": "",
+                }
+                # Fast metadata enrichment from companion .json (no heavy CSV parsing on list)
+                m_fn = re.match(r"^(?:Report|benchmark)_([A-Z0-9]+)_([A-Z0-9]+)_(.+?)_(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})", f, re.I)
+                if m_fn:
+                    entry["dep"] = m_fn.group(1).upper()
+                    entry["arr"] = m_fn.group(2).upper()
+                    entry["aircraft"] = m_fn.group(3).replace("_", " ").strip()
+                    entry["date"] = f"{m_fn.group(4)} {m_fn.group(5)}:{m_fn.group(6)}"
+                    entry["route_label"] = f"{entry['dep']} -> {entry['arr']}" if entry["arr"] not in ("UNKNOWN", "ARR") else entry["dep"]
+
+                json_p = os.path.splitext(full_p)[0] + ".json"
+                if os.path.isfile(json_p):
+                    try:
+                        with open(json_p, "r", encoding="utf-8", errors="ignore") as jf:
+                            jd = json.load(jf)
+                        si = jd.get("session_info") or {}
+                        a2 = jd.get("analysis_v2") or {}
+                        if jd.get("aircraft_model"):
+                            entry["aircraft"] = jd["aircraft_model"]
+                        elif si.get("aircraft"):
+                            entry["aircraft"] = si["aircraft"]
+                        dep_j = (a2.get("route") or {}).get("dep") or si.get("dep") or entry["dep"]
+                        arr_j = (a2.get("route") or {}).get("arr") or si.get("arr") or entry["arr"]
+                        if dep_j:
+                            entry["dep"] = str(dep_j).upper()
+                            entry["arr"] = str(arr_j or "").upper()
+                            entry["route_label"] = f"{entry['dep']} -> {entry['arr']}" if entry["arr"] not in ("", "UNKNOWN", "ARR") else entry["dep"]
+                        if a2:
+                            entry["schema_version"] = str(a2.get("schema_version") or "")
+                            entry["is_vr"] = bool((a2.get("pacing_context") or {}).get("is_vr"))
+                            entry["isolation_mode"] = str((a2.get("scenery_correlation") or {}).get("isolation_mode") or "")
+                            phases_map = {p.get("phase_id"): p for p in (a2.get("phases") or []) if isinstance(p, dict)}
+                            g_p = phases_map.get("GATE_APRON") if (phases_map.get("GATE_APRON") or {}).get("present") else phases_map.get("TAXI_OUT")
+                            c_p = phases_map.get("CRUISE") if (phases_map.get("CRUISE") or {}).get("present") else phases_map.get("TAKEOFF_CLIMB")
+                            if g_p and g_p.get("present"):
+                                entry["gate_base_fps"] = g_p.get("base_fps_avg")
+                            if c_p and c_p.get("present"):
+                                entry["cruise_base_fps"] = c_p.get("base_fps_avg")
+                            v_code, v_lbl, v_sev = _short_verdict_pill(a2)
+                            entry["primary_verdict_code"] = v_code
+                            entry["primary_verdict_label"] = v_lbl
+                            entry["primary_verdict_severity"] = v_sev
+                        else:
+                            kpi = jd.get("kpi") or {}
+                            if kpi.get("avg_base_fps") not in (None, "N/A"):
+                                entry["gate_base_fps"] = kpi.get("avg_base_fps")
+                            entry["primary_verdict_label"] = "LEGACY"
+                            entry["primary_verdict_severity"] = "MEDIUM"
+                    except Exception:
+                        pass
+                files.append(entry)
             return json.dumps(files, ensure_ascii=False)
         except Exception as e:
             return json.dumps([], ensure_ascii=False)
+
+    def refresh_past_benchmark_reports(self):
+        try:
+            import flight_perf_tracker
+            res = flight_perf_tracker.upgrade_all_existing_benchmarks()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e), "upgraded_count": 0}, ensure_ascii=False)
+
+    def get_community_ab_mods(self):
+        try:
+            import telemetry_radar
+            msfs_on = telemetry_radar.is_msfs_running()
+            mods = telemetry_radar.scan_all_heavy_community_mods_with_status()
+            return json.dumps({"status": "ok", "msfs_running": msfs_on, "mods": mods}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "msfs_running": False, "mods": [], "message": str(e)}, ensure_ascii=False)
+
+    def toggle_community_ab_mod(self, folder_path, enable):
+        try:
+            import telemetry_radar
+            res = telemetry_radar.toggle_heavy_community_mod_quarantine(folder_path, enable=bool(enable))
+            res["msfs_running"] = telemetry_radar.is_msfs_running()
+            res["mods"] = telemetry_radar.scan_all_heavy_community_mods_with_status()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
     def open_benchmark_report(self, filename_or_path):
         try:
@@ -7147,12 +8804,15 @@ class Api:
 
             ofxr_sync = bool(st.get("ofxr_sync_smart_lod", True))
             ext_af = bool(st.get("external_autofps", False))
+            ofxr_inst = flight_rig_optimizer.detect_ofxr_installation()
 
             return json.dumps({
                 "autofps_running": af_running,
                 "autofps_pid": af_pid,
                 "ofxr_running": ofxr_running,
                 "ofxr_pid": ofxr_pid,
+                "ofxr_installed": bool(ofxr_inst.get("installed")),
+                "ofxr_exe_path": ofxr_inst.get("exe_path"),
                 "remember_choice": remember,
                 "ofxr_mode": ofxr_mode,
                 "ofxr_target_fps": ofxr_target_fps,
@@ -7323,6 +8983,14 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
+    def launch_ofxr_bridge(self):
+        try:
+            import flight_rig_optimizer
+            res = flight_rig_optimizer.launch_ofxr_bridge()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     def get_smart_lod_profiles(self):
         try:
             import flight_lod_controller
@@ -7387,11 +9055,65 @@ class Api:
             pass
         return paths
 
-    def _get_primary_community_path(self):
+    def _partition_community_paths_for_panel(self):
+        """
+        Ensures a single VFS installation of sceneryx-ingame-panel per MSFS Packages root:
+        when both Community and Community2024 coexist under the same MSFS 2024 Packages directory,
+        install strictly into Community (matching BeyondATC, SimBrief, Navigraph, GSX) and mark
+        Community2024 as a duplicate to purge so MSFS never registers PANEL_SCENERYX twice.
+        """
         all_paths = self._get_all_community_paths()
+        groups = {}
         for p in all_paths:
-            if "community2024" in p.lower():
-                return p
+            norm_p = os.path.normpath(p)
+            parent_key = os.path.normcase(os.path.dirname(norm_p))
+            groups.setdefault(parent_key, []).append(norm_p)
+        install_paths = []
+        purge_paths = []
+        for grp in groups.values():
+            std_comm = [p for p in grp if os.path.basename(p).lower() == "community"]
+            comm24 = [p for p in grp if os.path.basename(p).lower() == "community2024"]
+            others = [p for p in grp if p not in std_comm and p not in comm24]
+            if std_comm:
+                install_paths.append(std_comm[0])
+                purge_paths.extend(comm24)
+            elif comm24:
+                install_paths.append(comm24[0])
+            for op in others:
+                if op not in install_paths:
+                    install_paths.append(op)
+        has_fs20 = any(os.path.basename(p).lower() != "community2024" for p in install_paths)
+        has_fs24_only = any(os.path.basename(p).lower() == "community2024" for p in install_paths)
+        return install_paths, purge_paths, has_fs20, has_fs24_only
+
+    def _sync_panel_content_xml(self, has_fs20=True, has_fs24_only=False):
+        for p in get_content_xml_paths():
+            if os.path.exists(p):
+                try:
+                    with open(p, "r", encoding="utf-8") as f:
+                        cxml = f.read()
+                    cxml_new = re.sub(r'\s*<Package name="[^"]*wildbill75-sceneryx"[^>]*/>', '', cxml)
+                    if not has_fs24_only:
+                        cxml_new = re.sub(r'\s*<Package name="communityfs24-sceneryx-ingame-panel"[^>]*/>', '', cxml_new)
+                    needed = []
+                    if has_fs20:
+                        needed.append("communityfs20-sceneryx-ingame-panel")
+                    if has_fs24_only:
+                        needed.append("communityfs24-sceneryx-ingame-panel")
+                    for pk in needed:
+                        if f'<Package name="{pk}"' not in cxml_new and '</Packages>' in cxml_new:
+                            cxml_new = cxml_new.replace('</Packages>', f'\t<Package name="{pk}" active="Activated" />\n</Packages>')
+                    if cxml_new != cxml:
+                        with open(p, "w", encoding="utf-8") as f:
+                            f.write(cxml_new)
+                except Exception:
+                    pass
+
+    def _get_primary_community_path(self):
+        install_paths, _, _, _ = self._partition_community_paths_for_panel()
+        if install_paths:
+            return install_paths[0]
+        all_paths = self._get_all_community_paths()
         return all_paths[0] if all_paths else None
 
     def get_ingame_panel_status(self):
@@ -7421,8 +9143,8 @@ class Api:
             return json.dumps({"success": False, "status": "locked", "is_lite": True, "message": "The MSFS In-Game Toolbar Panel is only available in SceneryX Pro."}, ensure_ascii=False)
         try:
             import shutil
-            all_paths = self._get_all_community_paths()
-            if not all_paths:
+            install_paths, purge_paths, has_fs20, has_fs24_only = self._partition_community_paths_for_panel()
+            if not install_paths:
                 return json.dumps({"success": False, "message": "Community folder not detected."})
             
             # Locate sceneryx-ingame-panel source folder
@@ -7436,6 +9158,16 @@ class Api:
             if not os.path.exists(src_dir):
                 return json.dumps({"success": False, "message": f"Source folder not found: {src_dir}"})
             
+            # Purge any duplicate Community2024 copy sharing the same MSFS Packages root
+            for dup_root in purge_paths:
+                for dup_name in ("sceneryx-ingame-panel", "wildbill75-sceneryx"):
+                    dup_dir = os.path.join(dup_root, dup_name)
+                    if os.path.exists(dup_dir):
+                        try:
+                            shutil.rmtree(dup_dir)
+                        except Exception:
+                            pass
+
             targets = ["sceneryx-ingame-panel"]
             src_manifest_path = os.path.join(src_dir, "manifest.json")
             src_ver_tuple = (0, 0, 0)
@@ -7446,7 +9178,7 @@ class Api:
                 except Exception:
                     pass
 
-            for c_path in all_paths:
+            for c_path in install_paths:
                 # Clean up legacy wildbill75-sceneryx folder if present
                 old_legacy = os.path.join(c_path, "wildbill75-sceneryx")
                 if os.path.exists(old_legacy):
@@ -7467,27 +9199,10 @@ class Api:
                             pass
                     shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
 
-            # Ensure Content.xml activation and clean legacy wildbill75-sceneryx
-            for p in get_content_xml_paths():
-                if os.path.exists(p):
-                    try:
-                        with open(p, "r", encoding="utf-8") as f:
-                            cxml = f.read()
-                        cxml_new = re.sub(r'\s*<Package name="[^"]*wildbill75-sceneryx"[^>]*/>', '', cxml)
-                        needed = [
-                            "communityfs20-sceneryx-ingame-panel",
-                            "communityfs24-sceneryx-ingame-panel"
-                        ]
-                        for pk in needed:
-                            if f'<Package name="{pk}"' not in cxml_new and '</Packages>' in cxml_new:
-                                cxml_new = cxml_new.replace('</Packages>', f'\t<Package name="{pk}" active="Activated" />\n</Packages>')
-                        if cxml_new != cxml:
-                            with open(p, "w", encoding="utf-8") as f:
-                                f.write(cxml_new)
-                    except Exception:
-                        pass
+            # Ensure clean single-VFS Content.xml activation
+            self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)
 
-            return json.dumps({"success": True, "message": "In-Game Panel installed successfully in Community folders!"})
+            return json.dumps({"success": True, "message": "In-Game Panel installed successfully in Community folder!"})
         except Exception as e:
             return json.dumps({"success": False, "message": str(e)})
 
@@ -7507,6 +9222,2509 @@ class Api:
         except Exception as e:
             return json.dumps({"success": False, "message": str(e)})
 
+    # ==========================================================================
+    # SCENERY X v2.0.0 — "MY HANGAR" AIRCRAFT & LIVERY SCANNER API
+    # ==========================================================================
+    def get_hangar_state(self, force_rescan=False):
+        try:
+            now_ts = time.time()
+            if not force_rescan and Api._HANGAR_JSON_CACHE and (now_ts - Api._HANGAR_JSON_CACHE_TS) < 120.0:
+                return Api._HANGAR_JSON_CACHE
+            state = hangar_scanner.get_or_scan_hangar_state(
+                force_rescan=bool(force_rescan),
+                check_disk=bool(force_rescan or Api._HANGAR_JSON_CACHE is None),
+            )
+            state["is_lite"] = IS_LITE
+            payload = json.dumps(state, ensure_ascii=False)
+            with Api._CACHE_LOCK:
+                Api._HANGAR_STATE_OBJ_CACHE = state
+                Api._HANGAR_JSON_CACHE = payload
+                Api._HANGAR_JSON_CACHE_TS = now_ts
+            return payload
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def rescan_hangar(self):
+        try:
+            state = hangar_scanner.scan_hangar_packages()
+            state["is_lite"] = IS_LITE
+            payload = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, payload)
+            return payload
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def save_hangar_preferences(self, payload):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            data = json.loads(payload) if isinstance(payload, str) else (payload or {})
+            state = hangar_scanner.save_hangar_preferences(data)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def toggle_hangar_favorite_aircraft(self, aircraft_id):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            ac_id = str(aircraft_id or "").strip()
+            current_state = Api._HANGAR_STATE_OBJ_CACHE or hangar_scanner.get_or_scan_hangar_state(force_rescan=False, check_disk=False)
+            fav_ids = [a["id"] for a in current_state.get("aircraft", []) if a.get("is_favorite")]
+            if ac_id in fav_ids:
+                fav_ids = [x for x in fav_ids if x != ac_id]
+            else:
+                fav_ids.append(ac_id)
+            state = hangar_scanner.save_hangar_preferences({"favorite_aircraft_ids": fav_ids})
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def toggle_hangar_installed_aircraft(self, aircraft_id):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.set_hangar_aircraft_hidden(aircraft_id, hidden=None)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def set_hangar_aircraft_hidden(self, aircraft_id, hidden=True):
+        """Moves an installed aircraft to HIDDEN (hidden=True) or restores it to ACTIVE HANGAR (hidden=False)."""
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.set_hangar_aircraft_hidden(aircraft_id, hidden=bool(hidden))
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def add_hangar_manual_livery(self, aircraft_id, airline_icao, registration=""):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            ac_id = str(aircraft_id or "").strip()
+            al_icao = str(airline_icao or "").strip().upper()
+            reg = str(registration or "").strip().upper()
+            if not ac_id or not al_icao:
+                return json.dumps({"status": "error", "message": "Aircraft and Airline are required."})
+            prefs = hangar_scanner.get_hangar_preferences()
+            man_livs = list(prefs.get("manual_liveries", []))
+            exists = any(
+                m.get("aircraft_id") == ac_id and m.get("airline_icao") == al_icao and (m.get("registration", "") == reg)
+                for m in man_livs if isinstance(m, dict)
+            )
+            if not exists:
+                man_livs.append({
+                    "aircraft_id": ac_id,
+                    "airline_icao": al_icao,
+                    "registration": reg,
+                })
+            state = hangar_scanner.save_hangar_preferences({"manual_liveries": man_livs})
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def remove_hangar_manual_livery(self, aircraft_id, airline_icao, registration=""):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            ac_id = str(aircraft_id or "").strip()
+            al_icao = str(airline_icao or "").strip().upper()
+            reg = str(registration or "").strip().upper()
+            prefs = hangar_scanner.get_hangar_preferences()
+            man_livs = [
+                m for m in prefs.get("manual_liveries", [])
+                if not (
+                    isinstance(m, dict)
+                    and m.get("aircraft_id") == ac_id
+                    and m.get("airline_icao") == al_icao
+                    and (not reg or m.get("registration", "") == reg)
+                )
+            ]
+            state = hangar_scanner.save_hangar_preferences({"manual_liveries": man_livs})
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def toggle_hangar_livery(self, aircraft_id, airline_icao, livery_key=""):
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.toggle_hangar_livery(aircraft_id, airline_icao, livery_key=livery_key)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def set_hangar_simbrief_airframe(self, aircraft_id, airframe_id=""):
+        """Saves a custom or preset SimBrief Airframe ID for an installed addon aircraft."""
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.set_hangar_simbrief_airframe(aircraft_id, airframe_id)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_synced_simbrief_airframes(self):
+        """Returns locally cached personal SimBrief Saved Airframes."""
+        try:
+            items, synced_at = hangar_scanner.load_saved_simbrief_airframes()
+            return json.dumps({
+                "status": "ok",
+                "count": len(items),
+                "synced_at": synced_at,
+                "airframes": items,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e), "airframes": []}, ensure_ascii=False)
+
+    def save_synced_simbrief_airframes(self, payload_json, merge=True):
+        """Persists personal SimBrief Saved Airframes and returns refreshed Hangar state."""
+        try:
+            if isinstance(payload_json, str):
+                raw_items = json.loads(payload_json) if payload_json.strip() else []
+            elif isinstance(payload_json, list):
+                raw_items = payload_json
+            elif isinstance(payload_json, dict):
+                raw_items = payload_json.get("airframes") or []
+            else:
+                raw_items = []
+            sync_res = hangar_scanner.save_synced_simbrief_airframes(raw_items, merge=bool(merge))
+            state = hangar_scanner.get_or_scan_hangar_state(force_rescan=False)
+            state["is_lite"] = IS_LITE
+            state["sync_result"] = sync_res
+            return json.dumps(state, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def open_simbrief_airframes_sync_window(self):
+        """
+        Opens the user's authenticated SimBrief Saved Airframes page (`dispatch.simbrief.com/airframes`)
+        inside the compact centered popup and automatically captures all personal Saved Airframes.
+        """
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+        return self.open_embedded_simbrief(
+            "https://dispatch.simbrief.com/airframes",
+            "Saved Airframes",
+            sync_only=True,
+        )
+
+    def get_msfs_launch_info(self):
+        """Returns detected MSFS 2024 / MSFS 2020 installation info and current running state."""
+        try:
+            sim_running = bool(self._is_sim_running_guard())
+            st = get_settings()
+            editions = msfs_lifecycle.detect_installed_msfs_editions(scan_paths=st.get("scan_paths", []))
+            primary = editions[0] if editions else None
+            gf_state = gatefinder_bridge.get_gatefinder_state(st)
+            return json.dumps({
+                "status": "ok",
+                "is_sim_running": sim_running,
+                "detected": bool(primary),
+                "primary": primary,
+                "editions": editions,
+                "gatefinder": gf_state,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "is_sim_running": False, "detected": False, "message": str(e)}, ensure_ascii=False)
+
+    def launch_msfs_simulator(self, preferred_key=""):
+        """
+        Safely launches the user's detected MSFS 2024 / MSFS 2020 simulator with `-FastLaunch`
+        (after scenery isolation is applied). Never passes any `.flt` tarmac-spawn argument.
+        Optionally launches GateFinder alongside MSFS when `auto_launch_gatefinder_with_msfs` is enabled.
+        """
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "1-Click Optimize & Launch MSFS is only available in SceneryX Pro."})
+            st = get_settings()
+            res = msfs_lifecycle.launch_msfs_simulator_fast(
+                is_sim_running_fn=self._is_sim_running_guard,
+                scan_paths=st.get("scan_paths", []),
+                preferred_key=str(preferred_key or "").strip(),
+            )
+            if isinstance(res, dict) and res.get("status") in ("ok", "already_running"):
+                if bool(st.get("auto_launch_gatefinder_with_msfs", False)):
+                    try:
+                        gf_res = gatefinder_bridge.launch_gatefinder(
+                            custom_path=str(st.get("gatefinder_exe_path") or "").strip()
+                        )
+                        res["gatefinder_launch"] = gf_res
+                    except Exception as gf_err:
+                        res["gatefinder_launch"] = {"status": "error", "message": str(gf_err)}
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    # ==========================================================================
+    # PHASE 4: GATEFINDER AUTO-DETECT & LAUNCH BRIDGE API
+    # ==========================================================================
+    def get_gatefinder_status(self, fast_only=False):
+        """Returns local GateFinder.exe detection state, path, and running status (fast_only skips disk/registry discovery)."""
+        try:
+            st = get_settings()
+            if fast_only:
+                custom_path = str(st.get("gatefinder_exe_path") or "").strip() if isinstance(st, dict) else ""
+                return json.dumps({
+                    "status": "ok",
+                    "is_running": bool(gatefinder_bridge.is_gatefinder_running(custom_path)),
+                }, ensure_ascii=False)
+            gf_state = gatefinder_bridge.get_gatefinder_state(st)
+            return json.dumps(gf_state, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "detected": False, "is_running": False, "message": str(e)}, ensure_ascii=False)
+
+    def launch_gatefinder_app(self):
+        """Launches GateFinder.exe cleanly if detected and not already running in processes."""
+        try:
+            st = get_settings()
+            res = gatefinder_bridge.launch_gatefinder(
+                custom_path=str(st.get("gatefinder_exe_path") or "").strip()
+            )
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "launched": False, "message": str(e)}, ensure_ascii=False)
+
+    def browse_gatefinder_exe(self):
+        """Lets the user locate GateFinder.exe once if placed in a custom folder and persists the path."""
+        try:
+            if not webview.windows:
+                return json.dumps({"status": "error", "message": "Main window unavailable."})
+            win = webview.windows[0]
+            st = get_settings()
+            curr_custom = str(st.get("gatefinder_exe_path") or "").strip()
+            init_dir = os.path.dirname(curr_custom) if curr_custom and os.path.isdir(os.path.dirname(curr_custom)) else ""
+            dlg_kwargs = {
+                "allow_multiple": False,
+                "file_types": ("GateFinder Executable (GateFinder*.exe;*.exe)", "All files (*.*)"),
+            }
+            if init_dir:
+                dlg_kwargs["directory"] = init_dir
+            result = win.create_file_dialog(webview.OPEN_DIALOG, **dlg_kwargs)
+            if not result or len(result) == 0:
+                return json.dumps({"status": "cancelled"}, ensure_ascii=False)
+
+            chosen = str(result[0] or "").strip()
+            if not gatefinder_bridge.is_valid_gatefinder_exe(chosen):
+                return json.dumps({
+                    "status": "invalid",
+                    "message": "Selected file is not a valid GateFinder.exe application executable.",
+                }, ensure_ascii=False)
+
+            abs_chosen = os.path.abspath(chosen)
+            st["gatefinder_exe_path"] = abs_chosen
+            updated = save_settings(st)
+            gf_state = gatefinder_bridge.get_gatefinder_state(updated)
+            gf_state["settings"] = updated
+            return json.dumps(gf_state, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def clear_gatefinder_custom_path(self):
+        """Clears the manual GateFinder.exe path override and reverts to automatic local detection."""
+        try:
+            st = get_settings()
+            st["gatefinder_exe_path"] = ""
+            updated = save_settings(st)
+            gf_state = gatefinder_bridge.get_gatefinder_state(updated)
+            gf_state["settings"] = updated
+            return json.dumps(gf_state, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    # ==========================================================================
+    # PHASE 2: ROUTE-AIRCRAFT MAPPING, UNVISITED TRACKER & LIVE WEATHER API
+    # ==========================================================================
+    def get_scenery_visits(self):
+        """Returns the full dictionary of visited sceneries (visit_count, last_visited_at)."""
+        try:
+            visits = dispatch_engine.load_scenery_visits()
+            return json.dumps({"status": "ok", "visits": visits}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def toggle_airport_visited(self, icao, visited=None):
+        """Toggles or sets an airport's Visited / Unvisited status."""
+        try:
+            global AIRPORTS_CACHE
+            res = dispatch_engine.set_airport_visited_state(icao, visited=visited)
+            if res.get("status") == "ok" and isinstance(AIRPORTS_CACHE, list):
+                target_ic = res.get("icao")
+                for ap in AIRPORTS_CACHE:
+                    if isinstance(ap, dict) and str(ap.get("icao") or "").strip().upper() == target_ic:
+                        ap["visit_count"] = res.get("visit_count", 0)
+                        ap["last_visited_at"] = res.get("last_visited_at")
+                        break
+            if res.get("status") == "ok":
+                Api._invalidate_scenery_caches()
+                Api._invalidate_logbook_caches()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def record_route_visited(self, dep_icao, arr_icao, source="dispatch"):
+        """Marks departure and arrival airports as visited."""
+        try:
+            global AIRPORTS_CACHE
+            targets = [ic for ic in (dep_icao, arr_icao) if ic and str(ic).strip()]
+            updated = dispatch_engine.record_airport_visit(targets, source=source)
+            if updated and isinstance(AIRPORTS_CACHE, list):
+                for ap in AIRPORTS_CACHE:
+                    if isinstance(ap, dict):
+                        ic = str(ap.get("icao") or "").strip().upper()
+                        if ic in updated:
+                            ap["visit_count"] = updated[ic].get("visit_count", 1)
+                            ap["last_visited_at"] = updated[ic].get("last_visited_at")
+            if updated:
+                Api._invalidate_scenery_caches()
+                Api._invalidate_logbook_caches()
+            return json.dumps({"status": "ok", "updated": updated}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_live_weather_batch(self, icaos_json, force_refresh=False):
+        """Batch fetches live METAR weather and classifications for a list of ICAOs."""
+        try:
+            if isinstance(icaos_json, str):
+                try:
+                    icaos = json.loads(icaos_json)
+                except Exception:
+                    icaos = [x.strip() for x in icaos_json.split(",") if x.strip()]
+            elif isinstance(icaos_json, (list, tuple, set)):
+                icaos = list(icaos_json)
+            else:
+                icaos = []
+            wx = dispatch_engine.get_cached_or_fetch_weather_batch(
+                icaos,
+                force_refresh=bool(force_refresh),
+                network_fetch=True,
+            )
+            return json.dumps({"status": "ok", "weather": wx}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_challenging_airports_db(self):
+        """Returns the curated Cat B / Cat C challenging airports lookup table for Dispatch."""
+        try:
+            import challenging_airports
+            data = challenging_airports.get_all_challenging_airports()
+            return json.dumps({"status": "ok", "count": len(data), "airports": data}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "count": 0, "airports": {}, "message": str(e)}, ensure_ascii=False)
+
+    def estimate_dispatch_flight_points(self, payload_json="{}"):
+        """Estimates Flight Points for a 1..4-leg Dispatch rotation (Batch 15A)."""
+        try:
+            import flight_points_engine
+            payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
+            legs = payload.get("legs") or []
+            visited = payload.get("visited_icaos")
+            mode = str(payload.get("mode") or "ESTIMATED").upper()
+            res = flight_points_engine.estimate_rotation_points(
+                legs=legs,
+                visited_icaos=visited,
+                mode=mode,
+            )
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "total_pts": 0, "message": str(e)}, ensure_ascii=False)
+
+    def get_airport_dispatch_routes(self, origin_icao, include_weather=True):
+        """Returns enriched airline routes for an origin airport with aircraft compatibility, duration, livery ownership, visit status, and solar/weather badges."""
+        try:
+            res = dispatch_engine.get_airport_dispatch_routes(origin_icao, include_weather=bool(include_weather))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_route_pair_airlines(self, origin_icao, dest_icao):
+        """Returns all real-world airlines operating origin_icao -> dest_icao with Hangar livery & fleet metadata."""
+        try:
+            res = dispatch_engine.get_route_pair_airlines(origin_icao, dest_icao)
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_or_cache_airline_logos(self, items_json="[]", allow_network=True):
+        """Resolves airline logos from local disk cache (%APPDATA%\\SceneryX\\airline_logos) or multi-source lookup."""
+        try:
+            items = json.loads(items_json) if isinstance(items_json, str) else (items_json or [])
+            res = hangar_scanner.get_or_cache_airline_logos(items, allow_network=bool(allow_network))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "logos": {}, "message": str(e)}, ensure_ascii=False)
+
+    def evaluate_route_aircraft_compatibility(self, origin_icao, dest_icao, airline_name=""):
+        """Evaluates aircraft compatibility, flight duration, and livery match for a single route."""
+        try:
+            res = dispatch_engine.evaluate_route_compatibility(
+                origin_icao=origin_icao,
+                dest_icao=dest_icao,
+                airline_name=airline_name,
+            )
+            return json.dumps({"status": "ok", "route": res}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_solar_arrival_status(self, lat, lon, duration_min=0):
+        """Computes local arrival sun altitude and Sunset / Golden Hour classification."""
+        try:
+            res = dispatch_engine.compute_solar_arrival_status(lat=lat, lon=lon, duration_min=duration_min)
+            return json.dumps({"status": "ok", "solar": res}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    # ==========================================================================
+    # PHASE 3: GLOBAL & LOCAL "FLIGHT FINDER" (`DISPATCH`) API
+    # ==========================================================================
+    def search_dispatch_flights(self, filters_json="{}"):
+        """Searches for real-world airline routes and multi-leg rotations matching user Hangar, Scenery, Duration, Unvisited, and Live Weather filters."""
+        try:
+            if isinstance(filters_json, str):
+                try:
+                    filters = json.loads(filters_json) if filters_json.strip() else {}
+                except Exception:
+                    filters = {}
+            elif isinstance(filters_json, dict):
+                filters = dict(filters_json)
+            else:
+                filters = {}
+
+            now_ts = time.time()
+            # Keep dispatch_engine's fast hangar cache warm from Api._HANGAR_STATE_OBJ_CACHE to avoid 360ms disk-stat stalls
+            try:
+                if Api._HANGAR_STATE_OBJ_CACHE is not None and (now_ts - Api._HANGAR_JSON_CACHE_TS) < 120.0:
+                    fc = getattr(dispatch_engine, "_HANGAR_STATE_FAST_CACHE", None)
+                    if isinstance(fc, dict) and fc.get("data") is not None and (now_ts - float(fc.get("ts") or 0.0)) >= 2.0:
+                        fc["ts"] = now_ts
+            except Exception:
+                pass
+
+            is_surprise = bool(filters.get("surprise_me", False))
+            is_shuffle = bool(filters.get("shuffle", False))
+            has_time_override = filters.get("now_ts_override") is not None
+
+            # Canonical filter signature (excluding per-roll shuffle_seed)
+            sig_dict = {k: v for k, v in filters.items() if k not in ("shuffle_seed", "now_ts_override")}
+            base_sig = json.dumps(sig_dict, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+            ver_tuple = (Api._HANGAR_CACHE_VER, Api._SCENERY_CACHE_VER, Api._LOGBOOK_CACHE_VER)
+            cache_key = (base_sig, ver_tuple)
+
+            # Fast Path 1: Memoized Surprise/Reroll Deck (<2ms warm rerolls with anti-repetition + async replenishment!)
+            if is_surprise and not has_time_override:
+                deck_hit = None
+                needs_replenish = False
+                with Api._CACHE_LOCK:
+                    entry = Api._DISPATCH_REROLL_DECK_CACHE.get(cache_key)
+                    if entry and (now_ts - entry["ts"]) < 90.0:
+                        pool = entry["pool"]
+                        idx = entry["cursor"]
+                        if pool and idx < len(pool):
+                            rotated = pool[idx:] + pool[:idx]
+                            entry["cursor"] = idx + 1
+                            deck_hit = dict(entry["meta"])
+                            deck_hit["results"] = rotated[: max(1, min(len(rotated), int(filters.get("limit") or 60)))]
+                            deck_hit["is_lite"] = IS_LITE
+                            deck_hit["_cache_hit"] = True
+                            remaining = len(pool) - entry["cursor"]
+                            if remaining <= 6 and not entry.get("replenishing"):
+                                entry["replenishing"] = True
+                                needs_replenish = True
+
+                if needs_replenish:
+                    def _bg_replenish_deck(f_copy, c_key):
+                        try:
+                            f_copy = dict(f_copy)
+                            f_copy["shuffle_seed"] = int(time.time() * 1000) ^ (id(f_copy) & 0xFFFF)
+                            f_copy["limit"] = max(80, int(f_copy.get("limit") or 60))
+                            fresh = dispatch_engine.search_global_dispatch_flights(filters=f_copy)
+                            f_pool = list(fresh.get("results") or [])
+                            f_meta = {k: v for k, v in fresh.items() if k != "results"}
+                            with Api._CACHE_LOCK:
+                                Api._DISPATCH_REROLL_DECK_CACHE[c_key] = {
+                                    "ts": time.time(),
+                                    "pool": f_pool,
+                                    "meta": f_meta,
+                                    "cursor": 0,
+                                    "replenishing": False,
+                                }
+                        except Exception:
+                            with Api._CACHE_LOCK:
+                                e2 = Api._DISPATCH_REROLL_DECK_CACHE.get(c_key)
+                                if e2:
+                                    e2["replenishing"] = False
+                    threading.Thread(target=_bg_replenish_deck, args=(filters, cache_key), daemon=True).start()
+
+                if deck_hit is not None:
+                    return json.dumps(deck_hit, ensure_ascii=False)
+
+                # Cache miss -> build a rich shuffled deck (up to 80 routes) so subsequent rerolls are instant
+                req_limit = int(filters.get("limit") or 60)
+                stock_filters = dict(filters)
+                stock_filters["limit"] = max(80, req_limit)
+                res = dispatch_engine.search_global_dispatch_flights(filters=stock_filters)
+                res["is_lite"] = IS_LITE
+                pool = list(res.get("results") or [])
+                if len(pool) > 1:
+                    meta_copy = {k: v for k, v in res.items() if k != "results"}
+                    with Api._CACHE_LOCK:
+                        if len(Api._DISPATCH_REROLL_DECK_CACHE) > 24:
+                            Api._DISPATCH_REROLL_DECK_CACHE.clear()
+                        Api._DISPATCH_REROLL_DECK_CACHE[cache_key] = {
+                            "ts": time.time(),
+                            "pool": pool,
+                            "meta": meta_copy,
+                            "cursor": 1,
+                            "replenishing": False,
+                        }
+                if len(pool) > req_limit:
+                    res = dict(res)
+                    res["results"] = pool[:req_limit]
+                return json.dumps(res, ensure_ascii=False)
+
+            # Fast Path 2: Non-shuffled deterministic filter search cache (30s TTL)
+            if not is_shuffle and not has_time_override:
+                with Api._CACHE_LOCK:
+                    cached_s = Api._DISPATCH_SEARCH_CACHE.get(cache_key)
+                    if cached_s and (now_ts - cached_s[0]) < 30.0:
+                        return cached_s[1]
+
+            res = dispatch_engine.search_global_dispatch_flights(filters=filters)
+            res["is_lite"] = IS_LITE
+            out_json = json.dumps(res, ensure_ascii=False)
+            if not is_shuffle and not has_time_override:
+                with Api._CACHE_LOCK:
+                    if len(Api._DISPATCH_SEARCH_CACHE) > 32:
+                        Api._DISPATCH_SEARCH_CACHE.clear()
+                    Api._DISPATCH_SEARCH_CACHE[cache_key] = (now_ts, out_json)
+            return out_json
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def reset_surprise_session_history(self):
+        """Clears the in-memory Surprise Me session anti-repetition history ring."""
+        try:
+            dispatch_engine.clear_surprise_session_history()
+            with Api._CACHE_LOCK:
+                Api._DISPATCH_REROLL_DECK_CACHE.clear()
+            return json.dumps({"status": "ok"}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def check_airline_route_pair(self, airline_name, dep_icao, arr_icao):
+        """Authoritative O(1) routes_db verification: returns True only if airline genuinely operates dep->arr."""
+        try:
+            valid = dispatch_engine.check_airline_route_pair(airline_name, dep_icao, arr_icao)
+            return json.dumps({"status": "ok", "valid": bool(valid)}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "valid": False, "message": str(e)}, ensure_ascii=False)
+
+    def get_airline_return_target(self, airline_name, from_icao, home_icao="", prev_dep_icao=""):
+        """Resolves a verified real return target in routes_db for Add Return (home first, else prev_dep, never fake)."""
+        try:
+            res = dispatch_engine.get_airline_return_target(airline_name, from_icao, home_icao, prev_dep_icao)
+            return json.dumps({"status": "ok", **res}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "valid": False, "to_icao": "", "message": str(e)}, ensure_ascii=False)
+
+    def get_sim_live_time(self):
+        """
+        Returns live in-simulator UTC & Local time via SimConnect if MSFS is running.
+        Gracefully reports `sim_time_available=False` if MSFS is offline or still on main menu.
+        """
+        try:
+            sim_running = bool(self._is_sim_running_guard())
+            telem = {}
+            try:
+                telem = flight_perf_tracker.SIMCONNECT_CLIENT.get_data() or {}
+            except Exception:
+                telem = {}
+
+            sc_connected = bool(telem.get("connected"))
+            zulu_sec = telem.get("zulu_time_sec")
+            local_sec = telem.get("local_time_sec")
+
+            if sim_running and sc_connected and zulu_sec is not None:
+                z_total_min = int(round(float(zulu_sec) / 60.0)) % 1440
+                z_hh = (z_total_min // 60) % 24
+                z_mm = z_total_min % 60
+                utc_hhmm = f"{z_hh:02d}:{z_mm:02d}"
+
+                local_hhmm = None
+                if local_sec is not None:
+                    l_total_min = int(round(float(local_sec) / 60.0)) % 1440
+                    l_hh = (l_total_min // 60) % 24
+                    l_mm = l_total_min % 60
+                    local_hhmm = f"{l_hh:02d}:{l_mm:02d}"
+
+                import flight_remote_server as _frs_tm
+                ref_dt, _, _, z_date_str = _frs_tm._resolve_sim_zulu_clock(telem)
+                return json.dumps({
+                    "status": "ok",
+                    "sim_running": True,
+                    "simconnect_connected": True,
+                    "sim_time_available": True,
+                    "in_flight": bool(telem.get("in_flight") or telem.get("aircraft")),
+                    "on_ground": telem.get("on_ground"),
+                    "parking_brake": telem.get("parking_brake"),
+                    "engines_running": telem.get("engines_running"),
+                    "utc_minutes": z_total_min,
+                    "utc_hh": z_hh,
+                    "utc_mm": z_mm,
+                    "utc_hhmm": utc_hhmm,
+                    "zulu_year": ref_dt.year,
+                    "zulu_month": ref_dt.month,
+                    "zulu_day": ref_dt.day,
+                    "zulu_date_str": z_date_str,
+                    "local_hhmm": local_hhmm,
+                }, ensure_ascii=False)
+
+            return json.dumps({
+                "status": "ok",
+                "sim_running": sim_running,
+                "simconnect_connected": sc_connected,
+                "sim_time_available": False,
+                "in_flight": False,
+                "utc_minutes": None,
+                "utc_hhmm": None,
+                "zulu_date_str": None,
+                "local_hhmm": None,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "sim_running": False, "sim_time_available": False, "message": str(e)}, ensure_ascii=False)
+
+    def get_dispatch_rotation_clock_state(self):
+        """Returns live rotation clock, 3-mode mismatch status, OOOI timestamps & punctuality delta."""
+        try:
+            import flight_remote_server
+            snap = flight_remote_server.get_dispatch_rotation_telemetry_snapshot()
+            return json.dumps({"status": "ok", **snap}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "has_rotation": False, "message": str(e)}, ensure_ascii=False)
+
+    def sync_rotation_to_sim_clock(self):
+        """1-click Sync Rotation to Sim Clock: re-anchors active rotation on MSFS SimConnect Zulu + 30m."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.sync_dispatch_rotation_to_sim_clock()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def dispatch_ready_now(self):
+        """1-click READY NOW (+5m): snaps current unflown leg STD to active clock + 5 min and cascades subsequent legs."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.snap_current_leg_ready_now()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_restorable_active_rotation(self):
+        """Returns any persisted inter-session Crew Break rotation (1 <= completed < total) restored from active_rotation.json."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.get_restorable_active_rotation_payload()
+            return json.dumps({"status": "ok", **res}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "restorable": False, "message": str(e)}, ensure_ascii=False)
+
+    def dispatch_pause_rotation(self, mode="timer_only"):
+        """Unified PAUSE ROTATION controller: Ground ('timer_only' | 'full_sim' | 'save_end_duty') or Airborne ('full_sim')."""
+        try:
+            import flight_remote_server
+            clean_m = str(mode or "timer_only").strip().lower()
+            iso_info = self._get_active_isolation_info() if clean_m == "save_end_duty" else None
+            res = flight_remote_server.pause_dispatch_rotation(mode=clean_m, isolation_state=iso_info)
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def dispatch_resume_rotation(self):
+        """Unified RESUME ROTATION controller: unpauses SimConnect if full_sim, shifts schedule forward with zero delay penalty."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.resume_dispatch_rotation()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def dispatch_hold_turnaround(self):
+        """Backward-compatible alias for dispatch_pause_rotation('timer_only')."""
+        return self.dispatch_pause_rotation(mode="timer_only")
+
+    def dispatch_resume_turnaround(self):
+        """Backward-compatible alias for dispatch_resume_rotation()."""
+        return self.dispatch_resume_rotation()
+
+    def dispatch_discard_rotation(self):
+        """Discards active or restored rotation and permanently removes active_rotation.json & saved_rotation_hold.json."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.discard_active_rotation()
+            Api._invalidate_logbook_caches()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_saved_rotation_hold(self):
+        """Returns any saved HOLD rotation snapshot from %APPDATA%\\SceneryX\\saved_rotation_hold.json for startup Resume modal."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.load_saved_rotation_hold()
+            return json.dumps({"status": "ok", **res}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "has_saved_hold": False, "message": str(e)}, ensure_ascii=False)
+
+    def resume_saved_rotation_hold(self, auto_regen_ofp=True):
+        """Resumes saved HOLD rotation, re-anchors active leg to Now + 30m, cascades legs, and triggers automatic SimBrief OFP regen."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.resume_saved_rotation_hold(auto_regen_ofp=bool(auto_regen_ofp))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def discard_saved_rotation_hold(self):
+        """Discards saved HOLD rotation snapshot and clears active rotation state."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.discard_active_rotation()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def save_rotation_hold_and_quit(self):
+        """Saves rich rotation + SimConnect aircraft/stand snapshot to saved_rotation_hold.json, then exits Scenery X cleanly."""
+        try:
+            import flight_remote_server
+            iso_info = self._get_active_isolation_info()
+            flight_remote_server.save_rotation_hold_snapshot(isolation_state=iso_info, reason="save_and_quit")
+        except Exception as e:
+            print(f"[ExitGuard] Save rotation hold warning: {e}")
+        sim_running = False
+        try:
+            sim_running = bool(self._is_sim_running_guard())
+        except Exception:
+            sim_running = False
+        return self.exit_app(restore=(not sim_running), pending_auto_restore=sim_running)
+
+    def discard_rotation_and_quit(self):
+        """Discards active rotation & saved hold snapshot, then exits Scenery X cleanly."""
+        try:
+            import flight_remote_server
+            flight_remote_server.discard_active_rotation()
+        except Exception as e:
+            print(f"[ExitGuard] Discard rotation warning: {e}")
+        sim_running = False
+        try:
+            sim_running = bool(self._is_sim_running_guard())
+        except Exception:
+            sim_running = False
+        return self.exit_app(restore=(not sim_running), pending_auto_restore=sim_running)
+
+    def reposition_to_saved_stand(self):
+        """Optional 1-click ground reposition helper when SimConnect is parked > 60m from saved stand."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.reposition_to_saved_stand()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def set_sim_clock_to_custom_std(self):
+        """Attempts to set MSFS SimConnect Zulu clock to match the Custom STD pre-departure window."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.set_sim_clock_to_custom_std()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_logbook_entries(self, search="", status_filter="ALL", sort="newest", limit=500):
+        """Returns completed Dispatched flights + KPIs from %APPDATA%\\SceneryX\\logbook.db (RAM-cached by DB mtime)."""
+        try:
+            Api._ensure_logbook_perf_indexes()
+            s_q = str(search or "")
+            st_f = str(status_filter or "ALL")
+            so_f = str(sort or "newest")
+            lim_i = int(limit or 500)
+            db_mt = Api._get_logbook_db_mtime()
+            c_key = ("entries", s_q, st_f, so_f, lim_i, db_mt, Api._LOGBOOK_CACHE_VER)
+            with Api._CACHE_LOCK:
+                hit = Api._LOGBOOK_MEM_CACHE.get(c_key)
+                if hit is not None:
+                    return hit
+            import logbook_db
+            flights = logbook_db.list_flights(
+                search=s_q,
+                status_filter=st_f,
+                sort=so_f,
+                limit=lim_i,
+            )
+            kpis = logbook_db.get_logbook_kpis()
+            rotations = logbook_db.list_rotations()
+            out = json.dumps({"status": "ok", "flights": flights, "kpis": kpis, "rotations": rotations}, ensure_ascii=False)
+            with Api._CACHE_LOCK:
+                if len(Api._LOGBOOK_MEM_CACHE) > 64:
+                    Api._LOGBOOK_MEM_CACHE.clear()
+                Api._LOGBOOK_MEM_CACHE[c_key] = out
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "flights": [], "kpis": {}, "message": str(e)}, ensure_ascii=False)
+
+    def get_pilot_hub_analytics(self, period="ALL"):
+        """Returns read-only Pilot Hub analytics, records, scenery library ROI & flown route arcs (RAM-cached + shared AIRPORTS_CACHE)."""
+        try:
+            Api._ensure_logbook_perf_indexes()
+            p_str = str(period or "ALL").strip().upper()
+            db_mt = Api._get_logbook_db_mtime()
+            c_key = ("analytics", p_str, db_mt, Api._SCENERY_CACHE_VER, Api._LOGBOOK_CACHE_VER)
+            with Api._CACHE_LOCK:
+                hit = Api._LOGBOOK_MEM_CACHE.get(c_key)
+                if hit is not None:
+                    return hit
+            import logbook_db
+            inst_override = AIRPORTS_CACHE if (isinstance(AIRPORTS_CACHE, list) and AIRPORTS_CACHE) else None
+            payload = logbook_db.get_pilot_hub_analytics(
+                period=p_str,
+                installed_airports_override=inst_override,
+            )
+            out = json.dumps(payload, ensure_ascii=False)
+            with Api._CACHE_LOCK:
+                if len(Api._LOGBOOK_MEM_CACHE) > 64:
+                    Api._LOGBOOK_MEM_CACHE.clear()
+                Api._LOGBOOK_MEM_CACHE[c_key] = out
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def save_duty_card_png(self, png_base64, filename_hint=""):
+        """Validates and saves a rendered Duty Card PNG into Downloads/SceneryX."""
+        try:
+            import duty_share_client
+            res = duty_share_client.save_duty_card_png(str(png_base64 or ""), filename_hint=str(filename_hint or ""))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def copy_duty_card_to_clipboard(self, png_base64):
+        """Copies a rendered Duty Card PNG directly to the Windows clipboard (CF_DIB)."""
+        try:
+            import duty_share_client
+            res = duty_share_client.copy_duty_card_png_to_clipboard(str(png_base64 or ""))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "copied": False, "message": str(e)}, ensure_ascii=False)
+
+    def reveal_duty_card_file(self, file_path):
+        """Reveals a saved Duty Card PNG in Windows Explorer."""
+        try:
+            import duty_share_client
+            res = duty_share_client.reveal_duty_card_file(str(file_path or ""))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "opened": False, "message": str(e)}, ensure_ascii=False)
+
+    def get_community_profile(self):
+        """Returns persistent pilot identity (`pilot_id` UUIDv4, `callsign`, sync status) for Supabase Community Leaderboard."""
+        try:
+            import leaderboard_sync
+            ident = leaderboard_sync.load_local_identity()
+            return json.dumps({
+                "status": "ok",
+                "profile": ident,
+                "cloud_configured": True,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def update_community_profile(self, updates_json):
+        """Saves sanitized pilot callsign (2..24 chars) and triggers non-blocking Supabase profile upsert."""
+        try:
+            import leaderboard_sync
+            updates = json.loads(updates_json) if isinstance(updates_json, str) else (updates_json or {})
+            upd = updates if isinstance(updates, dict) else {}
+            raw_cs = upd.get("callsign") if "callsign" in upd else upd.get("pilot_handle", "")
+            res = leaderboard_sync.save_local_callsign(raw_cs)
+            if res.get("status") == "ok":
+                leaderboard_sync.sync_leaderboard_profile_async()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def sync_leaderboard_profile(self):
+        """Upserts local pilot aggregate profile (1 row per pilot_id) to Supabase and refreshes local cache."""
+        try:
+            import leaderboard_sync
+            res = leaderboard_sync.sync_leaderboard_profile()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "synced": False, "message": str(e)}, ensure_ascii=False)
+
+    def get_community_leaderboard(self, category="career_points", limit=50):
+        """Fetches top N global pilot standings from Supabase with graceful offline cache fallback."""
+        try:
+            import leaderboard_sync
+            res = leaderboard_sync.get_community_leaderboard(category=str(category or "career_points"), limit=int(limit or 50))
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def get_pilot_hub_leaderboard(self, week="current", category="career_points"):
+        """Backward-compatible wrapper routing to global Supabase 1-row-per-pilot standings."""
+        return self.get_community_leaderboard(category=str(category or "career_points"), limit=50)
+
+    def sync_pilot_hub_weekly_best(self):
+        """Backward-compatible wrapper routing to Supabase 1-row-per-pilot upsert."""
+        return self.sync_leaderboard_profile()
+
+    def get_logbook_count(self):
+        """Returns lightweight total flight count for the DISPATCH Logbook (N) header pill (RAM-cached by DB mtime)."""
+        try:
+            Api._ensure_logbook_perf_indexes()
+            db_mt = Api._get_logbook_db_mtime()
+            c_key = ("count", db_mt, Api._LOGBOOK_CACHE_VER)
+            with Api._CACHE_LOCK:
+                hit = Api._LOGBOOK_MEM_CACHE.get(c_key)
+                if hit is not None:
+                    return hit
+            import logbook_db
+            kpis = logbook_db.get_logbook_kpis()
+            out = json.dumps({"status": "ok", "total_flights": int(kpis.get("total_flights") or 0), "kpis": kpis}, ensure_ascii=False)
+            with Api._CACHE_LOCK:
+                Api._LOGBOOK_MEM_CACHE[c_key] = out
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "total_flights": 0, "message": str(e)}, ensure_ascii=False)
+
+    def delete_logbook_entry(self, flight_id):
+        """Deletes a single logbook flight entry by ID and returns refreshed KPIs."""
+        try:
+            import logbook_db
+            deleted = logbook_db.delete_flight(int(flight_id))
+            Api._invalidate_logbook_caches()
+            kpis = logbook_db.get_logbook_kpis()
+            return json.dumps({"status": "ok", "deleted": deleted, "id": int(flight_id), "kpis": kpis}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "deleted": False, "message": str(e)}, ensure_ascii=False)
+
+    def reset_pilot_logbook(self):
+        """Mini-Batch 15W: Surgically wipes ONLY Pilot Logbook career tables/caches and syncs 0-point profile to Supabase."""
+        try:
+            import leaderboard_sync
+            res = leaderboard_sync.reset_pilot_logbook(sync_supabase=True, sync_async=True)
+            Api._invalidate_logbook_caches()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"ok": False, "status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def graceful_auto_close_after_msfs(self):
+        """
+        Gracefully closes Scenery X when MSFS transitions from RUNNING -> STOPPED
+        and `close_with_msfs` is enabled in Settings.
+        Always executes a silent scenery auto-restore on disk before exiting if MSFS is stopped.
+        """
+        try:
+            if not self._is_sim_running_guard():
+                try:
+                    self._perform_silent_auto_restore(reason="msfs_auto_close", skip_rescan=True)
+                except Exception as ar_err:
+                    print(f"[AutoRestore] Auto-close restore notice: {ar_err}")
+            self._force_closing = True
+            sb_child = getattr(self, "_simbrief_child_window", None)
+            self._simbrief_child_window = None
+            if sb_child is not None:
+                try:
+                    sb_child.destroy()
+                except Exception:
+                    pass
+            sb_bg = getattr(self, "_simbrief_bg_window", None)
+            self._simbrief_bg_window = None
+            if sb_bg is not None:
+                try:
+                    sb_bg.destroy()
+                except Exception:
+                    pass
+            try:
+                if flight_perf_tracker.BLACKBOX.is_running:
+                    flight_perf_tracker.BLACKBOX.suspend_for_resume()
+            except Exception:
+                pass
+            try:
+                import flight_remote_server
+                flight_remote_server.stop_remote_server()
+            except Exception:
+                pass
+            if getattr(self, "_tray_icon", None):
+                try:
+                    self._tray_icon.stop()
+                except Exception:
+                    pass
+            main_win = self._get_main_pywebview_window()
+            if main_win is not None:
+                try:
+                    main_win.destroy()
+                except Exception:
+                    pass
+            threading.Timer(0.25, lambda: os._exit(0)).start()
+        except Exception:
+            os._exit(0)
+
+    # ==========================================================================
+    # CENTERED COMPACT SIMBRIEF POPUP WINDOW (PERSISTENT NAVIGRAPH COOKIES)
+    # ==========================================================================
+    def _get_main_pywebview_window(self):
+        win_obj = getattr(self, "_window", None) or getattr(Api, "_main_window_instance", None)
+        if win_obj is None and hasattr(webview, "windows") and webview.windows:
+            win_obj = webview.windows[0]
+        return win_obj
+
+    def _notify_main_airframes_synced(self, raw_items):
+        """Saves captured SimBrief Saved Airframes and pushes updated Hangar state to the main UI."""
+        try:
+            if isinstance(raw_items, str):
+                parsed = json.loads(raw_items) if raw_items.strip() else []
+            elif isinstance(raw_items, list):
+                parsed = raw_items
+            else:
+                parsed = []
+            if not parsed:
+                return {"status": "noop", "synced_count": 0}
+            sync_res = hangar_scanner.save_synced_simbrief_airframes(parsed, merge=True)
+            if sync_res.get("updated_in_pass", 0) > 0:
+                m_win = self._get_main_pywebview_window()
+                if m_win is not None:
+                    def _push():
+                        try:
+                            m_win.evaluate_js(
+                                f"window.onSimBriefAirframesSynced && window.onSimBriefAirframesSynced({int(sync_res.get('synced_count', 0))})"
+                            )
+                        except Exception:
+                            pass
+                    threading.Timer(0.08, _push).start()
+            return sync_res
+        except Exception as err:
+            return {"status": "error", "message": str(err)}
+
+    def _inject_simbrief_child_bridge(self, sb_win):
+        """
+        Injects:
+          1. A clean flat matte docked bottom bar inside the SimBrief child window (either 'RETURN TO DISPATCH' /
+             'IMPORT OFP' during flight dispatch, or 'SYNC & CLOSE' when managing Saved Airframes).
+          2. Passive read-only Saved Airframes extractor (XHR/fetch JSON + Angular/Storage + DOM `/airframes`
+             and `<select>` airframe options) that automatically caches user Saved Airframes (`airframe_id`,
+             `base_type`, `reg`, `label`, `selcal`) into Scenery X.
+        """
+        sync_only_flag = "true" if getattr(self, "_simbrief_sync_only_mode", False) else "false"
+        all_official_ids = set(hangar_scanner._OFFICIAL_PRESET_ID_SET) | set(hangar_scanner._OFFICIAL_PRESET_BASETYPE_BY_ID.keys())
+        official_ids_json = json.dumps({pid: 1 for pid in sorted(all_official_ids)})
+        public_authors_json = json.dumps({aid: 1 for aid in sorted(hangar_scanner._KNOWN_PUBLIC_PRESET_AUTHOR_IDS)})
+        js_code = r"""
+        (function() {
+            var SYNC_ONLY = __SYNC_ONLY_FLAG__;
+            var OFFICIAL_PRESET_IDS = __OFFICIAL_PRESET_IDS__;
+            var PUBLIC_AUTHOR_PREFIXES = __PUBLIC_AUTHOR_PREFIXES__;
+            window.__sxCollectedAirframes = window.__sxCollectedAirframes || {};
+            window.__sxLastPushedSig = window.__sxLastPushedSig || '';
+
+            function normStr(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }
+            function isAfId(s) { return /^\d+_\d+$/.test(normStr(s)); }
+            function hasAuthorCreditTag(s) { return /\[\s*credit\s*:/i.test(normStr(s)); }
+            var BOGUS_REG_SET = {
+                CREDIT:1, CUSTOM:1, SAVED:1, DEFAULT:1, SELECT:1, NONE:1, GENERIC:1, UNKNOWN:1,
+                AIRBUS:1, BOEING:1, FENIX:1, TOLISS:1, XPLANE:1, PMDG:1, FSLABS:1, INIBUILDS:1,
+                FLYBYWIRE:1, SYNAPTIC:1, HEADWIND:1, HORIZON:1, AEROSOFT:1, LEONARDO:1, MADDOG:1,
+                SHARKLET:1, SHARKLETS:1, WINGTIP:1, FENCE:1, MODERN:1, CLASSIC:1, STANDARD:1,
+                SINGLE:1, CABIN:1, CARGO:1, FREIGHT:1, FREIGHTER:1, FLEET:1, LIVERY:1, AIRFRAME:1,
+                CFM56:1, V2500:1, V2527:1, V2533:1, LEAP1A:1, LEAP1B:1, PW1100:1, TRENT:1, GE90:1,
+                SERIES:1, SPIRIT:1, SPECIAL:1, PRIVATE:1, SUPER:1, PRIME:1, SPAIN:1, SWISS:1,
+                FRENCH:1, GERMAN:1, GLOBAL:1, PRESET:1, AUTHOR:1, SHARED:1, OPTION:1, OPTIONS:1,
+                NORMAL:1, MEDIUM:1, WEIGHT:1, EUROPE:1, SYSTEM:1
+            };
+            function looksLikeReg(s) {
+                var u = normStr(s).toUpperCase().replace(/^[\[\(\s]+|[\]\)\s]+$/g, '');
+                if (!u || u.length < 4 || u.length > 9) return false;
+                var alnum = u.replace(/[^A-Z0-9]/g, '');
+                if (alnum.length < 4 || alnum.length > 8 || BOGUS_REG_SET[alnum] || BOGUS_REG_SET[u]) return false;
+                if (u.indexOf('-') !== -1) {
+                    if (/^(?:[FGDBCMI]-[A-Z]{4}|B-[0-9]{4,5}|B-[A-Z0-9]{3,4})$/.test(u)) return true;
+                    var mHyp = u.match(/^([A-Z]{2}|[0-9][A-Z]|[A-Z][0-9])-([A-Z0-9]{2,5})$/);
+                    if (mHyp) {
+                        var pfx = mHyp[1];
+                        var sfx = mHyp[2];
+                        if (/^(CF|IA|PW|GE|RR|SL|WT|WF|AC|FL)$/.test(pfx)) return false;
+                        if (/^(AN|TU|IL|MD|DC|CR|ER|AT|DH|RJ)$/.test(pfx) && /^\d+$/.test(sfx)) return false;
+                        return true;
+                    }
+                    return false;
+                }
+                if (/^(?:N[1-9][0-9]{0,4}[A-Z]{0,2}|JA[0-9]{2,4}[A-Z0-9]{0,2}|HL[0-9]{4}|UK[0-9]{5})$/.test(u)) return true;
+                if (/^(?:F[BCFGHO][A-Z]{3}|D[ABCEIHK][A-Z]{3}|C[FGI][A-Z]{3}|G[A-Z]{4}|(?:OO|HB|OE|PH|EC|EI|CS|SE|LN|OY|OH|SP|OK|HA|YR|LZ|SX|TC|SU|CN|VH|ZK|VT|PK|A6|A7|9V|9M|HS|VN|XA|XB|XC|PR|PT|PP|LV|CC)[A-Z0-9]{3,4})$/.test(u)) {
+                    if (!/^(GROUP|GREAT|GREEN|GLASS|GLIDE|GUARD)$/.test(u)) return true;
+                }
+                return false;
+            }
+            function extractValidRegFromText(txt) {
+                var cleaned = normStr(txt).replace(/\[[^\]]*\]/g, ' ');
+                if (!cleaned) return '';
+                var matches = cleaned.toUpperCase().match(/\b([A-Z0-9]{1,2}-[A-Z0-9]{2,5}|N[1-9][0-9]{0,4}[A-Z]{0,2}|JA[0-9]{2,4}[A-Z0-9]{0,2}|HL[0-9]{4}|UK[0-9]{5})\b/g);
+                if (matches) {
+                    for (var i = 0; i < matches.length; i++) {
+                        if (looksLikeReg(matches[i])) return matches[i];
+                    }
+                }
+                return '';
+            }
+            function looksLikeIcaoType(s) {
+                var u = normStr(s).toUpperCase();
+                return /^(A\d{2}[0-9A-Z]|B\d{2}[0-9A-Z]|BCS[13]|AT[47][0-9A-Z]|CRJ[1279X]|E[1279][0-9A-Z]{2}|DH8[A-D]|MD[189][0-9]|B46[1-3]|RJ[178][0-9H]|F28|F70|F100|C[0-9]{3}|CL[36][05]|GL[567]T|GLEX|CONC)$/.test(u);
+            }
+            function detectCurrentPageBaseType() {
+                try {
+                    var selects = document.querySelectorAll('select');
+                    for (var s = 0; s < selects.length; s++) {
+                        var sel = selects[s];
+                        var opts = sel.options;
+                        if (!opts || opts.length < 8) continue;
+                        var icaoMatches = 0;
+                        for (var k = 0; k < Math.min(opts.length, 40); k++) {
+                            var ov = normStr(opts[k].value).replace(/^\d+:\s*'?|'?$/g, '');
+                            if (looksLikeIcaoType(ov)) icaoMatches++;
+                        }
+                        if (icaoMatches >= 5) {
+                            var curVal = normStr(sel.value).replace(/^\d+:\s*'?|'?$/g, '');
+                            if (looksLikeIcaoType(curVal)) return curVal.toUpperCase();
+                            if (sel.selectedIndex >= 0 && opts[sel.selectedIndex]) {
+                                var selTxt = normStr(opts[sel.selectedIndex].textContent).split(/[\s\-\u2013\u2014\(\)]+/)[0];
+                                if (looksLikeIcaoType(selTxt)) return selTxt.toUpperCase();
+                            }
+                        }
+                    }
+                } catch (e) {}
+                try {
+                    var qp = new URLSearchParams(window.location.search || '');
+                    var qBt = normStr(qp.get('basetype')).toUpperCase();
+                    if (looksLikeIcaoType(qBt)) return qBt;
+                } catch (e) {}
+                return '';
+            }
+
+            function recordAirframe(afId, baseType, reg, label, selcal, airline) {
+                var id = normStr(afId);
+                if (!isAfId(id) || OFFICIAL_PRESET_IDS[id]) return;
+                var authorPfx = id.split('_')[0];
+                if (PUBLIC_AUTHOR_PREFIXES[authorPfx]) return;
+                var lbRaw = normStr(label);
+                if (hasAuthorCreditTag(lbRaw)) return;
+                var lb = lbRaw.replace(/\[\s*credit\s*:[^\]]*\]/gi, '').trim();
+                var bt = normStr(baseType).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+                if (bt && !looksLikeIcaoType(bt)) bt = '';
+                var rgCand = normStr(reg).toUpperCase().replace(/^[\[\(\s]+|[\]\)\s]+$/g, '');
+                var rg = looksLikeReg(rgCand) ? rgCand : '';
+                var sc = normStr(selcal).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+                var al = normStr(airline).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 3);
+                if (!rg && lb) {
+                    rg = extractValidRegFromText(lb);
+                }
+                if (!rg && /^(?:Fenix\s+Simulations|FSLabs|LatinVFR|iniBuilds|PMDG|FlyByWire|Aerosoft|Just\s+Flight|Leonardo|TFDi|Horizon|Headwind|Black\s+Square|FSS)\s*\(/i.test(lb)) {
+                    return;
+                }
+                if (!bt && lb) {
+                    var lbClean = lb.replace(/\[[^\]]*\]/g, ' ');
+                    var tokens = lbClean.toUpperCase().split(/[\s\-\u2013\u2014\(\)\[\]\/,:]+/);
+                    for (var i = 0; i < tokens.length; i++) {
+                        if (looksLikeIcaoType(tokens[i])) { bt = tokens[i]; break; }
+                    }
+                }
+                if (!rg && !bt) return;
+                var prev = window.__sxCollectedAirframes[id] || {};
+                window.__sxCollectedAirframes[id] = {
+                    airframe_id: id,
+                    base_type: bt || prev.base_type || '',
+                    reg: rg || prev.reg || '',
+                    label: lb || prev.label || '',
+                    selcal: sc || prev.selcal || '',
+                    airline_icao: al || prev.airline_icao || ''
+                };
+            }
+
+            function walkJsonForAirframes(node, keyHint, inheritedBt, depth, seen) {
+                if (!node || depth > 14) return;
+                if (/^(?:presets|community|official|addons|default_airframes)$/i.test(normStr(keyHint))) return;
+                var nextBt = looksLikeIcaoType(keyHint) ? normStr(keyHint).toUpperCase() : (inheritedBt || '');
+                if (Array.isArray(node)) {
+                    for (var i = 0; i < Math.min(node.length, 600); i++) {
+                        walkJsonForAirframes(node[i], '', nextBt, depth + 1, seen);
+                    }
+                    return;
+                }
+                if (typeof node !== 'object') return;
+                if (node.nodeType || node === window || node === document) return;
+                if (typeof Event !== 'undefined' && node instanceof Event) return;
+                if (!seen && typeof WeakSet !== 'undefined') seen = new WeakSet();
+                if (seen) {
+                    if (seen.has(node)) return;
+                    seen.add(node);
+                }
+
+                var candId = node.internal_id || node.airframe_id || node.fin_id || (isAfId(keyHint) ? keyHint : '') || (isAfId(node.id) ? node.id : '');
+                if (isAfId(candId) && !OFFICIAL_PRESET_IDS[normStr(candId)]) {
+                    var bt = node.basetype || node.base_type || node.icao || node.aircraft_icao || node.ac_type || node.type_code || '';
+                    if (!looksLikeIcaoType(bt) && looksLikeIcaoType(node.type)) bt = node.type;
+                    if (!looksLikeIcaoType(bt) && nextBt) bt = nextBt;
+                    var rg = node.reg || node.registration || node.tail || node.tailnum || '';
+                    if (!looksLikeReg(rg) && looksLikeReg(node.fin)) rg = node.fin;
+                    var comments = node.comments || node.airframe_comments || node.airframe_name || node.label || node.description || node.title || node.name || '';
+                    var eng = node.engines || node.engine || node.eng || '';
+                    var authorCredit = normStr(node.credit || node.author || '');
+                    var isCommunityCredited = (authorCredit !== '' && !looksLikeReg(rg)) || hasAuthorCreditTag(comments) || hasAuthorCreditTag(eng);
+                    if (!isCommunityCredited) {
+                        var lblParts = [];
+                        if (comments) lblParts.push(normStr(comments));
+                        if (eng && (!comments || normStr(comments).toUpperCase().indexOf(normStr(eng).toUpperCase()) === -1)) lblParts.push(normStr(eng));
+                        var sc = node.selcal || '';
+                        var al = node.airline || node.icao_airline || node.airline_icao || node.operator || '';
+                        if (rg || bt || lblParts.length > 0) {
+                            recordAirframe(candId, bt, rg, lblParts.join(' - '), sc, al);
+                        }
+                    }
+                }
+
+                var keys;
+                try { keys = Object.keys(node); } catch (e) { return; }
+                for (var k = 0; k < Math.min(keys.length, 450); k++) {
+                    var prop = keys[k];
+                    if (prop === '__proto__' || prop === 'parentView' || prop === 'lView' || prop === 'tView' ||
+                        prop === '_Pending' || prop === 'injector' || prop === 'renderer' || prop === 'sanitizer' ||
+                        prop === 'router' || prop === 'zone' || prop === '_cdRef') continue;
+                    var val;
+                    try { val = node[prop]; } catch (e) { continue; }
+                    if (val && typeof val === 'object') {
+                        walkJsonForAirframes(val, prop, nextBt, depth + 1, seen);
+                    }
+                }
+            }
+
+            // 1. Passive XHR & fetch observer for SimBrief user fleet / airframe payloads
+            if (!window.__sxNetHooked) {
+                window.__sxNetHooked = true;
+                try {
+                    var origFetch = window.fetch;
+                    if (typeof origFetch === 'function') {
+                        window.fetch = function() {
+                            return origFetch.apply(this, arguments).then(function(resp) {
+                                try {
+                                    var ct = (resp.headers && resp.headers.get('content-type')) || '';
+                                    if (ct.indexOf('json') !== -1 || (resp.url && /airframe|fleet|options|user|init|load/i.test(resp.url))) {
+                                        resp.clone().text().then(function(txt) {
+                                            if (txt && txt.length < 3000000 && /"\d+_\d+"/.test(txt)) {
+                                                try { walkJsonForAirframes(JSON.parse(txt), '', '', 0, null); flushSyncedAirframes(); } catch (e) {}
+                                            }
+                                            if (typeof window.__sxEnforceDispatchedCustomForm === 'function') {
+                                                setTimeout(window.__sxEnforceDispatchedCustomForm, 65);
+                                            }
+                                        }).catch(function(){});
+                                    }
+                                } catch (e) {}
+                                return resp;
+                            });
+                        };
+                    }
+                    var origOpen = XMLHttpRequest.prototype.open;
+                    var origSend = XMLHttpRequest.prototype.send;
+                    XMLHttpRequest.prototype.open = function(method, url) {
+                        this.__sxUrl = url || '';
+                        return origOpen.apply(this, arguments);
+                    };
+                    XMLHttpRequest.prototype.send = function() {
+                        this.addEventListener('load', function() {
+                            try {
+                                var txt = this.responseText;
+                                if (txt && txt.length < 3000000 && /"\d+_\d+"/.test(txt)) {
+                                    walkJsonForAirframes(JSON.parse(txt), '', '', 0, null);
+                                    flushSyncedAirframes();
+                                }
+                                if (typeof window.__sxEnforceDispatchedCustomForm === 'function') {
+                                    setTimeout(window.__sxEnforceDispatchedCustomForm, 65);
+                                }
+                            } catch (e) {}
+                        });
+                        return origSend.apply(this, arguments);
+                    };
+                } catch (e) {}
+            }
+
+            // 2. Scan Web Storage, Angular state, <select> airframe options, and /airframes table rows
+            function scanDomAndStorage() {
+                var pageBaseType = detectCurrentPageBaseType();
+
+                try {
+                    [window.localStorage, window.sessionStorage].forEach(function(store) {
+                        if (!store) return;
+                        for (var i = 0; i < store.length; i++) {
+                            var k = store.key(i);
+                            var v = store.getItem(k);
+                            if (v && v.length < 2000000 && /\d+_\d+/.test(v)) {
+                                try { walkJsonForAirframes(JSON.parse(v), k, '', 0, null); } catch (e) {}
+                            }
+                        }
+                    });
+                } catch (e) {}
+
+                // Inspect <select> options with internal airframe IDs (strictly skipping community [credit: ...] & official presets)
+                try {
+                    var opts = document.querySelectorAll('option');
+                    for (var i = 0; i < opts.length; i++) {
+                        var op = opts[i];
+                        var rawVal = normStr(op.value || op.getAttribute('ng-reflect-value') || '');
+                        var val = rawVal.replace(/^\d+:\s*'?|'?$/g, '');
+                        if (!isAfId(val) || OFFICIAL_PRESET_IDS[val]) continue;
+                        var txt = normStr(op.textContent);
+                        if (!txt || hasAuthorCreditTag(txt)) continue;
+                        if (/^(?:default|standard\s+airframe|select\s+airframe)\b/i.test(txt)) continue;
+                        var grp = op.parentElement && op.parentElement.tagName === 'OPTGROUP' ? normStr(op.parentElement.label) : '';
+                        var isSavedGroup = /saved|custom|my\s+airframe|my\s+fleet|personal/i.test(grp);
+                        var isCommunityOrDefaultGroup = !isSavedGroup && /default|community|addon|official|popular|standard/i.test(grp);
+                        if (isCommunityOrDefaultGroup) continue;
+
+                        var regFound = extractValidRegFromText(txt);
+                        var btFound = '';
+                        var cleanNoBrackets = txt.replace(/\[[^\]]*\]/g, ' ');
+                        var parts = cleanNoBrackets.split(/[\s\-\u2013\u2014\(\)\[\]\|\/:]+/).filter(Boolean);
+                        for (var p = 0; p < parts.length; p++) {
+                            if (!btFound && looksLikeIcaoType(parts[p])) { btFound = parts[p].toUpperCase(); break; }
+                        }
+                        if (!btFound && grp) {
+                            var gParts = grp.split(/[\s\-\(\)]+/).filter(Boolean);
+                            for (var gp = 0; gp < gParts.length; gp++) {
+                                if (looksLikeIcaoType(gParts[gp])) { btFound = gParts[gp].toUpperCase(); break; }
+                            }
+                        }
+                        if (!btFound && pageBaseType) {
+                            btFound = pageBaseType;
+                        }
+                        // Capture Saved Airframe options (in Saved optgroup OR flat airframe <select> without [credit: ...])
+                        if (isSavedGroup || grp === '' || regFound) {
+                            recordAirframe(val, btFound, regFound, txt, '', '');
+                        }
+                    }
+                } catch (e) {}
+
+                // Inspect /airframes page links, buttons, table rows & Angular component state
+                try {
+                    var sharedSeen = typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+                    var rows = document.querySelectorAll('tr, .airframe-row, .list-group-item, [class*="airframe"], [class*="fleet"]');
+                    for (var r = 0; r < Math.min(rows.length, 400); r++) {
+                        var rowEl = rows[r];
+                        if (rowEl.__ngContext__) {
+                            walkJsonForAirframes(rowEl.__ngContext__, '', '', 2, sharedSeen);
+                        }
+                        var rowIdCand = '';
+                        var anchors = rowEl.querySelectorAll('a[href], [routerlink], [ng-reflect-router-link], [data-id]');
+                        for (var aIdx = 0; aIdx < anchors.length && !rowIdCand; aIdx++) {
+                            var attrBlob = [
+                                anchors[aIdx].getAttribute('href') || '',
+                                anchors[aIdx].getAttribute('routerlink') || '',
+                                anchors[aIdx].getAttribute('ng-reflect-router-link') || '',
+                                anchors[aIdx].getAttribute('data-id') || ''
+                            ].join(' ');
+                            var mAttr = attrBlob.match(/\b(\d{1,10}_\d{8,16})\b/);
+                            if (mAttr && isAfId(mAttr[1]) && !OFFICIAL_PRESET_IDS[mAttr[1]]) {
+                                rowIdCand = mAttr[1];
+                            }
+                        }
+                        if (!rowIdCand) {
+                            var html = rowEl.innerHTML || '';
+                            var mId = html.match(/\b(\d{1,10}_\d{8,16})\b/);
+                            if (mId && isAfId(mId[1]) && !OFFICIAL_PRESET_IDS[mId[1]]) {
+                                rowIdCand = mId[1];
+                            }
+                        }
+                        if (rowIdCand) {
+                            var cells = rowEl.querySelectorAll('td, span, div, strong, b, a');
+                            var bt = '', rg = '', lbl = [], skipCredit = false;
+                            for (var c = 0; c < Math.min(cells.length, 20); c++) {
+                                var ct = normStr(cells[c].textContent);
+                                if (!ct || ct.length > 90) continue;
+                                if (hasAuthorCreditTag(ct)) { skipCredit = true; break; }
+                                if (!bt && looksLikeIcaoType(ct)) bt = ct.toUpperCase();
+                                else if (!rg && looksLikeReg(ct)) rg = ct.toUpperCase();
+                                else if (!rg) {
+                                    var inlineRg = extractValidRegFromText(ct);
+                                    if (inlineRg) rg = inlineRg;
+                                }
+                                if (ct.length >= 3 && ct !== bt && ct !== rg && !/^(edit|delete|share|dispatch|copy|options|actions|select|new\s+flight)$/i.test(ct)) {
+                                    if (lbl.indexOf(ct) === -1) lbl.push(ct);
+                                }
+                            }
+                            if (!skipCredit && (rg || bt)) {
+                                recordAirframe(rowIdCand, bt || pageBaseType, rg, lbl.slice(0, 3).join(' - '), '', '');
+                            }
+                        }
+                    }
+
+                    // Priority scan of Angular main route/airframe components first (avoiding navbar exhaustion)
+                    var priorityTargets = document.querySelectorAll('app-airframes, app-fleet, app-custom, app-options, app-dispatch, main, form, table, select');
+                    for (var pi = 0; pi < priorityTargets.length; pi++) {
+                        var pEl = priorityTargets[pi];
+                        if (pEl.__ngContext__) {
+                            walkJsonForAirframes(pEl.__ngContext__, '', pageBaseType, 1, sharedSeen);
+                        }
+                        if (window.ng && typeof window.ng.getComponent === 'function') {
+                            try {
+                                var pComp = window.ng.getComponent(pEl);
+                                if (pComp) walkJsonForAirframes(pComp, '', pageBaseType, 1, sharedSeen);
+                            } catch (e) {}
+                        }
+                    }
+
+                    var allEls = document.querySelectorAll('*');
+                    var ngScanned = 0;
+                    for (var ei = 0; ei < allEls.length && ngScanned < 120; ei++) {
+                        var el = allEls[ei];
+                        if (el.closest && el.closest('nav, header, footer')) continue;
+                        var isCustomTag = el.tagName && el.tagName.indexOf('-') !== -1;
+                        if (isCustomTag || el.__ngContext__) {
+                            if (el.__ngContext__) {
+                                walkJsonForAirframes(el.__ngContext__, '', pageBaseType, 1, sharedSeen);
+                                ngScanned++;
+                            }
+                            if (isCustomTag && window.ng && typeof window.ng.getComponent === 'function') {
+                                try {
+                                    var comp = window.ng.getComponent(el);
+                                    if (comp) {
+                                        walkJsonForAirframes(comp, '', pageBaseType, 1, sharedSeen);
+                                        ngScanned++;
+                                    }
+                                } catch (e) {}
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+
+            function flushSyncedAirframes(forcePush) {
+                var list = Object.keys(window.__sxCollectedAirframes).map(function(k) { return window.__sxCollectedAirframes[k]; });
+                if (!list.length) return 0;
+                var sig = list.map(function(x) { return x.airframe_id + ':' + x.reg + ':' + x.base_type; }).sort().join('|');
+                if (!forcePush && sig === window.__sxLastPushedSig) return list.length;
+                window.__sxLastPushedSig = sig;
+                var badge = document.getElementById('sceneryx-sb-sync-badge');
+                if (badge) {
+                    badge.textContent = SYNC_ONLY
+                        ? (list.length + ' saved airframe' + (list.length > 1 ? 's' : '') + ' synced')
+                        : (list.length + ' airframe' + (list.length > 1 ? 's' : '') + ' synced');
+                    badge.style.color = '#38BDF8';
+                    badge.style.display = 'inline-flex';
+                }
+                if (window.pywebview && window.pywebview.api && window.pywebview.api.sync_saved_airframes) {
+                    window.pywebview.api.sync_saved_airframes(JSON.stringify(list));
+                }
+                return list.length;
+            }
+            window.__sxFlushAirframesNow = function(force) {
+                try {
+                    scanDomAndStorage();
+                    return flushSyncedAirframes(Boolean(force));
+                } catch (e) {
+                    return 0;
+                }
+            };
+
+            // 3. Render clean flat matte docked bottom Scenery X bar (zero floating box-in-box, zero glass/glow)
+            //    IMPORTANT UX GUARD: When planning a flight (!SYNC_ONLY), NEVER show the
+            //    return/import bar while still on /options/custom BEFORE clicking "Generate Flight"!
+            //    Reveal it automatically the instant SimBrief reaches /briefing after OFP generation.
+            var FROM_DISPATCH = __FROM_DISPATCH_FLAG__;
+            function isSimBriefOfpGeneratedPage() {
+                var p = String(window.location.pathname || '').toLowerCase();
+                return p.indexOf('/briefing') !== -1;
+            }
+
+            var existingBar = document.getElementById('sceneryx-sb-import-bar');
+            if (existingBar && (existingBar.getAttribute('data-sync-only') !== String(SYNC_ONLY) || existingBar.getAttribute('data-from-dispatch') !== String(FROM_DISPATCH))) {
+                existingBar.remove();
+                existingBar = null;
+            }
+            if (!existingBar && document.body) {
+                var bar = document.createElement('div');
+                bar.id = 'sceneryx-sb-import-bar';
+                bar.setAttribute('data-sync-only', String(SYNC_ONLY));
+                bar.setAttribute('data-from-dispatch', String(FROM_DISPATCH));
+                bar.style.cssText = 'position:fixed;left:0;right:0;bottom:0;height:44px;z-index:2147483647;display:none;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;background:#0F172A;border-top:1px solid #253046;box-shadow:none;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;user-select:none;box-sizing:border-box;';
+
+                var syncBadge = document.createElement('span');
+                syncBadge.id = 'sceneryx-sb-sync-badge';
+                syncBadge.style.cssText = 'display:inline-flex;align-items:center;background:transparent;border:none;padding:0;color:#94A3B8;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:700;letter-spacing:0.02em;white-space:nowrap;';
+                syncBadge.textContent = SYNC_ONLY
+                    ? 'Auto-sync active \u2014 edits save automatically on close'
+                    : 'SimBrief OFP ready';
+                bar.appendChild(syncBadge);
+
+                var btn = document.createElement('button');
+                btn.id = 'sceneryx-sb-primary-btn';
+                btn.type = 'button';
+                if (SYNC_ONLY) {
+                    btn.textContent = 'SYNC & CLOSE';
+                    btn.title = 'Sync your SimBrief Saved Airframes into My Hangar and close';
+                } else if (FROM_DISPATCH) {
+                    btn.textContent = 'RETURN TO DISPATCH';
+                    btn.title = 'Close SimBrief and import your generated OFP & Alternate into Smart Dispatch';
+                } else {
+                    btn.textContent = 'IMPORT OFP';
+                    btn.title = 'Close SimBrief and import your generated OFP into Scenery X';
+                }
+                btn.style.cssText = 'height:30px;padding:0 14px;background:#0EA5E9;color:#0B0D11;border:1px solid #0EA5E9;border-radius:4px;box-shadow:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:800;letter-spacing:0.05em;cursor:pointer;text-transform:uppercase;white-space:nowrap;';
+                btn.onmouseenter = function() { btn.style.background = '#38BDF8'; btn.style.borderColor = '#38BDF8'; btn.style.color = '#0B0D11'; };
+                btn.onmouseleave = function() { btn.style.background = '#0EA5E9'; btn.style.borderColor = '#0EA5E9'; btn.style.color = '#0B0D11'; };
+                btn.onclick = function() {
+                    scanDomAndStorage();
+                    flushSyncedAirframes(true);
+                    if (SYNC_ONLY) {
+                        btn.textContent = 'CLOSING...';
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.close_sync_window) {
+                            window.pywebview.api.close_sync_window();
+                        } else {
+                            window.close();
+                        }
+                    } else {
+                        btn.textContent = FROM_DISPATCH ? 'RETURNING...' : 'IMPORTING...';
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.import_ofp_and_close) {
+                            window.pywebview.api.import_ofp_and_close();
+                        } else {
+                            window.close();
+                        }
+                    }
+                };
+                bar.appendChild(btn);
+                document.body.appendChild(bar);
+            }
+
+            function syncSimBriefBarVisibility() {
+                var b = document.getElementById('sceneryx-sb-import-bar');
+                if (!b) return;
+                if (SYNC_ONLY || isSimBriefOfpGeneratedPage()) {
+                    b.style.display = 'flex';
+                    if (document.body) document.body.style.paddingBottom = '48px';
+                } else {
+                    b.style.display = 'none';
+                    if (document.body) document.body.style.paddingBottom = '';
+                }
+            }
+            syncSimBriefBarVisibility();
+            if (!window.__sxSbRouteWatcher) {
+                window.__sxSbRouteWatcher = setInterval(syncSimBriefBarVisibility, 350);
+            }
+            if (!window.__sxSbUnloadBound) {
+                window.__sxSbUnloadBound = true;
+                window.addEventListener('beforeunload', function() {
+                    if (SYNC_ONLY && typeof window.__sxFlushAirframesNow === 'function') {
+                        window.__sxFlushAirframesNow(true);
+                    }
+                });
+            }
+            if (SYNC_ONLY && !window.__sxSbPassiveSyncTimer) {
+                window.__sxSbPassiveSyncTimer = setInterval(function() {
+                    if (typeof window.__sxFlushAirframesNow === 'function') {
+                        window.__sxFlushAirframesNow(false);
+                    }
+                }, 1800);
+            }
+
+            // 4. One-time initial hydration guard on /options/custom so SimBrief's stale server draft (e.g. A321)
+            //    or async preset XHR ('G-FENX') never overrides the dispatched basetype, airframe ID, reg, or selcal.
+            function cleanSbSelectVal(v) {
+                return normStr(v).replace(/^\d+:\s*'?|'?$/g, '');
+            }
+            function setAngularFormValue(el, newVal) {
+                if (!el) return;
+                try {
+                    var proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+                    var desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+                    if (desc && typeof desc.set === 'function') {
+                        desc.set.call(el, newVal);
+                    } else {
+                        el.value = newVal;
+                    }
+                } catch (e) {
+                    el.value = newVal;
+                }
+                try {
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                } catch (e) {}
+            }
+
+            function enforceDispatchedAircraftOnCustomForm() {
+                if (SYNC_ONLY) return;
+                var pathLow = String(window.location.pathname || '').toLowerCase();
+                if (pathLow.indexOf('/options/custom') === -1) return;
+                var searchKey = String(window.location.search || '');
+                if (!searchKey) return;
+
+                if (!window.__sxCustomHydrationState || window.__sxCustomHydrationState.key !== searchKey) {
+                    window.__sxCustomHydrationState = {
+                        key: searchKey,
+                        startedAt: Date.now(),
+                        userTouched: false
+                    };
+                }
+                var hyd = window.__sxCustomHydrationState;
+                if (hyd.userTouched || (Date.now() - hyd.startedAt) > 4200) return;
+
+                if (!window.__sxUserTouchGuardBound) {
+                    window.__sxUserTouchGuardBound = true;
+                    var markUserTouch = function(ev) {
+                        if (!ev || !ev.isTrusted) return;
+                        var t = ev.target;
+                        if (t && t.closest && t.closest('#sceneryx-sb-import-bar')) return;
+                        if (t && /^(INPUT|SELECT|TEXTAREA|OPTION)$/i.test(t.tagName || '')) {
+                            if (window.__sxCustomHydrationState) {
+                                window.__sxCustomHydrationState.userTouched = true;
+                            }
+                        }
+                    };
+                    document.addEventListener('pointerdown', markUserTouch, true);
+                    document.addEventListener('keydown', markUserTouch, true);
+                }
+
+                var qp;
+                try { qp = new URLSearchParams(searchKey); } catch (e) { return; }
+                var wantBt = normStr(qp.get('basetype')).toUpperCase();
+                var wantType = normStr(qp.get('type'));
+                var wantReg = normStr(qp.get('reg')).toUpperCase();
+                var wantSelcal = normStr(qp.get('selcal')).toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+
+                // Step A: Lock aircraft basetype (e.g. A320 vs stale A321/A319 draft)
+                var btSel = document.querySelector('select[formcontrolname="basetype"], select#basetype, select[name="basetype"]');
+                if (!btSel) {
+                    var allSels = document.querySelectorAll('select');
+                    for (var si = 0; si < allSels.length; si++) {
+                        var candOpts = allSels[si].options;
+                        if (!candOpts || candOpts.length < 8) continue;
+                        var hits = 0;
+                        for (var oi = 0; oi < Math.min(candOpts.length, 35); oi++) {
+                            if (looksLikeIcaoType(cleanSbSelectVal(candOpts[oi].value))) hits++;
+                        }
+                        if (hits >= 5) { btSel = allSels[si]; break; }
+                    }
+                }
+                if (wantBt && looksLikeIcaoType(wantBt) && btSel && btSel.options && btSel.options.length > 0) {
+                    var curBt = cleanSbSelectVal(btSel.value).toUpperCase();
+                    if (curBt !== wantBt) {
+                        for (var bi = 0; bi < btSel.options.length; bi++) {
+                            var optBt = cleanSbSelectVal(btSel.options[bi].value).toUpperCase();
+                            var txtBt = normStr(btSel.options[bi].textContent).split(/[\s\-\u2013\u2014\(\)]+/)[0].toUpperCase();
+                            if (optBt === wantBt || txtBt === wantBt) {
+                                btSel.selectedIndex = bi;
+                                setAngularFormValue(btSel, btSel.options[bi].value);
+                                return;
+                            }
+                        }
+                    }
+                }
+
+                // Step B: Lock airframe variant ID (e.g. 80_1709125568637 for Fenix A320 CFM)
+                if (wantType) {
+                    var typeSel = document.querySelector('select[formcontrolname="type"], select#type, select[name="type"], select[formcontrolname="airframe"], select#airframe');
+                    if (!typeSel) {
+                        var sels2 = document.querySelectorAll('select');
+                        for (var s2 = 0; s2 < sels2.length; s2++) {
+                            if (sels2[s2] === btSel) continue;
+                            var o2 = sels2[s2].options;
+                            if (!o2 || o2.length < 1) continue;
+                            for (var j2 = 0; j2 < o2.length; j2++) {
+                                var v2 = cleanSbSelectVal(o2[j2].value);
+                                if (v2 === wantType || isAfId(v2)) { typeSel = sels2[s2]; break; }
+                            }
+                            if (typeSel) break;
+                        }
+                    }
+                    if (typeSel && typeSel.options && typeSel.options.length > 0) {
+                        var curTypeVal = cleanSbSelectVal(typeSel.value);
+                        if (curTypeVal !== wantType) {
+                            for (var ti = 0; ti < typeSel.options.length; ti++) {
+                                var optTypeVal = cleanSbSelectVal(typeSel.options[ti].value);
+                                if (optTypeVal === wantType || (wantType === wantBt && /^(default|none|)$/i.test(optTypeVal))) {
+                                    if (typeSel.selectedIndex !== ti) {
+                                        typeSel.selectedIndex = ti;
+                                        setAngularFormValue(typeSel, typeSel.options[ti].value);
+                                        return;
+                                    }
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Step C: Restore registration (e.g. D-AIQR) & SELCAL (e.g. CPBS) if clobbered by preset default ('G-FENX')
+                if (wantReg) {
+                    var regEl = document.querySelector('input[formcontrolname="reg"], input#reg, input[name="reg"]');
+                    if (regEl && normStr(regEl.value).toUpperCase() !== wantReg) {
+                        setAngularFormValue(regEl, wantReg);
+                    }
+                }
+                if (wantSelcal) {
+                    var scEl = document.querySelector('input[formcontrolname="selcal"], input#selcal, input[name="selcal"]');
+                    if (scEl && normStr(scEl.value).toUpperCase().replace(/[^A-Z]/g, '') !== wantSelcal) {
+                        setAngularFormValue(scEl, wantSelcal);
+                    }
+                }
+            }
+            window.__sxEnforceDispatchedCustomForm = enforceDispatchedAircraftOnCustomForm;
+
+            function runScanPass() {
+                syncSimBriefBarVisibility();
+                enforceDispatchedAircraftOnCustomForm();
+                scanDomAndStorage();
+                flushSyncedAirframes(false);
+            }
+            runScanPass();
+            setTimeout(enforceDispatchedAircraftOnCustomForm, 380);
+            setTimeout(runScanPass, 900);
+            setTimeout(enforceDispatchedAircraftOnCustomForm, 1550);
+            setTimeout(runScanPass, 2200);
+            setTimeout(enforceDispatchedAircraftOnCustomForm, 3100);
+            setTimeout(runScanPass, 4200);
+        })();
+        """.replace("__SYNC_ONLY_FLAG__", sync_only_flag).replace("__FROM_DISPATCH_FLAG__", "true" if bool(getattr(self, "_simbrief_from_dispatch", False)) else "false").replace("__OFFICIAL_PRESET_IDS__", official_ids_json).replace("__PUBLIC_AUTHOR_PREFIXES__", public_authors_json)
+        try:
+            sb_win.evaluate_js(js_code)
+        except Exception:
+            pass
+
+    def open_embedded_simbrief(self, url, summary_title="", *args, **kwargs):
+        """
+        Opens SimBrief inside a compact, centered, resizable child window (1100 x 740 px)
+        over the main Scenery X window (sharing persistent storage_path cookies so Navigraph
+        stays logged in across sessions), without any fullscreen dark takeover.
+        """
+        try:
+            target_url = str(url or "").strip()
+            if not target_url.startswith(("https://", "http://")):
+                return json.dumps({"status": "error", "message": "Invalid SimBrief URL."})
+
+            sync_only = bool(kwargs.get("sync_only", False))
+            from_dispatch = bool(kwargs.get("from_dispatch", False))
+            if not from_dispatch and args and isinstance(args[0], bool):
+                from_dispatch = bool(args[0])
+            self._simbrief_sync_only_mode = sync_only
+            self._simbrief_from_dispatch = from_dispatch
+
+            main_win = self._get_main_pywebview_window()
+            win_w = 1100
+            win_h = 740
+            cx = None
+            cy = None
+
+            if main_win is not None:
+                try:
+                    mx = int(getattr(main_win, "x", 100) or 100)
+                    my = int(getattr(main_win, "y", 80) or 80)
+                    mw = int(getattr(main_win, "width", 1600) or 1600)
+                    mh = int(getattr(main_win, "height", 960) or 960)
+                    cx = max(20, mx + (mw - win_w) // 2)
+                    cy = max(20, my + (mh - win_h) // 2)
+                except Exception:
+                    cx = None
+                    cy = None
+
+            if cx is None or cy is None:
+                try:
+                    if hasattr(webview, "screens") and webview.screens:
+                        scr = webview.screens[0]
+                        cx = max(20, (int(scr.width) - win_w) // 2)
+                        cy = max(20, (int(scr.height) - 48 - win_h) // 2)
+                except Exception:
+                    pass
+
+            clean_summary = str(summary_title).strip() if isinstance(summary_title, str) else ""
+            win_title = f"SimBrief — {clean_summary}" if clean_summary else "SimBrief Dispatch — Scenery X"
+
+            existing_win = getattr(self, "_simbrief_child_window", None)
+            active_windows = list(getattr(webview, "windows", []) or [])
+            if existing_win is not None and existing_win in active_windows:
+                self._simbrief_notified_close = False
+                try:
+                    existing_win.set_title(win_title)
+                except Exception:
+                    pass
+                try:
+                    existing_win.show()
+                    existing_win.restore()
+                except Exception:
+                    pass
+                existing_win.load_url(target_url)
+                threading.Timer(0.65, lambda: self._inject_simbrief_child_bridge(existing_win)).start()
+                return json.dumps({"status": "ok", "reused": True}, ensure_ascii=False)
+
+            parent_api = self
+
+            class _SimBriefChildBridge:
+                def import_ofp_and_close(self_inner):
+                    return parent_api.close_embedded_simbrief(import_ofp=True)
+
+                def close_sync_window(self_inner):
+                    return parent_api.close_embedded_simbrief(import_ofp=False)
+
+                def sync_saved_airframes(self_inner, airframes_json):
+                    res = parent_api._notify_main_airframes_synced(airframes_json)
+                    return json.dumps(res, ensure_ascii=False)
+
+            sb_win = webview.create_window(
+                title=win_title,
+                url=target_url,
+                js_api=_SimBriefChildBridge(),
+                width=win_w,
+                height=win_h,
+                x=cx,
+                y=cy,
+                resizable=True,
+                min_size=(820, 560),
+                background_color="#0B0E14",
+            )
+            self._simbrief_child_window = sb_win
+            self._simbrief_notified_close = False
+
+            def _on_child_loaded():
+                self._inject_simbrief_child_bridge(sb_win)
+
+            def _on_child_closing():
+                if bool(getattr(self, "_simbrief_sync_only_mode", False)) and not getattr(self, "_force_closing", False):
+                    try:
+                        sb_win.evaluate_js("try { if (window.__sxFlushAirframesNow) window.__sxFlushAirframesNow(true); } catch(e) {}")
+                    except Exception:
+                        pass
+
+            def _on_child_closed():
+                if getattr(self, "_simbrief_child_window", None) is sb_win:
+                    self._simbrief_child_window = None
+                if getattr(self, "_force_closing", False) or getattr(self, "_simbrief_notified_close", False):
+                    return
+                self._simbrief_notified_close = True
+                is_sync_only = bool(getattr(self, "_simbrief_sync_only_mode", False))
+                m_win = self._get_main_pywebview_window()
+                if m_win is not None:
+                    def _notify_main():
+                        try:
+                            if is_sync_only:
+                                m_win.evaluate_js("window.loadHangarState && window.loadHangarState(false); window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(false)")
+                            else:
+                                m_win.evaluate_js("window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(true)")
+                        except Exception as cb_err:
+                            print(f"[SimBriefPopup] Main window callback notice: {cb_err}")
+                    threading.Timer(0.12, _notify_main).start()
+
+            sb_win.events.loaded += _on_child_loaded
+            if hasattr(sb_win.events, "closing"):
+                sb_win.events.closing += _on_child_closing
+            sb_win.events.closed += _on_child_closed
+
+            return json.dumps({"status": "ok", "reused": False}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def resize_embedded_simbrief(self, *args, **kwargs):
+        """No-op kept for backward API compatibility (SimBrief now runs in its own resizable child window)."""
+        return json.dumps({"status": "ok"})
+
+    def reload_embedded_simbrief(self):
+        """Reloads the active page inside the SimBrief child window."""
+        try:
+            sb_win = getattr(self, "_simbrief_child_window", None)
+            if sb_win is not None and sb_win in (getattr(webview, "windows", []) or []):
+                sb_win.evaluate_js("window.location.reload()")
+            return json.dumps({"status": "ok"})
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)})
+
+    def close_embedded_simbrief(self, import_ofp=True):
+        """Closes the SimBrief child window and hands off generated OFP into Scenery & Route Optimizer."""
+        try:
+            sb_win = getattr(self, "_simbrief_child_window", None)
+            self._simbrief_child_window = None
+            self._simbrief_notified_close = True
+            if sb_win is not None:
+                try:
+                    sb_win.destroy()
+                except Exception:
+                    pass
+            if not getattr(self, "_force_closing", False):
+                m_win = self._get_main_pywebview_window()
+                if m_win is not None:
+                    if import_ofp:
+                        threading.Timer(
+                            0.1,
+                            lambda: m_win.evaluate_js("window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(true)")
+                        ).start()
+                    elif bool(getattr(self, "_simbrief_sync_only_mode", False)):
+                        threading.Timer(
+                            0.1,
+                            lambda: m_win.evaluate_js("window.loadHangarState && window.loadHangarState(false); window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(false)")
+                        ).start()
+            return json.dumps({"status": "ok"})
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)})
+
+    def sync_active_dispatch_rotation(self, payload_json):
+        """Synchronizes the active Desktop Dispatch rotation state into the MSFS In-Game Panel HTTP bridge."""
+        try:
+            import flight_remote_server
+            data = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+            flight_remote_server.update_dispatch_rotation_state(data)
+            return json.dumps({"status": "ok"})
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)})
+
+    def get_last_dispatch_selection(self):
+        """Returns persisted Desktop Dispatch rotation from %APPDATA%\\SceneryX\\last_dispatch_selection.json."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.load_last_dispatch_selection()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "has_selection": False, "message": str(e)}, ensure_ascii=False)
+
+    def save_last_dispatch_selection(self, payload_json):
+        """Atomically saves the user's current Dispatch rotation selection to last_dispatch_selection.json."""
+        try:
+            import flight_remote_server
+            data = json.loads(payload_json) if isinstance(payload_json, str) else payload_json
+            res = flight_remote_server.save_last_dispatch_selection(data, sync_runtime=False)
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "saved": False, "message": str(e)}, ensure_ascii=False)
+
+    def clear_last_dispatch_selection(self):
+        """Explicitly wipes last_dispatch_selection.json when the user clicks CLEAR in Dispatch."""
+        try:
+            import flight_remote_server
+            res = flight_remote_server.delete_last_dispatch_selection()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "deleted": False, "message": str(e)}, ensure_ascii=False)
+
+    def generate_dispatch_leg_ofp(self, leg_idx=0, overrides_json=None, rotation_snapshot_json=None):
+        """Triggers background SimBrief OFP generation for a specific rotation leg from Desktop or Remote Bridge."""
+        try:
+            import flight_remote_server
+            if rotation_snapshot_json:
+                snap_data = json.loads(rotation_snapshot_json) if isinstance(rotation_snapshot_json, str) else rotation_snapshot_json
+                if isinstance(snap_data, dict):
+                    flight_remote_server.update_dispatch_rotation_state(snap_data)
+            ov = {}
+            if overrides_json:
+                parsed_ov = json.loads(overrides_json) if isinstance(overrides_json, str) else overrides_json
+                if isinstance(parsed_ov, dict):
+                    ov = parsed_ov
+            res = flight_remote_server.begin_dispatch_rotation_ofp_generation(req_idx=int(leg_idx or 0), raw_overrides=ov)
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"success": False, "status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def _notify_desktop_bg_ofp_failed(self, leg_idx, err_msg):
+        m_win = self._get_main_pywebview_window()
+        if m_win is not None and not getattr(self, "_force_closing", False):
+            try:
+                safe_msg = json.dumps(str(err_msg or "SimBrief background generation failed."))
+                m_win.evaluate_js(f"window.onRemoteRotationOfpFailed && window.onRemoteRotationOfpFailed({int(leg_idx)}, {safe_msg})")
+            except Exception:
+                pass
+
+    def _fetch_live_simbrief_xml_meta(self):
+        """Lightweight (<1s) check of the user's currently active SimBrief OFP timestamp & route pair."""
+        try:
+            import urllib.request
+            import urllib.parse as _up
+            st = get_settings()
+            uid = str(st.get("simbrief_userid") or "").strip()
+            uname = str(st.get("simbrief_username") or "").strip()
+            if not uid and not uname:
+                return {"has_account": False, "time_generated": 0, "orig": "", "dest": ""}
+            q_str = f"userid={_up.quote(uid)}" if uid.isdigit() else f"username={_up.quote(uname or uid)}"
+            url = f"https://www.simbrief.com/api/xml.fetcher.php?{q_str}&json=1"
+            req = urllib.request.Request(url, headers={"User-Agent": "SceneryX/2.0"})
+            with urllib.request.urlopen(req, timeout=3.0) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            t_gen = int((raw.get("params") or {}).get("time_generated") or 0)
+            orig = str((raw.get("origin") or {}).get("icao_code") or "").strip().upper()
+            dest = str((raw.get("destination") or {}).get("icao_code") or "").strip().upper()
+            return {"has_account": True, "time_generated": t_gen, "orig": orig, "dest": dest}
+        except Exception:
+            return {"has_account": True, "time_generated": 0, "orig": "", "dest": ""}
+
+    def _run_background_rotation_leg_ofp(self, target_leg_idx=0, overrides=None):
+        """
+        Generates the requested Dispatch Rotation leg OFP silently in the background via a hidden,
+        non-focus-stealing WebView2 worker (`hidden=True, focus=False`) sharing the user's persistent
+        SimBrief session, verifies SimBrief's live XML API updated, and refreshes Scenery X + In-Game Panel.
+        """
+        import urllib.parse as _up
+        from datetime import datetime, timezone, timedelta
+        import flight_remote_server
+
+        bg_win = None
+        idx = int(target_leg_idx or 0)
+        try:
+            snap = flight_remote_server.get_dispatch_rotation_raw_state()
+            legs = snap.get("legs") or []
+            if not snap.get("has_rotation") or not legs:
+                err_txt = "No active rotation in Scenery X."
+                flight_remote_server.complete_dispatch_rotation_ofp_generation(0, False, err_txt)
+                self._notify_desktop_bg_ofp_failed(0, err_txt)
+                return
+
+            idx = max(0, min(len(legs) - 1, int(target_leg_idx or 0)))
+            lg = legs[idx]
+            dep_icao = str(lg.get("dep_icao") or "").strip().upper()
+            arr_icao = str(lg.get("arr_icao") or "").strip().upper()
+            if not dep_icao or not arr_icao:
+                err_txt = "Invalid route airports."
+                flight_remote_server.complete_dispatch_rotation_ofp_generation(idx, False, err_txt)
+                self._notify_desktop_bg_ofp_failed(idx, err_txt)
+                return
+
+            ov = dict(overrides) if isinstance(overrides, dict) else {}
+            if not ov:
+                stored_ov = (snap.get("leg_overrides") or {}).get(str(idx))
+                if isinstance(stored_ov, dict):
+                    ov = dict(stored_ov)
+
+            airline_icao = str(lg.get("airline_icao") or "").strip().upper()
+            flt_num = str(lg.get("flight_number") or "").strip()
+            basetype = str(snap.get("basetype") or snap.get("icao_type") or "A320").strip().upper()
+            sb_type = str(snap.get("simbrief_type") or basetype).strip()
+            reg = str(snap.get("livery_registration") or "").strip()
+            selcal = str(snap.get("livery_selcal") or "").strip().upper()
+            time_mode = str(snap.get("time_mode") or "REAL").strip().upper()
+
+            # Refresh live SimConnect Zulu clock & OOOI state first (never mutates frozen scheduled_std/sta)
+            flight_remote_server.refresh_dispatch_rotation_live_clock()
+            snap = flight_remote_server.get_dispatch_rotation_raw_state()
+            legs = snap.get("legs") or []
+            lg = legs[idx]
+
+            ref_now, is_sim_clock, _sim_z_min, _ = flight_remote_server._resolve_sim_zulu_clock()
+            months_en = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+            fmt_sb_date = lambda dt_obj: f"{dt_obj.day:02d}{months_en[dt_obj.month - 1]}{str(dt_obj.year)[-2:]}"
+
+            eobt_mode = str(ov.get("eobt_mode") or "").strip().upper()
+            ov_hhmm = str(ov.get("dep_hhmm") or "").strip()
+            ov_turn = ov.get("turnaround_mins")
+
+            if eobt_mode == "CUSTOM" and ":" in ov_hhmm:
+                hp, mp = ov_hhmm.split(":", 1)
+                c_hh = max(0, min(23, int(hp)))
+                c_mm = max(0, min(59, int(mp)))
+                cand_dt = ref_now.replace(hour=c_hh, minute=c_mm, second=0, microsecond=0)
+                if cand_dt < (ref_now - timedelta(hours=2)):
+                    cand_dt = cand_dt + timedelta(days=1)
+                dep_hh = f"{cand_dt.hour:02d}"
+                dep_mm = f"{cand_dt.minute:02d}"
+                dep_date = fmt_sb_date(cand_dt)
+            elif eobt_mode in ("PLUS_30", "PLUS_45", "PLUS_60") or ov_turn is not None:
+                mins_add = int(ov_turn) if ov_turn is not None else (30 if eobt_mode == "PLUS_30" else (60 if eobt_mode == "PLUS_60" else 45))
+                t_dt = ref_now + timedelta(minutes=max(5, min(360, mins_add)))
+                dep_hh = f"{t_dt.hour:02d}"
+                dep_mm = f"{t_dt.minute:02d}"
+                dep_date = fmt_sb_date(t_dt)
+            else:
+                # Default (SCHED / AUTO): realistic upcoming EOBT anchored on live MSFS SimConnect Zulu clock
+                # Leg > 0 -> max(scheduled_std, current_sim_zulu + remaining_turnaround_or_25m)
+                eobt_calc = flight_remote_server.compute_next_leg_simbrief_eobt(idx, state=snap)
+                dep_hh = eobt_calc["dep_hh"]
+                dep_mm = eobt_calc["dep_mm"]
+                dep_date = eobt_calc["dep_date"]
+
+            ov_altn = str(ov.get("altn") or "").strip().upper()
+            ov_ci = str(ov.get("ci") or "").strip().upper()
+            ov_fl = str(ov.get("fl") or "").strip().upper()
+
+            q_params = {}
+            if len(airline_icao) == 3:
+                q_params["airline"] = airline_icao
+            if flt_num:
+                q_params["fltnum"] = flt_num
+            if basetype:
+                q_params["basetype"] = basetype
+            if sb_type:
+                q_params["type"] = sb_type
+            if reg:
+                q_params["reg"] = reg
+            if selcal:
+                q_params["selcal"] = selcal
+            q_params["orig"] = dep_icao
+            q_params["dest"] = arr_icao
+            q_params["date"] = dep_date
+            q_params["deph"] = dep_hh
+            q_params["depm"] = dep_mm
+            if ov_altn and ov_altn != "AUTO":
+                q_params["altn"] = ov_altn
+            if ov_ci and ov_ci != "AUTO" and ov_ci.isdigit():
+                q_params["cruise"] = "CI"
+                q_params["civalue"] = ov_ci
+            if ov_fl and ov_fl != "AUTO" and ov_fl.isdigit():
+                q_params["fl"] = ov_fl
+
+            sb_url = f"https://dispatch.simbrief.com/options/custom?{_up.urlencode(q_params)}"
+            baseline_meta = self._fetch_live_simbrief_xml_meta()
+            baseline_ts = int(baseline_meta.get("time_generated") or 0)
+            has_account = bool(baseline_meta.get("has_account", False))
+
+            prev_bg = getattr(self, "_simbrief_bg_window", None)
+            self._simbrief_bg_window = None
+            if prev_bg is not None:
+                try:
+                    prev_bg.destroy()
+                except Exception:
+                    pass
+
+            briefing_done_evt = threading.Event()
+            auth_err = {"msg": ""}
+
+            class _BgOfpBridge:
+                def notify_ofp_briefing_reached(self_inner, href=""):
+                    briefing_done_evt.set()
+                    return "ok"
+
+                def notify_login_required(self_inner, href=""):
+                    auth_err["msg"] = "SimBrief sign-in required in Scenery X Desktop."
+                    briefing_done_evt.set()
+                    return "ok"
+
+                def notify_simbrief_error(self_inner, err_text=""):
+                    clean_err = str(err_text or "").strip() or "SimBrief returned a generation error."
+                    auth_err["msg"] = clean_err
+                    briefing_done_evt.set()
+                    return "ok"
+
+            # Off-screen frameless WebView2 worker (`hidden=False, focus=False, x=-16000, y=-16000`):
+            # Keeps `document.visibilityState === 'visible'` so SimBrief's JS/AJAX engine runs unthrottled,
+            # while WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE keeps it 100% invisible with zero MSFS focus theft.
+            bg_win = webview.create_window(
+                title="SceneryX Background SimBrief Worker",
+                url=sb_url,
+                js_api=_BgOfpBridge(),
+                width=1080,
+                height=740,
+                x=-16000,
+                y=-16000,
+                frameless=True,
+                hidden=False,
+                focus=False,
+                background_color="#0B0E14",
+            )
+            self._simbrief_bg_window = bg_win
+
+            try:
+                if getattr(bg_win, "native", None) is not None:
+                    hwnd = int(bg_win.native.Handle.ToInt32())
+                    if hwnd:
+                        import ctypes as _ct
+                        _u32 = _ct.windll.user32
+                        cur_ex = _u32.GetWindowLongW(hwnd, -20)
+                        # WS_EX_NOACTIVATE (0x08000000) | WS_EX_TOOLWINDOW (0x00000080) -> hidden from Taskbar & Alt-Tab
+                        _u32.SetWindowLongW(hwnd, -20, cur_ex | 0x08000080)
+            except Exception:
+                pass
+
+            driver_js = (
+                r"""
+            (function() {
+                try {
+                    var TARGET_ORIG = __TARGET_ORIG__;
+                    var TARGET_DEST = __TARGET_DEST__;
+                    if (!window.__sxBgStartTs) {
+                        window.__sxBgStartTs = Date.now();
+                    }
+                    var elapsed = Date.now() - window.__sxBgStartTs;
+                    var host = String(window.location.hostname || '').toLowerCase();
+                    var path = String(window.location.pathname || '').toLowerCase();
+
+                    if (host.indexOf('navigraph.com') !== -1 || /\/(login|signin|sso|auth)/i.test(path)) {
+                        if (elapsed > 8500) {
+                            if (window.pywebview && window.pywebview.api && window.pywebview.api.notify_login_required) {
+                                window.pywebview.api.notify_login_required(window.location.href);
+                            }
+                            return 'login_required';
+                        }
+                        return 'sso_redirect_pending';
+                    }
+
+                    if (path.indexOf('/briefing') !== -1) {
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.notify_ofp_briefing_reached) {
+                            window.pywebview.api.notify_ofp_briefing_reached(window.location.href);
+                        }
+                        return 'briefing_reached';
+                    }
+
+                    // Surface any explicit SimBrief OFP generation error (#ofp-progress.invalid)
+                    var ofpProg = document.getElementById('ofp-progress');
+                    if (ofpProg && ofpProg.classList && ofpProg.classList.contains('invalid')) {
+                        var stageEl = document.getElementById('ofp-stage-text');
+                        var stageTxt = stageEl ? String(stageEl.textContent || '').replace(/\s+/g, ' ').trim() : '';
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.notify_simbrief_error) {
+                            window.pywebview.api.notify_simbrief_error(stageTxt || 'SimBrief rejected flight parameters.');
+                        }
+                        return 'ofp_error:' + stageTxt;
+                    }
+
+                    // Auto-confirm positive SimBrief notices (NEVER touch the 'Generating Flight Plan' Cancel dialog!)
+                    var modalContainers = document.querySelectorAll('.modal.show, .modal.in, ngb-modal-window, .swal2-popup');
+                    for (var mc = 0; mc < modalContainers.length; mc++) {
+                        var mBox = modalContainers[mc];
+                        var mBoxTxt = String(mBox.innerText || mBox.textContent || '');
+                        if (/generating\s+flight\s+plan/i.test(mBoxTxt)) {
+                            continue;
+                        }
+                        var modalBtns = mBox.querySelectorAll('button, a, [role="button"], .btn');
+                        for (var m = 0; m < modalBtns.length; m++) {
+                            var mb = modalBtns[m];
+                            var mTxt = String(mb.textContent || '').replace(/\s+/g, ' ').trim();
+                            if (!mb.disabled && /^(yes|continue|confirm|ok|proceed|overwrite|accept)\b/i.test(mTxt)) {
+                                mb.click();
+                                return 'modal_confirmed:' + mTxt;
+                            }
+                        }
+                    }
+
+                    var origEl = document.getElementById('orig');
+                    var destEl = document.getElementById('dest');
+                    var baseEl = document.getElementById('basetype');
+                    var typeEl = document.getElementById('type');
+                    var genEl = document.getElementById('options-generate');
+
+                    if (!origEl || !destEl || (!genEl && typeof window.submit_ofp !== 'function')) {
+                        var bodyTxt = String(document.body ? document.body.innerText : '');
+                        if (elapsed > 12500 && /signed\s+out/i.test(bodyTxt)) {
+                            if (window.pywebview && window.pywebview.api && window.pywebview.api.notify_login_required) {
+                                window.pywebview.api.notify_login_required(window.location.href);
+                            }
+                            return 'signed_out';
+                        }
+                        return 'hydrating_dom';
+                    }
+
+                    var origVal = String(origEl.value || '').trim().toUpperCase();
+                    var destVal = String(destEl.value || '').trim().toUpperCase();
+                    if (origVal !== TARGET_ORIG || destVal !== TARGET_DEST) {
+                        return 'hydrating_airports:' + origVal + '-' + destVal;
+                    }
+
+                    if (!window.__sxAirportsReadyTs) {
+                        window.__sxAirportsReadyTs = Date.now();
+                    }
+                    var readyElapsed = Date.now() - window.__sxAirportsReadyTs;
+
+                    // Ensure #type has a valid selected airframe/preset (graceful fallback if a saved airframe ID was deleted)
+                    if (typeEl && !String(typeEl.value || '').trim() && typeEl.options && typeEl.options.length > 0 && readyElapsed >= 1500) {
+                        for (var ti = 0; ti < typeEl.options.length; ti++) {
+                            if (String(typeEl.options[ti].value || '').trim()) {
+                                typeEl.selectedIndex = ti;
+                                if (window.$ && typeof window.$ === 'function') {
+                                    try { window.$(typeEl).trigger('change'); } catch (e) {}
+                                }
+                                break;
+                            }
+                        }
+                    }
+
+                    // Wait for SimBrief's route/alternate AJAX ($.xhrPool) to settle (or 4.2s max after airports match)
+                    var xhrBusy = Boolean(window.$ && window.$.xhrPool && window.$.xhrPool.length > 0);
+                    var routeEl = document.getElementById('route');
+                    var altnEl = document.getElementById('altn');
+                    var hasRouteOrAltn = Boolean(
+                        (routeEl && String(routeEl.value || '').trim().length > 0) ||
+                        (altnEl && String(altnEl.value || '').trim().length >= 3)
+                    );
+                    if ((xhrBusy || !hasRouteOrAltn) && readyElapsed < 4200) {
+                        return 'calculating_route';
+                    }
+
+                    // Enforce explicit pilot turnaround overrides (ALTN / CI / FL) right after AJAX settles
+                    var OV_ALTN = __OV_ALTN__;
+                    var OV_CI = __OV_CI__;
+                    var OV_FL = __OV_FL__;
+                    function setSbField(el, val) {
+                        if (!el) return;
+                        try {
+                            var proto = el.tagName === 'SELECT' ? window.HTMLSelectElement.prototype : window.HTMLInputElement.prototype;
+                            var desc = proto ? Object.getOwnPropertyDescriptor(proto, 'value') : null;
+                            if (desc && typeof desc.set === 'function') desc.set.call(el, val);
+                            else el.value = val;
+                        } catch (e) { el.value = val; }
+                        try {
+                            el.dispatchEvent(new Event('input', { bubbles: true }));
+                            el.dispatchEvent(new Event('change', { bubbles: true }));
+                        } catch (e) {}
+                    }
+                    if (OV_ALTN && OV_ALTN !== 'AUTO' && altnEl && String(altnEl.value || '').trim().toUpperCase() !== OV_ALTN) {
+                        setSbField(altnEl, OV_ALTN);
+                    }
+                    if (OV_CI && OV_CI !== 'AUTO') {
+                        var cmEl = document.querySelector('#cruisemode, select[name="cruisemode"], select[formcontrolname="cruisemode"]');
+                        if (cmEl && String(cmEl.value || '').toUpperCase().indexOf('CI') === -1) {
+                            setSbField(cmEl, 'CI');
+                        }
+                        var ciEl = document.querySelector('#civalue, input[name="civalue"], input[formcontrolname="civalue"], #cruisesub, input[name="cruisesub"]');
+                        if (ciEl && String(ciEl.value || '').trim() !== OV_CI) {
+                            setSbField(ciEl, OV_CI);
+                        }
+                    }
+                    if (OV_FL && OV_FL !== 'AUTO') {
+                        var flEl = document.querySelector('#fl, input[name="fl"], input[formcontrolname="fl"]');
+                        if (flEl && String(flEl.value || '').trim() !== OV_FL) {
+                            setSbField(flEl, OV_FL);
+                        }
+                    }
+
+                    var lastClick = window.__sxBgGenClickedTs || 0;
+                    if (lastClick > 0 && (Date.now() - lastClick) < 14000) {
+                        return 'generating_in_flight';
+                    }
+
+                    if (typeof window.check_inputs === 'function' && !window.check_inputs()) {
+                        return 'inputs_not_ready';
+                    }
+
+                    // SimBrief's Generate Flight control is `<div id="options-generate" onclick="submit_ofp()">`
+                    window.__sxBgGenClickedTs = Date.now();
+                    if (typeof window.submit_ofp === 'function') {
+                        window.submit_ofp();
+                        return 'called_submit_ofp:' + origVal + '-' + destVal;
+                    }
+                    if (genEl) {
+                        genEl.click();
+                        return 'clicked_options_generate:' + origVal + '-' + destVal;
+                    }
+                    return 'waiting_trigger';
+                } catch (e) {
+                    return 'err:' + e;
+                }
+            })();
+            """
+                .replace("__TARGET_ORIG__", json.dumps(dep_icao))
+                .replace("__TARGET_DEST__", json.dumps(arr_icao))
+                .replace("__OV_ALTN__", json.dumps(ov_altn))
+                .replace("__OV_CI__", json.dumps(ov_ci))
+                .replace("__OV_FL__", json.dumps(ov_fl))
+            )
+
+            started = time.time()
+            verified_ok = False
+            last_state_log = ""
+            while (time.time() - started) < 45.0:
+                if getattr(self, "_force_closing", False):
+                    return
+                try:
+                    drv_state = bg_win.evaluate_js(driver_js)
+                    if drv_state and str(drv_state) != last_state_log:
+                        last_state_log = str(drv_state)
+                        print(f"[BgSimBrief] Leg {idx + 1} ({dep_icao}-{arr_icao}) state: {last_state_log}")
+                except Exception:
+                    pass
+
+                if auth_err["msg"]:
+                    flight_remote_server.complete_dispatch_rotation_ofp_generation(idx, False, auth_err["msg"])
+                    self._notify_desktop_bg_ofp_failed(idx, auth_err["msg"])
+                    return
+
+                if (time.time() - started) >= 2.8:
+                    cur_meta = self._fetch_live_simbrief_xml_meta()
+                    cur_ts = int(cur_meta.get("time_generated") or 0)
+                    cur_orig = cur_meta.get("orig") or ""
+                    cur_dest = cur_meta.get("dest") or ""
+                    if cur_ts > baseline_ts and cur_orig == dep_icao and cur_dest == arr_icao:
+                        verified_ok = True
+                        break
+                    if briefing_done_evt.is_set():
+                        if not has_account or (cur_orig == dep_icao and cur_dest == arr_icao):
+                            verified_ok = True
+                            break
+
+                briefing_done_evt.wait(0.95)
+
+            if not verified_ok:
+                timeout_msg = f"Timed out waiting for SimBrief OFP ({dep_icao} - {arr_icao}). Check SimBrief login in Scenery X."
+                flight_remote_server.complete_dispatch_rotation_ofp_generation(idx, False, timeout_msg)
+                self._notify_desktop_bg_ofp_failed(idx, timeout_msg)
+                return
+
+            # Refresh Scenery X's active SimBrief OFP cache & Blackbox flight plan immediately
+            ofp_briefing = None
+            try:
+                raw_sb_json = self.fetch_simbrief("")
+                parsed_sb = json.loads(raw_sb_json) if isinstance(raw_sb_json, str) else raw_sb_json
+                if isinstance(parsed_sb, dict) and isinstance(parsed_sb.get("flight"), dict):
+                    ofp_briefing = parsed_sb["flight"].get("ofp_briefing")
+            except Exception:
+                pass
+            try:
+                flight_perf_tracker.get_simbrief_flight_plan(force_refresh=True)
+            except Exception:
+                pass
+
+            msg_ok = f"Leg {idx + 1} ({dep_icao} - {arr_icao}) OFP Active / Ready for Fenix, GSX & GateFinder Import"
+            flight_remote_server.complete_dispatch_rotation_ofp_generation(
+                idx,
+                True,
+                msg_ok,
+                ofp_briefing=ofp_briefing,
+            )
+
+            m_win = self._get_main_pywebview_window()
+            if m_win is not None and not getattr(self, "_force_closing", False):
+                try:
+                    ofp_js_arg = json.dumps(ofp_briefing) if isinstance(ofp_briefing, dict) else "null"
+                    m_win.evaluate_js(f"window.onRemoteRotationOfpGenerated && window.onRemoteRotationOfpGenerated({idx}, {ofp_js_arg})")
+                except Exception:
+                    pass
+        except Exception as e:
+            print(f"[BgSimBrief] Error generating background OFP: {e}")
+            try:
+                import flight_remote_server as _frs
+                err_s = f"SimBrief error: {e}"
+                _frs.complete_dispatch_rotation_ofp_generation(idx, False, err_s)
+                self._notify_desktop_bg_ofp_failed(idx, err_s)
+            except Exception:
+                pass
+        finally:
+            if getattr(self, "_simbrief_bg_window", None) is bg_win:
+                self._simbrief_bg_window = None
+            if bg_win is not None:
+                try:
+                    bg_win.destroy()
+                except Exception:
+                    pass
+
 
 
 
@@ -7525,6 +11743,13 @@ def ensure_single_instance():
         last_error = ctypes.windll.kernel32.GetLastError()
 
         if last_error == ERROR_ALREADY_EXISTS:
+            # If triggered by MSFS exe.xml autostart while SceneryX is already open, exit silently
+            if msfs_lifecycle.SCENERYX_AUTOSTART_ARG in sys.argv:
+                if _SINGLE_INSTANCE_MUTEX:
+                    ctypes.windll.kernel32.CloseHandle(_SINGLE_INSTANCE_MUTEX)
+                    _SINGLE_INSTANCE_MUTEX = None
+                return False
+
             # 1. Bring already running SceneryX window to front and restore if minimized
             hwnd = ctypes.windll.user32.FindWindowW(None, "SceneryX")
             if hwnd:
@@ -7566,6 +11791,10 @@ def main():
             api.restore_original_user_cfg()
             print("[SceneryX CLI] 3/3 Removing in-game toolbar panel from Community folder...", flush=True)
             api.uninstall_ingame_panel()
+            try:
+                msfs_lifecycle.sync_msfs_exe_xml(enable=False)
+            except Exception as _ex:
+                print(f"[SceneryX CLI] exe.xml cleanup notice: {_ex}", flush=True)
             print("[SceneryX CLI] Rollback finished successfully! Stock MSFS defaults restored.", flush=True)
         except Exception as e:
             print(f"[SceneryX CLI] Error during rollback: {e}", flush=True)
@@ -7576,8 +11805,8 @@ def main():
         try:
             appdata_dir = os.path.join(os.environ.get('APPDATA', ''), 'SceneryX')
             has_existing = os.path.exists(os.path.join(appdata_dir, 'settings.json'))
-            flight_rig_optimizer.generate_default_rig_profiles(preserve_active=has_existing, missing_only=has_existing)
-            flight_rig_optimizer.sync_hardware_profile_on_boot()
+            flight_rig_optimizer.generate_default_rig_profiles(preserve_active=has_existing, missing_only=has_existing, apply_to_disk=False)
+            flight_rig_optimizer.sync_hardware_profile_on_boot(apply_to_user_cfg=False)
             print("[SceneryX CLI] Standard profiles successfully generated.", flush=True)
         except Exception as e:
             print(f"[SceneryX CLI] Profile generation error: {e}", flush=True)
@@ -7638,10 +11867,15 @@ def main():
     except Exception as e:
         print(f"[Sanitize] Startup check warning: {e}")
 
-    # Continuous hardware refresh & active graphics profile synchronization on every boot
+    # Recover any pending or orphaned scenery isolation from a previous session / crash (if MSFS is closed)
     try:
-        flight_rig_optimizer.sync_hardware_profile_on_boot()
-        flight_rig_optimizer.ensure_active_profile_applied()
+        api.check_startup_orphaned_isolation()
+    except Exception as e:
+        print(f"[AutoRestore] Startup recovery warning: {e}")
+
+    # Read-only hardware refresh on startup (never overwrites UserCfg.opt automatically)
+    try:
+        flight_rig_optimizer.sync_hardware_profile_on_boot(apply_to_user_cfg=False)
     except Exception as e:
         print(f"[Optimizer] Startup hardware/profile sync warning: {e}")
 
@@ -7663,6 +11897,29 @@ def main():
                     break
         except Exception as e:
             print(f"[InGamePanel] Startup auto-refresh notice: {e}")
+
+    # Keep MSFS exe.xml Path self-healed on frozen startup if user enabled Launch with MSFS
+    if getattr(sys, "frozen", False):
+        try:
+            st_boot = get_settings()
+            if bool(st_boot.get("launch_with_msfs", False)):
+                msfs_lifecycle.sync_msfs_exe_xml(enable=True)
+        except Exception as e:
+            print(f"[Lifecycle] Startup exe.xml refresh notice: {e}")
+
+    # Start Simulator Lifecycle Monitor:
+    # - Triggers pending_auto_restore after MSFS RUNNING -> STOPPED (+2.5s file-lock grace delay)
+    # - Auto-closes Scenery X only when `close_with_msfs` is ON
+    lifecycle_monitor = msfs_lifecycle.SimulatorLifecycleMonitor(
+        is_sim_running_fn=api._is_sim_running_guard,
+        get_close_setting_fn=lambda: bool(get_settings().get("close_with_msfs", False)),
+        on_graceful_exit_fn=api.graceful_auto_close_after_msfs,
+        poll_interval_sec=3.0,
+        on_sim_stopped_fn=api.on_msfs_stopped_cleanup,
+        stop_settle_delay_sec=2.5,
+    )
+    api._lifecycle_monitor = lifecycle_monitor
+    lifecycle_monitor.start()
 
     # 1. Main Application Window (Master window, initialized hidden during splash phase)
     window = webview.create_window(
@@ -7733,6 +11990,20 @@ def main():
                     tray_icon.stop()
                 except Exception:
                     pass
+            sb_child = getattr(api, "_simbrief_child_window", None)
+            api._simbrief_child_window = None
+            if sb_child is not None:
+                try:
+                    sb_child.destroy()
+                except Exception:
+                    pass
+            sb_bg = getattr(api, "_simbrief_bg_window", None)
+            api._simbrief_bg_window = None
+            if sb_bg is not None:
+                try:
+                    sb_bg.destroy()
+                except Exception:
+                    pass
             try:
                 import flight_perf_tracker
                 if flight_perf_tracker.BLACKBOX.is_running:
@@ -7756,6 +12027,40 @@ def main():
                 print(f"[Tray] Hide window error: {e}")
             return False
 
+        # Intercept close (X) whenever an uncompleted rotation is in progress -> Flat Matte Exit Guard Modal
+        try:
+            import flight_remote_server
+            rot_guard = flight_remote_server.get_active_uncompleted_rotation_summary()
+            if isinstance(rot_guard, dict) and rot_guard.get("has_active_rotation"):
+                import threading
+                payload_js = json.dumps(rot_guard, ensure_ascii=False)
+                threading.Timer(
+                    0.05,
+                    lambda: window.evaluate_js(f"window.promptRotationExitGuardModal && window.promptRotationExitGuardModal({payload_js})")
+                ).start()
+                return False
+        except Exception as rg_err:
+            print(f"[ExitGuard] Active rotation check notice: {rg_err}")
+
+        sim_running = False
+        try:
+            sim_running = bool(api._is_sim_running_guard())
+        except Exception:
+            sim_running = False
+
+        iso_info = api._get_active_isolation_info()
+        if sim_running:
+            # Case B: MSFS IS RUNNING — never mutate scenery folders; show flat matte confirmation modal
+            has_iso_js = 'true' if iso_info["has_any_isolation"] else 'false'
+            iso_cnt_js = int(iso_info["disabled_count"] or 0)
+            import threading
+            threading.Timer(
+                0.05,
+                lambda: window.evaluate_js(f"window.promptClosingSimRunning && window.promptClosingSimRunning({has_iso_js}, {iso_cnt_js})")
+            ).start()
+            return False
+
+        # Case A: MSFS is NOT running
         try:
             import flight_perf_tracker
             if flight_perf_tracker.BLACKBOX.is_running:
@@ -7765,26 +12070,15 @@ def main():
         except Exception:
             pass
 
-        fm = st.get('flight_mode', {})
-        if isinstance(fm, dict) and fm.get('active'):
-            import threading
-            threading.Timer(0.05, lambda: window.evaluate_js('promptClosingFlightMode()')).start()
-            return False
-
-        if tray_icon:
+        # Silent automatic scenery restore before terminating (zero popups!)
+        if iso_info["has_any_isolation"] or iso_info["pending_auto_restore"]:
             try:
-                tray_icon.stop()
-            except Exception:
-                pass
-        try:
-            flight_rig_optimizer.ensure_active_profile_applied()
-        except Exception as e:
-            print(f"[Optimizer] Closing active profile sync notice: {e}")
-        try:
-            import flight_remote_server
-            flight_remote_server.stop_remote_server()
-        except Exception:
-            pass
+                api._perform_silent_auto_restore(reason="app_exit", skip_rescan=True)
+            except Exception as ar_err:
+                print(f"[AutoRestore] Silent exit restore warning: {ar_err}")
+
+        api._force_closing = True
+        api._shutdown_child_windows_and_services()
         return True
 
     window.events.closing += on_closing
@@ -7793,6 +12087,8 @@ def main():
     if not IS_LITE:
         try:
             import flight_remote_server
+            flight_remote_server.load_persisted_active_rotation_if_any()
+            flight_remote_server.set_dispatch_bg_ofp_callback(api._run_background_rotation_leg_ofp)
             flight_remote_server.start_remote_server()
         except Exception as e:
             print(f"[RemoteServer] Startup error: {e}")
@@ -7820,6 +12116,24 @@ def main():
                 bring_window_to_front("SceneryX")
 
             def on_tray_quit(icon, item):
+                sim_running = False
+                try:
+                    sim_running = bool(api._is_sim_running_guard())
+                except Exception:
+                    sim_running = False
+
+                iso_info = api._get_active_isolation_info()
+                if sim_running:
+                    on_tray_show(icon, item)
+                    has_iso_js = 'true' if iso_info["has_any_isolation"] else 'false'
+                    iso_cnt_js = int(iso_info["disabled_count"] or 0)
+                    import threading
+                    threading.Timer(
+                        0.1,
+                        lambda: window.evaluate_js(f"window.promptClosingSimRunning && window.promptClosingSimRunning({has_iso_js}, {iso_cnt_js})")
+                    ).start()
+                    return
+
                 try:
                     import flight_perf_tracker
                     if flight_perf_tracker.BLACKBOX.is_running:
@@ -7829,15 +12143,16 @@ def main():
                         return
                 except Exception:
                     pass
+
+                if iso_info["has_any_isolation"] or iso_info["pending_auto_restore"]:
+                    try:
+                        api._perform_silent_auto_restore(reason="tray_quit", skip_rescan=True)
+                    except Exception as ar_err:
+                        print(f"[AutoRestore] Tray quit silent restore warning: {ar_err}")
+
                 try:
                     api._force_closing = True
-                    if icon:
-                        icon.stop()
-                except Exception:
-                    pass
-                try:
-                    import flight_remote_server
-                    flight_remote_server.stop_remote_server()
+                    api._shutdown_child_windows_and_services()
                 except Exception:
                     pass
                 try:

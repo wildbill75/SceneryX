@@ -1,5 +1,5 @@
 /**
- * SceneryX — Production Design System & UI Component Tokens
+ * SceneryX | Production Design System & UI Component Tokens
  * Brand Identity: Sidestick Priority
  * Architecture: High-End Aviation Instrumentation meets Modern Desktop Ergonomics
  */
@@ -31,12 +31,12 @@
   --sx-border-input: #2D3A54;
   --sx-border-focus: #00A8FF;
 
-  /* Primary Interactive Accent (Electric Aviation Cyan ONLY) */
-  --sx-accent-primary: #00A8FF;
+  /* Primary Interactive Accent (Solid Matte Aviation Blue) */
+  --sx-accent-primary: #0EA5E9;
   --sx-accent-hover: #38BDF8;
-  --sx-accent-muted: rgba(0, 168, 255, 0.15);
-  --sx-accent-glow: 0 0 16px rgba(0, 168, 255, 0.35);
-  --sx-accent-ring: rgba(0, 168, 255, 0.45);
+  --sx-accent-muted: #162436;
+  --sx-accent-glow: none;
+  --sx-accent-ring: #0284C7;
 
   /* Status Badges: Standardized to 3 tokens max */
   --sx-status-success: #10B981; /* Emerald: Success / Active / Connected */
@@ -49,10 +49,10 @@
   --sx-text-tertiary: #64748B;  /* Micro Tooltips / Hints / Explanations */
   --sx-text-inverted: #0B0D11;
   
-  /* Shadows & Elevation */
-  --sx-shadow-card: 0 4px 14px rgba(0, 0, 0, 0.45);
-  --sx-shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.55);
-  --sx-shadow-modal: 0 20px 48px rgba(0, 0, 0, 0.75), 0 0 0 1px #1E2638;
+  /* Strict Flat Matte Elevation (Zero Glow / Zero Frosted Shadows) */
+  --sx-shadow-card: none;
+  --sx-shadow-card-hover: none;
+  --sx-shadow-modal: none;
 
   /* ==========================================================================
      2. TYPOGRAPHY & SPACING TOKENS
@@ -101,18 +101,18 @@
   color: var(--sx-text-primary);
 }
 
-/* Base Elevated Card */
+/* Base Matte Card */
 .sx-card {
   background-color: var(--sx-surface-card);
   border: 1px solid var(--sx-border-card);
-  border-radius: var(--sx-radius-xl);
-  box-shadow: var(--sx-shadow-card);
-  transition: all 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  border-radius: var(--sx-radius-lg);
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .sx-card:hover {
   border-color: var(--sx-border-hover);
-  box-shadow: var(--sx-shadow-card-hover);
+  box-shadow: none;
 }
 
 /* Primary CTA Button */
@@ -129,22 +129,23 @@
   text-transform: uppercase;
   color: var(--sx-text-inverted);
   background: var(--sx-accent-primary);
-  border: 1px solid transparent;
-  border-radius: var(--sx-radius-lg);
+  border: 1px solid var(--sx-accent-primary);
+  border-radius: var(--sx-radius-md);
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(0, 168, 255, 0.25);
-  transition: all 150ms ease;
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
   user-select: none;
 }
 
 .sx-btn-primary:hover:not(:disabled) {
   background: var(--sx-accent-hover);
-  box-shadow: var(--sx-accent-glow);
-  transform: translateY(-1px);
+  border-color: var(--sx-accent-hover);
+  box-shadow: none;
 }
 
 .sx-btn-primary:active:not(:disabled) {
-  transform: translateY(0px) scale(0.98);
+  background: #0284C7;
+  border-color: #0284C7;
 }
 
 .sx-btn-primary:disabled {
@@ -231,13 +232,13 @@
 
 .sx-beacon-live {
   background-color: var(--sx-status-success);
-  box-shadow: 0 0 8px var(--sx-status-success);
+  box-shadow: none;
   animation: sx-pulse 2s infinite ease-in-out;
 }
 
 .sx-beacon-standby {
   background-color: var(--sx-status-warning);
-  box-shadow: 0 0 6px var(--sx-status-warning);
+  box-shadow: none;
 }
 
 @keyframes sx-pulse {
@@ -250,8 +251,8 @@
   display: inline-flex;
   background-color: var(--sx-surface-input);
   border: 1px solid var(--sx-border-card);
-  border-radius: var(--sx-radius-lg);
-  padding: 3px;
+  border-radius: var(--sx-radius-md);
+  padding: 2px;
   gap: 2px;
   user-select: none;
 }
@@ -267,22 +268,22 @@
   letter-spacing: 0.03em;
   text-transform: uppercase;
   color: var(--sx-text-secondary);
-  border-radius: var(--sx-radius-md);
+  border-radius: var(--sx-radius-sm);
   border: 0;
   background: transparent;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .sx-segmented-item:hover:not(.active) {
   color: var(--sx-text-primary);
-  background: rgba(255, 255, 255, 0.04);
+  background: #1E293B;
 }
 
 .sx-segmented-item.active {
   background-color: var(--sx-accent-primary);
   color: var(--sx-text-inverted);
-  box-shadow: 0 1px 6px rgba(0, 168, 255, 0.35);
+  box-shadow: none;
 }
 
 /* Custom Toggle Switch */
@@ -319,7 +320,7 @@
   background-color: #FFFFFF;
   transition: 180ms cubic-bezier(0.16, 1, 0.3, 1);
   border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.4);
+  box-shadow: none;
 }
 
 .sx-switch input:checked + .sx-switch-slider {
@@ -327,7 +328,7 @@
 }
 
 .sx-switch input:focus + .sx-switch-slider {
-  box-shadow: 0 0 0 2px var(--sx-accent-ring);
+  box-shadow: none;
 }
 
 .sx-switch input:checked + .sx-switch-slider:before {
@@ -341,7 +342,7 @@
 }
 
 /* ==========================================================================
-   SCENERY X v1.2.0 — FLAT UTILITARIAN COMPONENTS (SIMBRIEF & LOADOUTS)
+   SCENERY X v1.2.0 | FLAT UTILITARIAN COMPONENTS (SIMBRIEF & LOADOUTS)
    STRICT COMPLIANCE: NO ICONS, NO GRADIENTS, NO GLASSMORPHISM, NO SHADOWS
    ========================================================================== */
 
@@ -370,7 +371,7 @@
   background-image: none !important;
 }
 
-/* Strict Category Color Tokens — 100% SOLID FLAT ("EN APLAT", ZERO GLASS FX) */
+/* Strict Category Color Tokens | 100% SOLID FLAT ("EN APLAT", ZERO GLASS FX) */
 .sx-cat-payware {
   background-color: #9333EA !important;
   color: #FFFFFF !important;
@@ -399,7 +400,7 @@
   box-shadow: none !important;
 }
 
-/* Strict Audit Status Tokens — 100% SOLID FLAT ("EN APLAT", ZERO GLASS FX) */
+/* Strict Audit Status Tokens | 100% SOLID FLAT ("EN APLAT", ZERO GLASS FX) */
 .sx-status-ok {
   background-color: #10B981 !important;
   color: #0B0D11 !important;
@@ -475,8 +476,41 @@
 }
 
 /* ==========================================================================
-   FIX #3: FLAT ENFORCEMENT FOR OPTIMIZER & FLAT COMPONENTS
+   GLOBAL FLAT MATTE AVIONICS ENFORCEMENT (ZERO GLASS / ZERO BLUR / ZERO GLOW)
+   GOLD STANDARD: MAP DISPLAY FILTERS POPOVER
    ========================================================================== */
+.sx-flat-surface,
+.sx-flat-card,
+.sx-flat-well,
+.sx-btn-flat,
+.sceneryx-modal,
+.floating-window,
+.dispatch-popover-panel,
+#bottom-map-toolbar,
+#map-projection-switcher,
+#day-night-time-panel,
+#globe-zoom-controls,
+#classic-flight-ops-panel,
+#header-hero-stats .stat-pill,
+#active-isolation-nav-pill,
+#conflict-nav-pill,
+#sx-global-hover-tooltip,
+.sx-dispatch-map-tooltip,
+.leaflet-popup-content-wrapper,
+.leaflet-tooltip.custom-dark-tooltip,
+#sceneryx-toast,
+#float-win-unified-optimizer,
+#float-win-unified-optimizer *,
+#float-win-dispatch,
+#float-win-dispatch *,
+#float-win-hangar,
+#float-win-hangar * {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
 .sx-flat-surface,
 .sx-flat-card,
 .sx-flat-well,
@@ -484,10 +518,6 @@
 #float-win-unified-optimizer,
 #float-win-unified-optimizer * {
   background-image: none !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
 }
 
 /* ==========================================================================
@@ -539,7 +569,7 @@
 }
 
 /* ==========================================================================
-   SCENERY & ROUTE OPTIMIZER — DOCK & DRAWER ARCHITECTURE (STRICT FLAT)
+   SCENERY & ROUTE OPTIMIZER | DOCK & DRAWER ARCHITECTURE (STRICT FLAT)
    NO ICONS, NO GRADIENTS, NO GLASSMORPHISM, NO DROP-SHADOWS
    ========================================================================== */
 
@@ -723,6 +753,455 @@
   padding: 14px 16px;
   background-color: #12161F;
 }
+
+/* My Hangar Typography & Logo Scale (Zero Tailwind JIT FOUC) */
+#hangar-selected-ac-title {
+  font-size: 21px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: #FFFFFF;
+}
+
+.hangar-airline-logo-box {
+  width: 64px;
+  height: 30px;
+}
+
+.hangar-airline-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+/* Global Dark Native <select> / <option> / <optgroup> Enforcement (WebView2 Windows) */
+:root,
+select {
+  color-scheme: dark;
+}
+
+select option {
+  background-color: #0F172A;
+  color: #F1F5F9;
+}
+
+select optgroup {
+  background-color: #0B1120;
+  color: #38BDF8;
+  font-weight: 700;
+}
+
+/* ============================================================================
+   SCENERY X 2.0 | MINI-BATCH 16C FLAT MATTE TELEMETRY HUB & DIAGNOSTIC BRIEFING
+   (100% Solid Opaque Hex Surfaces, Crisp Radii, No Blur, No Frosted Cards)
+   ============================================================================ */
+.sx-16c-action-btn {
+  background-color: #0F172A;
+  border: 1px solid #2D3A54;
+  border-radius: 6px;
+  color: #CBD5E1;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  padding: 4px 9px;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  white-space: nowrap;
+}
+.sx-16c-action-btn:hover {
+  background-color: #1E293B;
+  border-color: #38BDF8;
+  color: #F8FAFC;
+}
+.sx-16c-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.sx-16c-hub-list {
+  background-color: #0B1120;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+.sx-16c-hub-row {
+  display: grid;
+  grid-template-columns: 92px minmax(92px, 1fr) minmax(88px, 1fr) 88px 92px 86px;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid #1E293B;
+  font-size: 11px;
+  color: #CBD5E1;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.sx-16c-hub-row:last-child {
+  border-bottom: none;
+}
+.sx-16c-hub-row:hover {
+  background-color: #111827;
+}
+.sx-16c-hub-head {
+  display: grid;
+  grid-template-columns: 92px minmax(92px, 1fr) minmax(88px, 1fr) 88px 92px 86px;
+  gap: 8px;
+  padding: 6px 10px;
+  background-color: #0F172A;
+  border-bottom: 1px solid #1E293B;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: #64748B;
+}
+.sx-16c-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  border: 1px solid #334155;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sx-16c-pill-optimal { background-color: #1E293B; color: #10B981; border-color: #334155; }
+.sx-16c-pill-high    { background-color: #1E293B; color: #F59E0B; border-color: #334155; }
+.sx-16c-pill-critical{ background-color: #1E293B; color: #F87171; border-color: #334155; }
+.sx-16c-pill-medium  { background-color: #1E293B; color: #38BDF8; border-color: #334155; }
+
+.sx-16c-open-btn {
+  background-color: #0F172A;
+  border: 1px solid #2D3A54;
+  border-radius: 4px;
+  color: #38BDF8;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 4px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  text-align: center;
+}
+.sx-16c-open-btn:hover {
+  background-color: #1E293B;
+  border-color: #38BDF8;
+  color: #F8FAFC;
+}
+
+.sx-16c-ab-list {
+  background-color: #0B1120;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  max-height: 185px;
+  overflow-y: auto;
+}
+.sx-16c-ab-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #1E293B;
+}
+.sx-16c-ab-row:last-child {
+  border-bottom: none;
+}
+.sx-16c-ab-row-quarantined {
+  background-color: #111827;
+}
+.sx-16c-ab-btn-disable {
+  background-color: #1E293B;
+  border: 1px solid #334155;
+  border-radius: 5px;
+  color: #F59E0B;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sx-16c-ab-btn-disable:hover:not(:disabled) {
+  background-color: #334155;
+  border-color: #475569;
+  color: #FCD34D;
+}
+.sx-16c-ab-btn-enable {
+  background-color: #059669;
+  border: 1px solid #059669;
+  border-radius: 5px;
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  padding: 5px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.sx-16c-ab-btn-enable:hover:not(:disabled) {
+  background-color: #047857;
+  border-color: #047857;
+  color: #FFFFFF;
+}
+.sx-16c-ab-btn-disable:disabled,
+.sx-16c-ab-btn-enable:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* In-App Report Viewer 16C / 16E Minimalist Flat Matte Phase Strip, Verdicts & Accordions */
+.sx-16c-phase-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.sx-16c-phase-card {
+  background-color: #0F172A;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sx-16c-verdict-card {
+  background-color: #0F172A;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.sx-16c-verdict-fix {
+  background-color: #0B1120;
+  border: 1px solid #1E293B;
+  border-radius: 5px;
+  padding: 8px 11px;
+}
+.sx-16e-acc {
+  background-color: #0F172A;
+  border: 1px solid #1E293B;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.sx-16e-acc > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  padding: 10px 14px;
+  background-color: #111827;
+  color: #CBD5E1;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid transparent;
+}
+.sx-16e-acc > summary::-webkit-details-marker {
+  display: none;
+}
+.sx-16e-acc > summary:hover {
+  background-color: #1E293B;
+  color: #F8FAFC;
+}
+.sx-16e-acc[open] > summary {
+  border-bottom-color: #1E293B;
+  color: #38BDF8;
+}
+.sx-16e-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 4px;
+  border: 1px solid #1E293B;
+  background-color: #0B1120;
+  font-size: 11px;
+  font-weight: 600;
+  color: #CBD5E1;
+}
+
+/* ============================================================================
+   SCENERY X 2.0 | MINI-BATCH 15O CENTERED REROLL COMBO & 6-ZONE SLOT REELS
+   (100% Solid Opaque Flat Matte Hex, GPU Transform Reels, Zero Layout Shift)
+   ============================================================================ */
+.sx-dispatch-reroll-combo {
+  display: inline-flex;
+  align-items: stretch;
+  justify-content: center;
+  height: 28px;
+}
+.sx-dispatch-reroll-combo.hidden {
+  display: none !important;
+}
+.sx-dispatch-reroll-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background-color: #0284C7;
+  color: #F8FAFC;
+  font-family: var(--sx-font-sans, "Plus Jakarta Sans", sans-serif);
+  font-weight: 800;
+  font-size: 11.5px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  padding: 5px 12px;
+  border: none;
+  border-radius: 5px 0 0 5px;
+  cursor: pointer;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+.sx-dispatch-reroll-btn:hover:not(:disabled) {
+  background-color: #0369A1;
+}
+.sx-dispatch-reroll-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+@keyframes sxRerollIconSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+.sx-dispatch-reroll-btn.is-spinning .sx-dispatch-reroll-svg {
+  animation: sxRerollIconSpin 620ms linear infinite;
+}
+.sx-dispatch-leg-count-select {
+  background-color: #131C2B;
+  border: 1px solid #0284C7;
+  border-left: 1px solid #0B1120;
+  border-radius: 0 5px 5px 0;
+  color: #F8FAFC;
+  font-family: var(--sx-font-mono, "JetBrains Mono", monospace);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.3px;
+  padding: 4px 9px;
+  cursor: pointer;
+  outline: none;
+  line-height: 1;
+  color-scheme: dark;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.sx-dispatch-leg-count-select:hover:not(:disabled),
+.sx-dispatch-leg-count-select:focus:not(:disabled) {
+  background-color: #1E293B;
+  border-color: #38BDF8;
+}
+.sx-dispatch-leg-count-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* 6-Zone Independent Ease-In-Out Slot-Machine Reel Engine */
+.sx-slot-viewport,
+#float-win-dispatch .sx-boarding-select.sx-slot-viewport {
+  overflow: hidden !important;
+  position: relative !important;
+}
+.sx-slot-mask {
+  position: absolute !important;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden !important;
+  z-index: 6;
+  pointer-events: none;
+  display: block;
+  border-radius: inherit;
+}
+.sx-slot-mask-card {
+  background-color: #131C2B;
+}
+.sx-slot-mask-stage {
+  background-color: #0F172A;
+}
+.sx-slot-track {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+.sx-slot-frame {
+  width: 100%;
+  flex-shrink: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+.sx-slot-edge-top,
+.sx-slot-edge-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  pointer-events: none;
+  z-index: 6;
+}
+.sx-slot-edge-top {
+  top: 0;
+}
+.sx-slot-edge-bottom {
+  bottom: 0;
+}
+.sx-slot-edge-card.sx-slot-edge-top {
+  background: transparent;
+}
+.sx-slot-edge-card.sx-slot-edge-bottom {
+  background: transparent;
+}
+.sx-slot-edge-stage.sx-slot-edge-top {
+  background: transparent;
+}
+.sx-slot-edge-stage.sx-slot-edge-bottom {
+  background: transparent;
+}
+@keyframes sxLegStripSettle {
+  0% { opacity: 0.55; transform: translateY(-2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.sx-leg-strip-settling {
+  animation: sxLegStripSettle 280ms ease-out forwards;
+}
+
+/* ============================================================================
+   MINI-BATCH 15O-2: FLAT MATTE DIRECTIONAL CHEVRON FOR RECIPROCAL ROTATION ARCS
+   ============================================================================ */
+.sx-rot-chevron-icon {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  pointer-events: none !important;
+  overflow: visible !important;
+}
+
+
+
+
 
 
 

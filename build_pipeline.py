@@ -231,7 +231,7 @@ def kill_running_sceneryx_instances():
             f"Where-Object {{ $_.Path -and $_.Path.StartsWith('{BUILD_DIR}', [System.StringComparison]::OrdinalIgnoreCase) }} | "
             f"Stop-Process -Force -ErrorAction SilentlyContinue"
         )
-        subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True)
+        subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, encoding="utf-8", errors="replace")
         time.sleep(0.5)
     except Exception:
         pass
@@ -297,9 +297,11 @@ def main():
             f"--workpath={TEMP_WORK_DIR}",
             f"--specpath={TEMP_WORK_DIR}",
             f"--add-data={os.path.join(BASE_DIR, 'airports.json')};.",
+            f"--add-data={os.path.join(BASE_DIR, 'airlines_2026.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'airport_airlines.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'airport_routes.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'airport_runways.json')};.",
+            f"--add-data={os.path.join(BASE_DIR, 'airport_runway_thresholds.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'installed_airports.json')};.",
             f"--add-data={ICON_PATH};.",
             f"--add-data={os.path.join(BASE_DIR, 'web')};web",
@@ -309,6 +311,16 @@ def main():
             "--collect-all=SimConnect",
             "--collect-all=pystray",
             "--collect-all=PIL",
+            "--hidden-import=logbook_db",
+            "--hidden-import=msfs_lifecycle",
+            "--hidden-import=sqlite3",
+            "--hidden-import=challenging_airports",
+            "--hidden-import=flight_points_engine",
+            "--hidden-import=pilot_badges_engine",
+            "--hidden-import=leaderboard_sync",
+            "--hidden-import=benchmark_analyzer",
+            "--hidden-import=telemetry_radar",
+            "--hidden-import=benchmark_report",
             os.path.join(BASE_DIR, "main.py")
         ]
 

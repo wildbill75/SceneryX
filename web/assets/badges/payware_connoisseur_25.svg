@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+<!-- Crowned ATC Control Tower Crest: Addon Connoisseur (25 Payware) -->
+        <path d="M12,12 L32,5 L52,12 L52,38 L32,58 L12,38 Z" fill="#172438" stroke="#E2E8F0" stroke-width="2.2" stroke-linejoin="round"/>
+        <path d="M16,15 L32,10 L48,15 L48,36 L32,52 L16,36 Z" fill="#0B1320"/>
+        <!-- Crown above tower -->
+        <polygon points="23,20 26,14 32,18 38,14 41,20" fill="#FCD34D"/>
+        <!-- ATC Tower Cab & Shaft -->
+        <polygon points="21,23 43,23 39,31 25,31" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.5" stroke-linejoin="round"/>
+        <rect x="28" y="31" width="8" height="15" fill="#CBD5E1"/>
+        <line x1="23" y1="46" x2="41" y2="46" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+</svg>
