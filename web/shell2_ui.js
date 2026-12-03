@@ -229,84 +229,338 @@
     };
 
     // -------------------------------------------------------------------------
-    // 4. TOP-LEFT 1-CLICK FILTER CHIP BAR SYNC
+    // 4. TOP-LEFT 1-CLICK FILTER CHIP BAR & MULTI-SELECT ADVANCED FILTERS
     // -------------------------------------------------------------------------
+    const REGION_LABELS = {
+        weurope: 'Western Europe',
+        eeurope: 'Eastern Europe',
+        namerica: 'North America',
+        camerica_caribbean: 'Central America & Caribbean',
+        samerica: 'South America',
+        asia: 'Asia',
+        middleeast: 'Middle East',
+        nafrica: 'North Africa',
+        ssafrica: 'Sub-Saharan Africa',
+        oceania: 'Oceania',
+        pacific: 'Pacific Ocean'
+    };
+
+    function getBridgeState() {
+        if (window.sxFilterBridge && typeof window.sxFilterBridge.getState === 'function') {
+            return window.sxFilterBridge.getState();
+        }
+        return {
+            pricing: ['Payware', 'Freeware / Flightsim.to', 'Asobo'],
+            sources: ['Community', 'Marketplace', 'Official'],
+            types: ['International', 'Regional', 'General Aviation', 'Heli / Water'],
+            regions: [],
+            gsx: 'all',
+            minRating: 0,
+            allPricing: ['Payware', 'Freeware / Flightsim.to', 'Asobo', 'Default'],
+            defaultPricing: ['Payware', 'Freeware / Flightsim.to', 'Asobo'],
+            allSources: ['Community', 'Marketplace', 'Official'],
+            allTypes: ['International', 'Regional', 'General Aviation', 'Heli / Water'],
+            allRegions: Object.keys(REGION_LABELS)
+        };
+    }
+
+    function isSameSetValues(arrA, arrB) {
+        if (!Array.isArray(arrA) || !Array.isArray(arrB)) return false;
+        if (arrA.length !== arrB.length) return false;
+        const s = new Set(arrA);
+        return arrB.every(function (v) { return s.has(v); });
+    }
+
+    window.sxShell2ClickPricing = function (key, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        const isAdditive = !!(event && (event.shiftKey || event.ctrlKey || event.metaKey));
+
+        if (key === 'all') {
+            window.sxFilterBridge.setPricing(st.allPricing);
+            window.sxShell2SyncFilterChips();
+            return;
+        }
+
+        if (isAdditive) {
+            const next = new Set(st.pricing);
+            if (next.has(key)) {
+                next.delete(key);
+                if (next.size === 0) {
+                    window.sxFilterBridge.setPricing(st.defaultPricing);
+                } else {
+                    window.sxFilterBridge.setPricing(Array.from(next));
+                }
+            } else {
+                next.add(key);
+                window.sxFilterBridge.setPricing(Array.from(next));
+            }
+        } else {
+            if (st.pricing.length === 1 && st.pricing[0] === key) {
+                window.sxFilterBridge.setPricing(st.defaultPricing);
+            } else {
+                window.sxFilterBridge.setPricing([key]);
+            }
+        }
+        window.sxShell2SyncFilterChips();
+    };
+
     window.sxShell2ToggleFilterPopover = function (event) {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
         const pop = document.getElementById('sx-map-filter-popover');
         if (!pop) return;
-        pop.classList.toggle('hidden');
+        const willShow = pop.classList.contains('hidden');
+        pop.classList.toggle('hidden', !willShow);
+        if (!willShow) {
+            const regMenu = document.getElementById('sx-region-dropdown-menu');
+            const regChev = document.getElementById('sx-region-dropdown-chevron');
+            if (regMenu) regMenu.classList.add('hidden');
+            if (regChev) regChev.style.transform = 'rotate(0deg)';
+        }
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ToggleRegionMenu = function (event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        const menu = document.getElementById('sx-region-dropdown-menu');
+        const chev = document.getElementById('sx-region-dropdown-chevron');
+        if (!menu) return;
+        const willOpen = menu.classList.contains('hidden');
+        menu.classList.toggle('hidden', !willOpen);
+        if (chev) chev.style.transform = willOpen ? 'rotate(180deg)' : 'rotate(0deg)';
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ToggleRegionCheck = function (regionKey, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        if (regionKey === 'all') {
+            window.sxFilterBridge.toggleRegion('all', false);
+        } else {
+            // Checkboxes always add/remove cumulatively so user can tick multiple regions in 1 click
+            window.sxFilterBridge.toggleRegion(regionKey, true);
+        }
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ClickType = function (key, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        const isAdditive = !!(event && (event.shiftKey || event.ctrlKey || event.metaKey));
+        const allSelected = st.types.length === st.allTypes.length;
+
+        if (key === 'all') {
+            window.sxFilterBridge.setTypes(st.allTypes);
+            window.sxShell2SyncFilterChips();
+            return;
+        }
+        if (isAdditive) {
+            if (allSelected) {
+                window.sxFilterBridge.setTypes([key]);
+            } else {
+                const next = new Set(st.types);
+                if (next.has(key)) {
+                    next.delete(key);
+                    window.sxFilterBridge.setTypes(next.size === 0 ? st.allTypes : Array.from(next));
+                } else {
+                    next.add(key);
+                    window.sxFilterBridge.setTypes(Array.from(next));
+                }
+            }
+        } else {
+            if (st.types.length === 1 && st.types[0] === key) {
+                window.sxFilterBridge.setTypes(st.allTypes);
+            } else {
+                window.sxFilterBridge.setTypes([key]);
+            }
+        }
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ClickSource = function (key, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        const isAdditive = !!(event && (event.shiftKey || event.ctrlKey || event.metaKey));
+        const allSelected = st.sources.length === st.allSources.length;
+
+        if (key === 'all') {
+            window.sxFilterBridge.setSources(st.allSources);
+            window.sxShell2SyncFilterChips();
+            return;
+        }
+        if (isAdditive) {
+            if (allSelected) {
+                window.sxFilterBridge.setSources([key]);
+            } else {
+                const next = new Set(st.sources);
+                if (next.has(key)) {
+                    next.delete(key);
+                    window.sxFilterBridge.setSources(next.size === 0 ? st.allSources : Array.from(next));
+                } else {
+                    next.add(key);
+                    window.sxFilterBridge.setSources(Array.from(next));
+                }
+            }
+        } else {
+            if (st.sources.length === 1 && st.sources[0] === key) {
+                window.sxFilterBridge.setSources(st.allSources);
+            } else {
+                window.sxFilterBridge.setSources([key]);
+            }
+        }
         window.sxShell2SyncFilterChips();
     };
 
     window.sxShell2ToggleGsxChip = function (event) {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-        const cur = (typeof currentGsxFilter !== 'undefined') ? currentGsxFilter : 'all';
-        const next = (cur === 'with') ? 'all' : 'with';
-        if (typeof window.classicSetGsx === 'function') {
-            window.classicSetGsx(next, event);
-        }
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        window.sxFilterBridge.setGsx(st.gsx === 'with' ? 'all' : 'with');
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ClickGsx = function (val, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        const next = (val !== 'all' && st.gsx === val) ? 'all' : val;
+        window.sxFilterBridge.setGsx(next);
+        window.sxShell2SyncFilterChips();
+    };
+
+    window.sxShell2ClickRating = function (val, event) {
+        if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+        if (!window.sxFilterBridge) return;
+        const st = getBridgeState();
+        const num = Number(val) || 0;
+        const next = (num > 0 && st.minRating === num) ? 0 : num;
+        window.sxFilterBridge.setMinRating(next);
         window.sxShell2SyncFilterChips();
     };
 
     window.sxShell2ResetFilters = function (event) {
         if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-        if (typeof window.resetAllFiltersToDefault === 'function') {
+        if (window.sxFilterBridge && typeof window.sxFilterBridge.resetAll === 'function') {
+            window.sxFilterBridge.resetAll();
+        } else if (typeof window.resetAllFiltersToDefault === 'function') {
             window.resetAllFiltersToDefault();
         }
-        const regSel = document.getElementById('sx-filter-region-select');
-        const srcSel = document.getElementById('sx-filter-source-select');
-        const ratSel = document.getElementById('sx-filter-rating-select');
-        if (regSel) regSel.value = '';
-        if (srcSel) srcSel.value = 'all';
-        if (ratSel) ratSel.value = '0';
         window.sxShell2SyncFilterChips();
     };
 
     window.sxShell2SyncFilterChips = function () {
-        const pricingSet = (typeof activePricingFilters !== 'undefined' && activePricingFilters instanceof Set)
-            ? activePricingFilters
-            : null;
-        const pricingAll = !pricingSet || pricingSet.size === 0 || pricingSet.has('all');
-        const hasPayware = !!(pricingSet && pricingSet.has('Payware'));
-        const hasFreeware = !!(pricingSet && (pricingSet.has('Freeware / Flightsim.to') || pricingSet.has('Freeware')));
+        const st = getBridgeState();
+        const pSet = new Set(st.pricing);
+        const allPricingOn = (pSet.size === st.allPricing.length);
+        const isDefaultPricing = isSameSetValues(st.pricing, st.defaultPricing);
 
+        // 1. Pricing Chips: active chips ALWAYS highlight in blue (#0284C7)
         const cAll = document.getElementById('sx-chip-pricing-all');
         const cPay = document.getElementById('sx-chip-pricing-payware');
         const cFree = document.getElementById('sx-chip-pricing-freeware');
+        const cAsobo = document.getElementById('sx-chip-pricing-asobo');
+        const cDef = document.getElementById('sx-chip-pricing-default');
         const cGsx = document.getElementById('sx-chip-gsx-with');
+        const cMore = document.getElementById('sx-chip-more-btn');
+        const cMoreLbl = document.getElementById('sx-chip-more-label');
         const cReset = document.getElementById('sx-chip-reset-btn');
 
-        if (cAll) cAll.classList.toggle('is-active', pricingAll);
-        if (cPay) {
-            cPay.classList.add('is-payware');
-            cPay.classList.toggle('is-active', !pricingAll && hasPayware);
-        }
-        if (cFree) {
-            cFree.classList.add('is-freeware');
-            cFree.classList.toggle('is-active', !pricingAll && hasFreeware);
-        }
+        if (cAll) cAll.classList.toggle('is-active', allPricingOn);
+        if (cPay) cPay.classList.toggle('is-active', pSet.has('Payware'));
+        if (cFree) cFree.classList.toggle('is-active', pSet.has('Freeware / Flightsim.to') || pSet.has('Freeware'));
+        if (cAsobo) cAsobo.classList.toggle('is-active', pSet.has('Asobo'));
+        if (cDef) cDef.classList.toggle('is-active', pSet.has('Default'));
 
-        const gsxVal = (typeof currentGsxFilter !== 'undefined') ? currentGsxFilter : 'all';
-        if (cGsx) cGsx.classList.toggle('is-active', gsxVal === 'with');
+        // Live counts in tooltips from hidden stat elements
+        const nTot = (document.getElementById('stat-total') || {}).textContent || '';
+        const nPay = (document.getElementById('stat-payware') || {}).textContent || '';
+        const nFree = (document.getElementById('stat-freeware') || {}).textContent || '';
+        const nAsobo = (document.getElementById('stat-asobo') || {}).textContent || '';
+        const nDef = (document.getElementById('stat-default') || {}).textContent || '';
+        if (cAll && nTot) cAll.title = `All airports (${nTot}) including Default MSFS`;
+        if (cPay && nPay) cPay.title = `Payware (${nPay}) | Click to isolate, Shift+Click to combine, Right-click to audit`;
+        if (cFree && nFree) cFree.title = `Freeware (${nFree}) | Click to isolate, Shift+Click to combine, Right-click to audit`;
+        if (cAsobo && nAsobo) cAsobo.title = `Asobo (${nAsobo}) | Click to isolate, Shift+Click to combine`;
+        if (cDef && nDef) cDef.title = `Default MSFS (${nDef}) | Click to isolate, Shift+Click to combine`;
 
-        const regionVal = (typeof currentRegionFilter !== 'undefined' && currentRegionFilter) ? currentRegionFilter : '';
-        const typeVal = (typeof currentTypeFilter !== 'undefined' && currentTypeFilter) ? currentTypeFilter : 'all';
-        const srcVal = (typeof currentSourceFilter !== 'undefined' && currentSourceFilter) ? currentSourceFilter : 'all';
-        const minRat = (typeof currentMinRating !== 'undefined') ? Number(currentMinRating || 0) : 0;
-
-        const regSel = document.getElementById('sx-filter-region-select');
-        const srcSel = document.getElementById('sx-filter-source-select');
-        const ratSel = document.getElementById('sx-filter-rating-select');
-        if (regSel && regSel.value !== regionVal) regSel.value = regionVal;
-        if (srcSel && srcSel.value !== srcVal) srcSel.value = srcVal;
-        if (ratSel && Number(ratSel.value) !== minRat) ratSel.value = String(minRat);
-
-        document.querySelectorAll('#sx-map-filter-popover [data-sx-type]').forEach(function (btn) {
-            btn.classList.toggle('is-active', btn.getAttribute('data-sx-type') === typeVal);
+        // 2. GSX Chip + Popover GSX Chips
+        if (cGsx) cGsx.classList.toggle('is-active', st.gsx === 'with');
+        document.querySelectorAll('#sx-map-filter-popover [data-sx-gsx]').forEach(function (btn) {
+            btn.classList.toggle('is-active', btn.getAttribute('data-sx-gsx') === st.gsx);
         });
 
-        const hasAnyFilter = !pricingAll || gsxVal !== 'all' || !!regionVal || typeVal !== 'all' || srcVal !== 'all' || minRat > 0;
+        // 3. Multi-Select Checkable Regions Dropdown
+        const rSet = new Set(st.regions);
+        const isGlobalRegions = (rSet.size === 0 || rSet.size === st.allRegions.length);
+        const regLbl = document.getElementById('sx-region-dropdown-label');
+        const regCountEl = document.getElementById('sx-region-selected-count');
+        const regBtn = document.getElementById('sx-region-dropdown-btn');
+
+        if (regLbl) {
+            if (isGlobalRegions) {
+                regLbl.textContent = 'Global (All Regions)';
+            } else if (rSet.size === 1) {
+                const onlyKey = st.regions[0];
+                regLbl.textContent = REGION_LABELS[onlyKey] || onlyKey;
+            } else {
+                const firstKey = st.regions[0];
+                const firstName = REGION_LABELS[firstKey] || firstKey;
+                regLbl.textContent = `${firstName} + ${rSet.size - 1} more`;
+            }
+        }
+        if (regCountEl) {
+            regCountEl.classList.toggle('hidden', isGlobalRegions);
+            if (!isGlobalRegions) {
+                regCountEl.textContent = `${rSet.size} selected`;
+            }
+        }
+        if (regBtn) {
+            regBtn.style.borderColor = isGlobalRegions ? '#263244' : '#0284C7';
+        }
+        document.querySelectorAll('#sx-region-dropdown-menu [data-sx-region]').forEach(function (row) {
+            const rk = row.getAttribute('data-sx-region');
+            const checked = (rk === 'all') ? isGlobalRegions : rSet.has(rk);
+            row.classList.toggle('is-checked', checked);
+        });
+
+        // 4. Airport Type Chips (Multi-select + Blue active)
+        const tSet = new Set(st.types);
+        const allTypesOn = (tSet.size === st.allTypes.length);
+        document.querySelectorAll('#sx-map-filter-popover [data-sx-type]').forEach(function (btn) {
+            const tk = btn.getAttribute('data-sx-type');
+            const active = (tk === 'all') ? allTypesOn : (!allTypesOn && tSet.has(tk));
+            btn.classList.toggle('is-active', active);
+        });
+
+        // 5. Source Chips (Multi-select + Blue active)
+        const sSet = new Set(st.sources);
+        const allSourcesOn = (sSet.size === st.allSources.length);
+        document.querySelectorAll('#sx-map-filter-popover [data-sx-source]').forEach(function (btn) {
+            const sk = btn.getAttribute('data-sx-source');
+            const active = (sk === 'all') ? allSourcesOn : (!allSourcesOn && sSet.has(sk));
+            btn.classList.toggle('is-active', active);
+        });
+
+        // 6. Min Rating Chips
+        document.querySelectorAll('#sx-map-filter-popover [data-sx-rating]').forEach(function (btn) {
+            btn.classList.toggle('is-active', Number(btn.getAttribute('data-sx-rating')) === st.minRating);
+        });
+
+        // 7. + More Badge & Reset Visibility
+        let advCount = 0;
+        if (!isGlobalRegions) advCount++;
+        if (!allTypesOn) advCount++;
+        if (!allSourcesOn) advCount++;
+        if (st.gsx === 'none') advCount++;
+        if (st.minRating > 0) advCount++;
+
+        if (cMore) cMore.classList.toggle('has-active', advCount > 0);
+        if (cMoreLbl) cMoreLbl.innerHTML = advCount > 0 ? `+ More (${advCount}) &#9662;` : '+ More &#9662;';
+
+        const hasAnyFilter = !isDefaultPricing || !isGlobalRegions || !allTypesOn || !allSourcesOn || st.gsx !== 'all' || st.minRating > 0;
         if (cReset) cReset.classList.toggle('hidden', !hasAnyFilter);
     };
 

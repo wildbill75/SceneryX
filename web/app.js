@@ -15789,6 +15789,9 @@ function toggleRegionFilter(regionKey, isCumulative = false) {
 
     updateRegionPillUI();
     filterAirports();
+    if (typeof window.sxShell2SyncFilterChips === 'function') {
+        window.sxShell2SyncFilterChips();
+    }
 
     if (map && (isCameraAutoPanEnabled() || isCameraAutoZoomEnabled())) {
         const panEnabled = isCameraAutoPanEnabled();
@@ -15822,6 +15825,83 @@ function toggleRegionFilter(regionKey, isCumulative = false) {
         }
     }
 }
+
+window.sxFilterBridge = {
+    getState: function () {
+        return {
+            pricing: Array.from(selectedPricing),
+            sources: Array.from(selectedSources),
+            types: Array.from(selectedTypes),
+            regions: Array.from(selectedRegions),
+            gsx: selectedGsxFilter || 'all',
+            minRating: Number(selectedMinRating || 0),
+            allPricing: ALL_PRICING_LIST.slice(),
+            defaultPricing: DEFAULT_STARTUP_PRICING.slice(),
+            allSources: ALL_SOURCES_LIST.slice(),
+            allTypes: ALL_TYPES_LIST.slice(),
+            allRegions: ALL_REGIONS_LIST.slice()
+        };
+    },
+    setPricing: function (list) {
+        selectedPricing = new Set(Array.isArray(list) && list.length > 0 ? list : DEFAULT_STARTUP_PRICING);
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+    },
+    setSources: function (list) {
+        selectedSources = new Set(Array.isArray(list) && list.length > 0 ? list : ALL_SOURCES_LIST);
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+    },
+    setTypes: function (list) {
+        selectedTypes = new Set(Array.isArray(list) && list.length > 0 ? list : ALL_TYPES_LIST);
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+    },
+    toggleRegion: function (regionKey, isCumulative) {
+        toggleRegionFilter(regionKey, !!isCumulative);
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+        if (typeof window.sxShell2SyncFilterChips === 'function') window.sxShell2SyncFilterChips();
+    },
+    setGsx: function (val) {
+        selectedGsxFilter = (val === 'with' || val === 'none') ? val : 'all';
+        if (typeof updateGsxFilterUI === 'function') updateGsxFilterUI();
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+    },
+    setMinRating: function (val) {
+        selectedMinRating = Math.max(0, Math.min(5, Number(val) || 0));
+        if (typeof renderFilterStarWidget === 'function') renderFilterStarWidget(selectedMinRating);
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+    },
+    resetAll: function () {
+        const searchInp = document.getElementById('search-input');
+        if (searchInp && searchInp.value) {
+            searchInp.value = '';
+            if (typeof syncBottomSearchIconVisibility === 'function') syncBottomSearchIconVisibility();
+        }
+        resetAllFiltersToDefault(true);
+        selectedPricing = new Set(DEFAULT_STARTUP_PRICING);
+        selectedSources = new Set(ALL_SOURCES_LIST);
+        selectedTypes = new Set(ALL_TYPES_LIST);
+        selectedRegions.clear();
+        selectedRegion = null;
+        selectedGsxFilter = 'all';
+        selectedMinRating = 0;
+        if (typeof updateRegionPillUI === 'function') updateRegionPillUI();
+        if (typeof updateGsxFilterUI === 'function') updateGsxFilterUI();
+        if (typeof renderFilterStarWidget === 'function') renderFilterStarWidget(0);
+        updateFilterUI();
+        filterAirports();
+        if (typeof updateClassicPanelUI === 'function') updateClassicPanelUI();
+        if (typeof window.sxShell2SyncFilterChips === 'function') window.sxShell2SyncFilterChips();
+    }
+};
 
 function updateRegionPillUI() {
     const container = document.getElementById('region-pills-container');
@@ -17069,6 +17149,10 @@ function updateFilterUI() {
     setPillHighlight(document.getElementById('stat-pill-freeware'), isOnlyFreeware, 'cyan');
     setPillHighlight(document.getElementById('stat-pill-asobo'), isOnlyAsobo, 'amber');
     setPillHighlight(document.getElementById('stat-pill-default'), isOnlyDefault, 'blue');
+
+    if (typeof window.sxShell2SyncFilterChips === 'function') {
+        window.sxShell2SyncFilterChips();
+    }
 
     // Pricing Buttons UI
     const priceMap = {

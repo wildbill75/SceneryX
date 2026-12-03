@@ -4184,35 +4184,14 @@
             </div>
         </div>
 
-        <!-- CENTER: COMPACT 1-LINE CLICKABLE LIBRARY COUNTERS -->
-        <div id="header-hero-stats" class="flex items-center justify-center gap-1.5 min-w-0">
-            <div id="stat-pill-total" onclick="filterByPricingPill('All')" data-i18n-title="stat.tooltip_total" title="Click to show ALL airports" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#0284C7] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
-                <span id="stat-total" class="font-mono font-bold text-[#38BDF8] text-[12px] leading-none tabular-nums">0</span>
-                <span data-i18n="stat.airports" class="text-[11px] font-sans font-bold uppercase tracking-wide text-[#F1F5F9]">ALL</span>
-            </div>
-            <div id="stat-pill-payware" onclick="filterByPricingPill('Payware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" data-i18n-title="stat.tooltip_payware" title="Click to filter Payware sceneries | Right-click for Scenery Audit" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
-                <span class="w-[7px] h-[7px] rounded-full bg-[#9333EA] shrink-0"></span>
-                <span id="stat-payware" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
-                <span data-i18n="stat.payware" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">PAYWARE</span>
-            </div>
-            <div id="stat-pill-freeware" onclick="filterByPricingPill('Freeware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" data-i18n-title="stat.tooltip_freeware" title="Click to filter Freeware sceneries | Right-click for Scenery Audit" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
-                <span class="w-[7px] h-[7px] rounded-full bg-[#0891B2] shrink-0"></span>
-                <span id="stat-freeware" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
-                <span data-i18n="stat.freeware" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">FREE</span>
-            </div>
-            <div id="stat-pill-asobo" onclick="filterByPricingPill('Asobo')" data-i18n-title="stat.tooltip_asobo" title="Click to filter Asobo handcrafted sceneries" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
-                <span class="w-[7px] h-[7px] rounded-full bg-[#D97706] shrink-0"></span>
-                <span id="stat-asobo" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
-                <span data-i18n="stat.asobo" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">ASOBO</span>
-            </div>
-            <div id="stat-pill-default" onclick="filterByPricingPill('Default')" data-i18n-title="stat.tooltip_default" title="Click to filter Default MSFS procedural airports" class="stat-pill sx-top-stat-pill hidden xl:flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
-                <span class="w-[7px] h-[7px] rounded-full bg-[#475569] shrink-0"></span>
-                <span id="stat-default" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
-                <span data-i18n="stat.default" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">DEFAULT</span>
-            </div>
-
-            <!-- Hidden Legacy Fun-Stats Stub (Zero Footprint | Zero JS Null Errors) -->
-            <div id="fun-stats-banner" class="hidden" style="display: none !important;" aria-hidden="true">
+        <!-- HIDDEN LEGACY STAT-PILL & FUN-STATS COMPATIBILITY STUB (Zero Footprint | Zero JS Null Errors) -->
+        <div id="header-hero-stats" style="display: none !important;" aria-hidden="true">
+            <div id="stat-pill-total"><span id="stat-total">0</span><span data-i18n="stat.airports">ALL</span></div>
+            <div id="stat-pill-payware"><span id="stat-payware">0</span><span data-i18n="stat.payware">PAYWARE</span></div>
+            <div id="stat-pill-freeware"><span id="stat-freeware">0</span><span data-i18n="stat.freeware">FREEWARE</span></div>
+            <div id="stat-pill-asobo"><span id="stat-asobo">0</span><span data-i18n="stat.asobo">ASOBO</span></div>
+            <div id="stat-pill-default"><span id="stat-default">0</span><span data-i18n="stat.default">DEFAULT</span></div>
+            <div id="fun-stats-banner" class="hidden" style="display: none !important;">
                 <button id="fun-stats-prev-btn" type="button"></button>
                 <div id="investment-card"><div id="fun-stats-content"><span id="investment-banner-text">$0.00</span></div></div>
                 <button id="fun-stats-next-btn" type="button"></button>
@@ -4601,74 +4580,126 @@
                 </div>
             </div>
 
-            <!-- TOP-LEFT 1-CLICK FILTER CHIP BAR (REPLACES 6 LEGACY SIDEBAR ACCORDIONS) -->
-            <div id="sx-map-filter-bar" class="absolute top-[12px] left-[14px] z-[400] flex items-center gap-1.5 px-2 py-1.5 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none">
+            <!-- TOP-LEFT 1-CLICK FILTER CHIP BAR (REPLACES LEGACY SIDEBAR ACCORDIONS & TOP STAT PILLS) -->
+            <div id="sx-map-filter-bar" class="absolute top-[12px] left-[14px] z-[400] flex items-center gap-1.5 px-2 py-1.5 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none flex-wrap">
                 <div class="flex items-center gap-1.5 px-1.5 text-[#F1F5F9]">
                     <svg class="w-3.5 h-3.5 text-[#38BDF8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
                     <span class="font-sans text-[11px] font-bold uppercase tracking-wider">Filters</span>
                 </div>
                 <div class="w-px h-4 bg-[#263244]"></div>
-                <button type="button" id="sx-chip-pricing-all" onclick="filterByPricingPill('All')" class="sx-filter-chip is-active">All</button>
-                <button type="button" id="sx-chip-pricing-payware" onclick="filterByPricingPill('Payware')" class="sx-filter-chip">Payware</button>
-                <button type="button" id="sx-chip-pricing-freeware" onclick="filterByPricingPill('Freeware')" class="sx-filter-chip">Freeware</button>
-                <button type="button" id="sx-chip-gsx-with" onclick="sxShell2ToggleGsxChip(event)" class="sx-filter-chip">With GSX</button>
-                <button type="button" id="sx-chip-more-btn" onclick="sxShell2ToggleFilterPopover(event)" class="sx-filter-chip is-more">+ More &#9662;</button>
-                <button type="button" id="sx-chip-reset-btn" onclick="sxShell2ResetFilters(event)" title="Reset all map filters" class="hidden sx-filter-chip is-caution">Reset</button>
+                <button type="button" id="sx-chip-pricing-all" onclick="sxShell2ClickPricing('all', event)" title="Show all airports including Default MSFS" class="sx-filter-chip">All</button>
+                <button type="button" id="sx-chip-pricing-payware" onclick="sxShell2ClickPricing('Payware', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" title="Payware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
+                    <span class="sx-filter-dot bg-[#9333EA]"></span>
+                    <span>Payware</span>
+                </button>
+                <button type="button" id="sx-chip-pricing-freeware" onclick="sxShell2ClickPricing('Freeware / Flightsim.to', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" title="Freeware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
+                    <span class="sx-filter-dot bg-[#0891B2]"></span>
+                    <span>Freeware</span>
+                </button>
+                <button type="button" id="sx-chip-pricing-asobo" onclick="sxShell2ClickPricing('Asobo', event)" title="Asobo handcrafted sceneries | Click to isolate, Shift+Click to combine" class="sx-filter-chip is-active">
+                    <span class="sx-filter-dot bg-[#D97706]"></span>
+                    <span>Asobo</span>
+                </button>
+                <button type="button" id="sx-chip-pricing-default" onclick="sxShell2ClickPricing('Default', event)" title="Default MSFS procedural airports | Click to isolate, Shift+Click to combine" class="sx-filter-chip">
+                    <span class="sx-filter-dot bg-[#64748B]"></span>
+                    <span>Default</span>
+                </button>
+                <div class="w-px h-4 bg-[#263244]"></div>
+                <button type="button" id="sx-chip-gsx-with" onclick="sxShell2ToggleGsxChip(event)" title="Show only airports with an active GSX profile" class="sx-filter-chip">With GSX</button>
+                <button type="button" id="sx-chip-more-btn" onclick="sxShell2ToggleFilterPopover(event)" title="Regions, Airport Types, Sources, GSX & Min Rating" class="sx-filter-chip is-more">
+                    <span id="sx-chip-more-label">+ More &#9662;</span>
+                </button>
+                <button type="button" id="sx-chip-reset-btn" onclick="sxShell2ResetFilters(event)" title="Reset all filters back to Payware + Freeware + Asobo (Global)" class="hidden sx-filter-chip is-caution">Reset</button>
             </div>
 
-            <!-- TOP-LEFT + MORE FILTER POPOVER (REGION, TYPE, SOURCE, MIN RATING) -->
-            <div id="sx-map-filter-popover" class="hidden absolute top-[54px] left-[14px] z-[420] w-[360px] p-3.5 rounded-[6px] bg-[#0F172A] border border-[#334155] select-none flex flex-col gap-3">
+            <!-- TOP-LEFT + MORE FILTER POPOVER (MULTI-SELECT REGIONS CHECKBOX DROPDOWN, TYPE, SOURCE, GSX, MIN RATING) -->
+            <div id="sx-map-filter-popover" class="hidden absolute top-[54px] left-[14px] z-[420] w-[384px] p-3.5 rounded-[6px] bg-[#0F172A] border border-[#334155] select-none flex flex-col gap-3">
                 <div class="flex items-center justify-between pb-2 border-b border-[#1E293B]">
                     <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Advanced Map Filters</span>
-                    <button type="button" onclick="sxShell2ResetFilters(event)" class="px-2 py-0.5 rounded-[4px] bg-[#131C2B] border border-[#D97706] text-[#F59E0B] hover:bg-[#1E293B] font-mono text-[11px] font-bold uppercase cursor-pointer">Reset All</button>
+                    <button type="button" onclick="sxShell2ResetFilters(event)" class="sx-btn-caution px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-bold uppercase cursor-pointer">Reset All</button>
                 </div>
-                <div class="flex flex-col gap-1.5">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Region</span>
-                    <select id="sx-filter-region-select" onchange="classicSetRegion(this.value || null, event); sxShell2SyncFilterChips();" class="h-[30px] px-2.5 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] font-medium cursor-pointer outline-none">
-                        <option value="">Global (All Regions)</option>
-                        <option value="weurope">Western Europe</option>
-                        <option value="eeurope">Eastern Europe</option>
-                        <option value="namerica">North America</option>
-                        <option value="camerica_caribbean">Central America &amp; Caribbean</option>
-                        <option value="samerica">South America</option>
-                        <option value="asia">Asia</option>
-                        <option value="middleeast">Middle East</option>
-                        <option value="nafrica">North Africa</option>
-                        <option value="ssafrica">Sub-Saharan Africa</option>
-                        <option value="oceania">Oceania</option>
-                        <option value="pacific">Pacific Ocean</option>
-                    </select>
+
+                <!-- MULTI-SELECT CHECKABLE REGIONS DROPDOWN -->
+                <div class="flex flex-col gap-1.5 relative">
+                    <div class="flex items-center justify-between">
+                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Regions (Check to Combine)</span>
+                        <span id="sx-region-selected-count" class="hidden font-mono text-[10px] font-bold text-[#38BDF8] uppercase">0 selected</span>
+                    </div>
+                    <button type="button" id="sx-region-dropdown-btn" onclick="sxShell2ToggleRegionMenu(event)"
+                            class="w-full h-[32px] px-2.5 rounded-[4px] bg-[#090D16] hover:bg-[#131C2B] border border-[#263244] hover:border-[#334155] text-[#F1F5F9] font-sans text-[12px] font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors">
+                        <span id="sx-region-dropdown-label" class="truncate">Global (All Regions)</span>
+                        <svg id="sx-region-dropdown-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="shrink-0 transition-transform"><path d="m6 9 6 6 6-6"/></svg>
+                    </button>
+                    <div id="sx-region-dropdown-menu" class="hidden max-h-[220px] overflow-y-auto custom-scrollbar p-1.5 rounded-[4px] bg-[#090D16] border border-[#334155] flex flex-col gap-0.5">
+                        <button type="button" data-sx-region="all" onclick="sxShell2ToggleRegionCheck('all', event)" class="sx-region-check-row is-checked">
+                            <span>Global (All Regions)</span>
+                            <span class="sx-region-checkbox">
+                                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                            </span>
+                        </button>
+                        <div class="h-px bg-[#1E293B] my-0.5"></div>
+                        <button type="button" data-sx-region="weurope" onclick="sxShell2ToggleRegionCheck('weurope', event)" class="sx-region-check-row"><span>Western Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="eeurope" onclick="sxShell2ToggleRegionCheck('eeurope', event)" class="sx-region-check-row"><span>Eastern Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="namerica" onclick="sxShell2ToggleRegionCheck('namerica', event)" class="sx-region-check-row"><span>North America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="camerica_caribbean" onclick="sxShell2ToggleRegionCheck('camerica_caribbean', event)" class="sx-region-check-row"><span>Central America &amp; Caribbean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="samerica" onclick="sxShell2ToggleRegionCheck('samerica', event)" class="sx-region-check-row"><span>South America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="asia" onclick="sxShell2ToggleRegionCheck('asia', event)" class="sx-region-check-row"><span>Asia</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="middleeast" onclick="sxShell2ToggleRegionCheck('middleeast', event)" class="sx-region-check-row"><span>Middle East</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="nafrica" onclick="sxShell2ToggleRegionCheck('nafrica', event)" class="sx-region-check-row"><span>North Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="ssafrica" onclick="sxShell2ToggleRegionCheck('ssafrica', event)" class="sx-region-check-row"><span>Sub-Saharan Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="oceania" onclick="sxShell2ToggleRegionCheck('oceania', event)" class="sx-region-check-row"><span>Oceania</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="pacific" onclick="sxShell2ToggleRegionCheck('pacific', event)" class="sx-region-check-row"><span>Pacific Ocean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                    </div>
                 </div>
+
+                <!-- AIRPORT TYPE (Click or Shift+Click to combine) -->
                 <div class="flex flex-col gap-1.5">
                     <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Airport Type</span>
                     <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-sx-type="all" onclick="classicSetType('all', event); sxShell2SyncFilterChips();" class="sx-filter-chip is-active">All</button>
-                        <button type="button" data-sx-type="International" onclick="classicSetType('International', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Intl</button>
-                        <button type="button" data-sx-type="Regional" onclick="classicSetType('Regional', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Regional</button>
-                        <button type="button" data-sx-type="General Aviation" onclick="classicSetType('General Aviation', event); sxShell2SyncFilterChips();" class="sx-filter-chip">GA</button>
-                        <button type="button" data-sx-type="Heli / Water" onclick="classicSetType('Heli / Water', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Heli</button>
+                        <button type="button" data-sx-type="all" onclick="sxShell2ClickType('all', event)" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-type="International" onclick="sxShell2ClickType('International', event)" class="sx-filter-chip">Intl</button>
+                        <button type="button" data-sx-type="Regional" onclick="sxShell2ClickType('Regional', event)" class="sx-filter-chip">Regional</button>
+                        <button type="button" data-sx-type="General Aviation" onclick="sxShell2ClickType('General Aviation', event)" class="sx-filter-chip">GA</button>
+                        <button type="button" data-sx-type="Heli / Water" onclick="sxShell2ClickType('Heli / Water', event)" class="sx-filter-chip">Heli</button>
                     </div>
                 </div>
-                <div class="flex gap-2.5">
-                    <div class="flex-1 flex flex-col gap-1.5">
-                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Source</span>
-                        <select id="sx-filter-source-select" onchange="classicSetSource(this.value, event); sxShell2SyncFilterChips();" class="h-[30px] px-2 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] cursor-pointer outline-none">
-                            <option value="all">All Sources</option>
-                            <option value="Community">Community</option>
-                            <option value="Official">Official / Streamed</option>
-                        </select>
+
+                <!-- SOURCE (Click or Shift+Click to combine) -->
+                <div class="flex flex-col gap-1.5">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Source</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-sx-source="all" onclick="sxShell2ClickSource('all', event)" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-source="Community" onclick="sxShell2ClickSource('Community', event)" class="sx-filter-chip">Community</button>
+                        <button type="button" data-sx-source="Marketplace" onclick="sxShell2ClickSource('Marketplace', event)" class="sx-filter-chip">Marketplace</button>
+                        <button type="button" data-sx-source="Official" onclick="sxShell2ClickSource('Official', event)" class="sx-filter-chip">Official</button>
                     </div>
-                    <div class="flex-1 flex flex-col gap-1.5">
-                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Min Rating</span>
-                        <select id="sx-filter-rating-select" onchange="classicSetRating(Number(this.value)); sxShell2SyncFilterChips();" class="h-[30px] px-2 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] cursor-pointer outline-none">
-                            <option value="0">All Ratings</option>
-                            <option value="1">1&#9733; Minimum</option>
-                            <option value="2">2&#9733; Minimum</option>
-                            <option value="3">3&#9733; Minimum</option>
-                            <option value="4">4&#9733; Minimum</option>
-                            <option value="5">5&#9733; Only</option>
-                        </select>
+                </div>
+
+                <!-- GSX PROFILE -->
+                <div class="flex flex-col gap-1.5">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">GSX Profile</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-sx-gsx="all" onclick="sxShell2ClickGsx('all', event)" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-gsx="with" onclick="sxShell2ClickGsx('with', event)" class="sx-filter-chip">With GSX</button>
+                        <button type="button" data-sx-gsx="none" onclick="sxShell2ClickGsx('none', event)" class="sx-filter-chip">No GSX</button>
                     </div>
+                </div>
+
+                <!-- MIN RATING -->
+                <div class="flex flex-col gap-1.5">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Min Rating</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-sx-rating="0" onclick="sxShell2ClickRating(0, event)" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-rating="1" onclick="sxShell2ClickRating(1, event)" class="sx-filter-chip">1&#9733;+</button>
+                        <button type="button" data-sx-rating="2" onclick="sxShell2ClickRating(2, event)" class="sx-filter-chip">2&#9733;+</button>
+                        <button type="button" data-sx-rating="3" onclick="sxShell2ClickRating(3, event)" class="sx-filter-chip">3&#9733;+</button>
+                        <button type="button" data-sx-rating="4" onclick="sxShell2ClickRating(4, event)" class="sx-filter-chip">4&#9733;+</button>
+                        <button type="button" data-sx-rating="5" onclick="sxShell2ClickRating(5, event)" class="sx-filter-chip">5&#9733;</button>
+                    </div>
+                </div>
+
+                <div class="pt-1.5 border-t border-[#1E293B] text-[11px] font-sans text-[#64748B]">
+                    Tip: Hold <span class="font-mono text-[#CBD5E1]">Shift</span> + Click on chips to combine multiple categories.
                 </div>
             </div>
 
