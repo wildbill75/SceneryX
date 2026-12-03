@@ -24,17 +24,17 @@
                         },
                         colors: {
                             sx: {
-                                canvas: '#0B0D11',
-                                window: '#12161F',
-                                'border-window': '#1E2638',
-                                card: '#181E2B',
-                                'border-card': '#253046',
-                                input: '#0E121A',
-                                'border-input': '#2D3A54',
-                                cyan: '#00A8FF',
-                                emerald: '#10B981',
-                                amber: '#F59E0B',
-                                red: '#EF4444',
+                                canvas: '#090D16',
+                                window: '#0F172A',
+                                'border-window': '#263244',
+                                card: '#131C2B',
+                                'border-card': '#263244',
+                                input: '#090D16',
+                                'border-input': '#263244',
+                                cyan: '#0284C7',
+                                emerald: '#059669',
+                                amber: '#D97706',
+                                red: '#DC2626',
                                 text: '#F1F5F9',
                                 muted: '#94A3B8',
                                 micro: '#64748B',
@@ -60,7 +60,7 @@
     <link rel="stylesheet" href="vendor/fontawesome.all.min.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
     <!-- SceneryX Design System Tokens & Components -->
-    <link rel="stylesheet" href="design-system.css?v=2.0.3" />
+    <link rel="stylesheet" href="design-system.css?v=2.0.4" />
     <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -108,39 +108,39 @@
             --typo-metadata-size: 11px;
             --typo-metadata-weight: 400;
 
-            /* Visual Design System Tokens | Strict Flat Matte Avionics (Zero Glass) */
-            --color-canvas: #020617; /* slate-950 */
-            --color-surface-modal: #0f172a; /* solid slate-900 */
-            --color-surface-container: #12161f; /* solid avionics dark slate */
-            --color-surface-input: #0e121a; /* solid deep slate */
-            --color-border-structural: #253046; /* crisp 1px slate border */
-            --color-border-divider: #1e293b; /* solid slate-800 divider */
+            /* Visual Design System Tokens | Avionics Flat Matte 2.0 (Zero Glass) */
+            --color-canvas: #090D16;
+            --color-surface-modal: #0F172A;
+            --color-surface-container: #131C2B;
+            --color-surface-input: #090D16;
+            --color-border-structural: #263244;
+            --color-border-divider: #1E293B;
 
             /* Fixed Airport Categories Palette */
-            --color-airport-total: #38bdf8; /* sky-400 */
-            --color-airport-total-active: #0284c7; /* sky-600 */
-            --color-airport-payware: #c084fc; /* purple-400 */
-            --color-airport-payware-active: #9333ea; /* purple-600 */
-            --color-airport-freeware: #22d3ee; /* cyan-400 */
-            --color-airport-freeware-active: #0891b2; /* cyan-600 */
-            --color-airport-asobo: #fbbf24; /* amber-400 */
-            --color-airport-asobo-active: #f59e0b; /* amber-600 */
-            --color-airport-default: #60a5fa; /* blue-400 */
-            --color-airport-default-base: #475569; /* slate-600 */
+            --color-airport-total: #38BDF8;
+            --color-airport-total-active: #0284C7;
+            --color-airport-payware: #C084FC;
+            --color-airport-payware-active: #9333EA;
+            --color-airport-freeware: #22D3EE;
+            --color-airport-freeware-active: #0891B2;
+            --color-airport-asobo: #FBBF24;
+            --color-airport-asobo-active: #D97706;
+            --color-airport-default: #60A5FA;
+            --color-airport-default-base: #475569;
 
             /* Fixed Performance & Operational Status Tokens */
-            --color-status-optimum: #10b981; /* emerald-500 */
-            --color-status-optimum-text: #34d399; /* emerald-400 */
-            --color-status-acceptable: #f59e0b; /* amber-500 */
-            --color-status-acceptable-text: #fbbf24; /* amber-400 */
-            --color-status-suboptimal: #f97316; /* orange-500 */
-            --color-status-suboptimal-text: #fb923c; /* orange-400 */
-            --color-status-hazard: #ef4444; /* red-500 */
-            --color-status-hazard-text: #f87171; /* red-400 */
+            --color-status-optimum: #059669;
+            --color-status-optimum-text: #10B981;
+            --color-status-acceptable: #D97706;
+            --color-status-acceptable-text: #F59E0B;
+            --color-status-suboptimal: #D97706;
+            --color-status-suboptimal-text: #F59E0B;
+            --color-status-hazard: #DC2626;
+            --color-status-hazard-text: #F87171;
 
             /* Interactive & State Elevation */
-            --color-accent-primary: #0ea5e9; /* solid sky-500 */
-            --color-accent-hover: #38bdf8; /* solid sky-400 */
+            --color-accent-primary: #0284C7;
+            --color-accent-hover: #0369A1;
             --shadow-accent-glow: none;
         }
 
@@ -315,21 +315,21 @@
             filter: brightness(1.08);
         }
 
-        /* Standard SceneryX Window Manager Rules (Strict Flat Design - Fix #3) */
+        /* Standard SceneryX Window Manager Rules (Avionics Flat Matte 2.0 | Strict Content-Fit) */
         .sceneryx-modal {
             position: fixed !important;
-            background: #12161F !important;
+            background: #0F172A !important;
             background-image: none !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-            border: 1px solid #1E2638 !important;
+            border: 1px solid #263244 !important;
             border-radius: 6px !important;
             box-shadow: none !important;
             overflow: hidden !important;
             display: flex !important;
             flex-direction: column !important;
             box-sizing: border-box !important;
-            max-height: calc(100vh - 212px) !important;
+            max-height: calc(100vh - 80px);
         }
 
         #background-tools-modal {
@@ -355,13 +355,13 @@
 
         .modal-header,
         .floating-win-header {
-            height: 42px !important;
-            min-height: 42px !important;
-            max-height: 42px !important;
+            height: 44px !important;
+            min-height: 44px !important;
+            max-height: 44px !important;
             padding-left: 1rem !important;
             padding-right: 1rem !important;
-            background: #020617 !important;
-            border-bottom: 1px solid #1e293b !important;
+            background: #090D16 !important;
+            border-bottom: 1px solid #263244 !important;
             display: flex !important;
             align-items: center !important;
             justify-content: space-between !important;
@@ -395,7 +395,7 @@
         }
 
         .modal-body {
-            flex: 1 1 0% !important;
+            flex: 1 1 auto !important;
             padding: 1rem !important;
             overflow-y: auto !important;
             min-height: 0 !important;
@@ -3060,11 +3060,11 @@
 
         /* Generic Resizable Floating Windows with Adaptive Layouts */
         .floating-window {
-            resize: both;
+            resize: none;
             overflow: hidden;
-            min-width: 540px;
-            max-width: 98vw;
-            max-height: calc(100vh - 212px) !important;
+            min-width: 340px;
+            max-width: calc(100vw - 88px);
+            max-height: calc(100vh - 80px);
             height: auto;
         }
         .floating-window::-webkit-resizer {
@@ -3134,7 +3134,7 @@
         }
 
         .sceneryx-modal:not(.is-pinned) {
-            max-height: calc(100vh - 212px) !important;
+            max-height: calc(100vh - 80px);
         }
 
         #float-win-my-rig.is-pinned .floating-win-header {
@@ -3556,7 +3556,7 @@
             box-sizing: border-box !important;
         }
 
-        /* ---------------- CONTENT-FIT FLOATING WINDOWS (STRICT ZERO EMPTY VOID) ---------------- */
+        /* ---------------- CONTENT-FIT FLOATING WINDOWS (STRICT ZERO EMPTY VOID + GRACEFUL OVERFLOW SCROLL) ---------------- */
         #float-win-my-rig:not(.is-pinned),
         #float-win-smart-lod,
         #float-win-telemetry,
@@ -3564,7 +3564,7 @@
         #float-win-bug-report,
         .sceneryx-modal.is-content-fit {
             height: auto !important;
-            max-height: calc(100vh - 212px) !important;
+            max-height: calc(100vh - 80px);
         }
         #float-win-my-rig:not(.is-pinned) .modal-body,
         #float-win-smart-lod .modal-body,
@@ -3573,8 +3573,10 @@
         #float-win-bug-report .modal-body,
         .sceneryx-modal.is-content-fit .modal-body {
             height: auto !important;
-            max-height: none !important;
-            flex: none !important;
+            max-height: none;
+            flex: 0 1 auto !important;
+            min-height: 0 !important;
+            overflow-y: auto !important;
         }
         #float-win-my-rig:not(.is-pinned) .modal-resize-handle,
         #float-win-smart-lod .modal-resize-handle,
@@ -3582,7 +3584,7 @@
         #float-win-remote-panel .modal-resize-handle,
         #float-win-bug-report .modal-resize-handle,
         .sceneryx-modal.is-content-fit .modal-resize-handle {
-            cursor: ew-resize !important;
+            cursor: se-resize !important;
         }
 
         /* ---------------- MSFS GRAPHIC SETTINGS CARDS & PILLS ---------------- */
@@ -4134,7 +4136,7 @@
         }
     </style>
 </head>
-<body class="h-full overflow-hidden flex flex-col select-none bg-[#0B0D11] text-[#F1F5F9]">
+<body class="sx-shell-2 h-full overflow-hidden flex flex-col select-none bg-[#090D16] text-[#F1F5F9]">
 
     <!-- SPLASH SCREEN OVERLAY (Internal Fallback) -->
     <div id="splash-screen" class="hidden fixed inset-0 z-[9999] bg-[#0B0D11]/90 flex items-center justify-center transition-opacity duration-700 select-none">
@@ -4161,100 +4163,120 @@
         </div>
     </div>
 
-    <!-- TOP HEADER NAVBAR (118px HEIGHT, AIRY CENTERING, NO OVERLAPS OR SCROLLBARS) -->
-    <header class="relative h-[118px] bg-[#020617] z-30 flex items-center justify-between px-6 shrink-0 border-b border-slate-800/80">
-        <!-- LEFT: BRANDING LOGO -->
-        <div class="flex items-center shrink-0 z-10">
-            <div class="flex items-end gap-2.5">
-                <img src="header_logo.png?v=4" alt="SceneryX" class="h-10 lg:h-11 w-auto object-contain select-none pointer-events-none" />
-                <span class="typo-metadata text-[11px] font-mono font-medium text-[#64748B] leading-none mb-1" title="SceneryX PRO_2.0.0">PRO_2.0.0</span>
+    <!-- SLIM TOP BAR (52px HEIGHT | AVIONICS FLAT MATTE 2.0) -->
+    <header id="sx-topbar" class="relative h-[52px] bg-[#090D16] z-40 flex items-center justify-between px-3.5 shrink-0 border-b border-[#263244] gap-3">
+        <!-- LEFT: BRAND + GLOBAL SEARCH (Ctrl+K) -->
+        <div class="flex items-center gap-3 shrink-0 min-w-0">
+            <div class="flex items-center gap-2 shrink-0">
+                <img src="header_logo.png?v=4" alt="SceneryX" class="h-6 w-auto object-contain select-none pointer-events-none" />
+                <span class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.0">PRO 2.0</span>
+            </div>
+            <div class="w-px h-5 bg-[#263244] shrink-0"></div>
+            <div class="relative flex items-center w-[285px] lg:w-[315px] shrink-0">
+                <svg class="absolute left-2.5 w-3.5 h-3.5 text-[#64748B] pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="text" id="search-input" onkeydown="handleSearchKeyDown(event)" oninput="debouncedFilterAirports()"
+                       data-i18n-placeholder="footer.search_placeholder"
+                       placeholder="Search ICAO, airport, city..."
+                       title="Search airports by ICAO, IATA, name, city, country, or studio (Ctrl+K)"
+                       class="w-full h-[32px] bg-[#0F172A] hover:bg-[#131C2B] focus:bg-[#0F172A] border border-[#263244] focus:border-[#38BDF8] rounded-[4px] pl-8 pr-14 text-[12px] font-sans text-[#F1F5F9] placeholder-[#64748B] outline-none transition-colors">
+                <button type="button" id="clear-search" onclick="clearSearch()" title="Clear airport search" class="hidden absolute right-11 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#FFFFFF] text-[13px] font-mono font-bold px-1 leading-none cursor-pointer bg-transparent border-0">&times;</button>
+                <span class="absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-[4px] bg-[#1E293B] border border-[#334155] font-mono text-[11px] font-semibold text-[#94A3B8] leading-none pointer-events-none whitespace-nowrap">Ctrl K</span>
             </div>
         </div>
 
-        <!-- CENTER: MAIN HERO STATS & INVESTMENT BANNER (PERFECTLY HORIZONTALLY & VERTICALLY CENTERED) -->
-        <div id="header-hero-stats" class="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center justify-center text-center gap-2 pointer-events-auto">
-            <!-- HERO STATS BAR (CLICKABLE INTERACTIVE BADGES FOR INSTANT FILTERING) -->
-            <div class="flex items-center gap-2.5 justify-center flex-nowrap">
-                <!-- TOTAL AIRPORTS BADGE (SOLID FLAT MATTE ACCENT BLUE) -->
-                <div id="stat-pill-total" onclick="filterByPricingPill('All')" data-i18n-title="stat.tooltip_total" title="Click to show ALL airports" class="stat-pill flex items-center gap-1.5 bg-[#0284C7] border border-[#0EA5E9] px-3.5 py-1.5 rounded-full shrink-0 cursor-pointer transition-colors">
-                    <span id="stat-total" class="font-sans font-bold text-white text-sm lg:text-base leading-none tabular-nums">0</span>
-                    <span data-i18n="stat.airports" class="text-[11px] font-sans font-bold uppercase tracking-wider text-white">AIRPORTS</span>
-                </div>
-
-                <!-- PAYWARE STAT BADGE (PURPLE) -->
-                <div id="stat-pill-payware" onclick="filterByPricingPill('Payware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" data-i18n-title="stat.tooltip_payware" title="Click to filter Payware sceneries • Right-click to open Scenery Audit" class="stat-pill flex items-center gap-1.5 bg-[#0F172A] border border-[#253046] hover:bg-[#1E293B] px-3.5 py-1.5 rounded-full shrink-0 cursor-pointer transition-colors">
-                    <span id="stat-payware" class="font-sans font-bold text-purple-400 text-sm lg:text-base leading-none tabular-nums">0</span>
-                    <span data-i18n="stat.payware" class="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-200">PAYWARE</span>
-                </div>
-
-                <!-- FREEWARE STAT BADGE (CYAN) -->
-                <div id="stat-pill-freeware" onclick="filterByPricingPill('Freeware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" data-i18n-title="stat.tooltip_freeware" title="Click to filter Freeware sceneries • Right-click to open Scenery Audit" class="stat-pill flex items-center gap-1.5 bg-[#0F172A] border border-[#253046] hover:bg-[#1E293B] px-3.5 py-1.5 rounded-full shrink-0 cursor-pointer transition-colors">
-                    <span id="stat-freeware" class="font-sans font-bold text-cyan-400 text-sm lg:text-base leading-none tabular-nums">0</span>
-                    <span data-i18n="stat.freeware" class="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-200">FREEWARE</span>
-                </div>
-
-                <!-- ASOBO STAT BADGE (AMBER) -->
-                <div id="stat-pill-asobo" onclick="filterByPricingPill('Asobo')" data-i18n-title="stat.tooltip_asobo" title="Click to filter Asobo sceneries" class="stat-pill flex items-center gap-1.5 bg-[#0F172A] border border-[#253046] hover:bg-[#1E293B] px-3.5 py-1.5 rounded-full shrink-0 cursor-pointer transition-colors">
-                    <span id="stat-asobo" class="font-sans font-bold text-amber-400 text-sm lg:text-base leading-none tabular-nums">0</span>
-                    <span data-i18n="stat.asobo" class="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-200">ASOBO</span>
-                </div>
-
-                <!-- DEFAULT MSFS STAT BADGE (BLUE) -->
-                <div id="stat-pill-default" onclick="filterByPricingPill('Default')" data-i18n-title="stat.tooltip_default" title="Click to filter Default MSFS procedural airports" class="stat-pill flex items-center gap-1.5 bg-[#0F172A] border border-[#253046] hover:bg-[#1E293B] px-3.5 py-1.5 rounded-full shrink-0 cursor-pointer transition-colors">
-                    <span id="stat-default" class="font-sans font-bold text-blue-400 text-sm lg:text-base leading-none tabular-nums">0</span>
-                    <span data-i18n="stat.default" class="text-[11px] font-sans font-bold uppercase tracking-wider text-slate-200">DEFAULT MSFS</span>
-                </div>
+        <!-- CENTER: COMPACT 1-LINE CLICKABLE LIBRARY COUNTERS -->
+        <div id="header-hero-stats" class="flex items-center justify-center gap-1.5 min-w-0">
+            <div id="stat-pill-total" onclick="filterByPricingPill('All')" data-i18n-title="stat.tooltip_total" title="Click to show ALL airports" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#0284C7] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
+                <span id="stat-total" class="font-mono font-bold text-[#38BDF8] text-[12px] leading-none tabular-nums">0</span>
+                <span data-i18n="stat.airports" class="text-[11px] font-sans font-bold uppercase tracking-wide text-[#F1F5F9]">ALL</span>
+            </div>
+            <div id="stat-pill-payware" onclick="filterByPricingPill('Payware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" data-i18n-title="stat.tooltip_payware" title="Click to filter Payware sceneries | Right-click for Scenery Audit" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
+                <span class="w-[7px] h-[7px] rounded-full bg-[#9333EA] shrink-0"></span>
+                <span id="stat-payware" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
+                <span data-i18n="stat.payware" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">PAYWARE</span>
+            </div>
+            <div id="stat-pill-freeware" onclick="filterByPricingPill('Freeware')" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" data-i18n-title="stat.tooltip_freeware" title="Click to filter Freeware sceneries | Right-click for Scenery Audit" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
+                <span class="w-[7px] h-[7px] rounded-full bg-[#0891B2] shrink-0"></span>
+                <span id="stat-freeware" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
+                <span data-i18n="stat.freeware" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">FREE</span>
+            </div>
+            <div id="stat-pill-asobo" onclick="filterByPricingPill('Asobo')" data-i18n-title="stat.tooltip_asobo" title="Click to filter Asobo handcrafted sceneries" class="stat-pill sx-top-stat-pill flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
+                <span class="w-[7px] h-[7px] rounded-full bg-[#D97706] shrink-0"></span>
+                <span id="stat-asobo" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
+                <span data-i18n="stat.asobo" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">ASOBO</span>
+            </div>
+            <div id="stat-pill-default" onclick="filterByPricingPill('Default')" data-i18n-title="stat.tooltip_default" title="Click to filter Default MSFS procedural airports" class="stat-pill sx-top-stat-pill hidden xl:flex items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#263244] hover:bg-[#1E293B] shrink-0 cursor-pointer transition-colors">
+                <span class="w-[7px] h-[7px] rounded-full bg-[#475569] shrink-0"></span>
+                <span id="stat-default" class="font-mono font-bold text-[#F1F5F9] text-[12px] leading-none tabular-nums">0</span>
+                <span data-i18n="stat.default" class="text-[11px] font-sans font-semibold uppercase tracking-wide text-[#94A3B8]">DEFAULT</span>
             </div>
 
-            <!-- PILOT INSIGHTS & FUN STATS CAROUSEL BANNER -->
-            <div id="fun-stats-banner" class="relative group/ticker flex items-center justify-center max-w-[1060px] mx-auto mt-0.5 select-none"
-                 onmouseenter="pauseFunStatsCarousel()"
-                 onmouseleave="resumeFunStatsCarousel()">
-                
-                <!-- Left Nav Arrow (Discrete, appears on hover) -->
-                <button id="fun-stats-prev-btn" onclick="event.stopPropagation(); prevFunStatsSlide()"
-                        title="Previous scenery insight"
-                        class="opacity-0 group-hover/ticker:opacity-80 hover:opacity-100 transition-opacity p-1 text-slate-400 hover:text-cyan-400 cursor-pointer border-0 bg-transparent shrink-0 active:scale-90"
-                        tabindex="-1"
-                        aria-label="Previous fact">
-                    <span data-icon="chevron-left" class="w-4 h-4 block"></span>
-                </button>
-
-                <!-- Center Interactive Fact Card -->
-                <div id="investment-card" onclick="handleFunStatsCardClick()"
-                     class="text-xs sm:text-sm lg:text-base font-extrabold text-slate-200 font-sans tracking-wider uppercase flex items-center justify-center text-center cursor-pointer hover:text-white transition-all px-2 py-0 leading-tight overflow-hidden"
-                     title="Click to highlight and explore on map">
-                    <div id="fun-stats-content" class="transition-all duration-300 transform inline-flex items-center justify-center whitespace-nowrap gap-1 leading-tight">
-                        <span><span data-i18n="stat.spent_prefix">YOU HAVE SPENT</span> <span id="investment-banner-text" class="text-amber-300 font-semibold text-base lg:text-xl typo-metric tabular-nums mx-1.5 font-sans">$0.00</span> <span data-i18n="stat.spent_suffix" class="text-[11px] lg:text-xs font-semibold text-slate-400 ml-1">(ON PAYWARE SCENERIES)</span></span>
-                    </div>
-                </div>
-
-                <!-- Right Nav Arrow (Discrete, appears on hover) -->
-                <button id="fun-stats-next-btn" onclick="event.stopPropagation(); nextFunStatsSlide()"
-                        title="Next scenery insight"
-                        class="opacity-0 group-hover/ticker:opacity-80 hover:opacity-100 transition-opacity p-1 text-slate-400 hover:text-cyan-400 cursor-pointer border-0 bg-transparent shrink-0 active:scale-90"
-                        tabindex="-1"
-                        aria-label="Next fact">
-                    <span data-icon="chevron-right" class="w-4 h-4 block"></span>
-                </button>
-
-                <!-- Indicator Pill (Slide index, e.g. 1/8) -->
-                <span id="fun-stats-indicator" class="opacity-0 group-hover/ticker:opacity-60 transition-opacity text-[10px] typo-metadata text-slate-400 font-medium ml-1 shrink-0 hidden sm:inline tabular-nums">1/8</span>
+            <!-- Hidden Legacy Fun-Stats Stub (Zero Footprint | Zero JS Null Errors) -->
+            <div id="fun-stats-banner" class="hidden" style="display: none !important;" aria-hidden="true">
+                <button id="fun-stats-prev-btn" type="button"></button>
+                <div id="investment-card"><div id="fun-stats-content"><span id="investment-banner-text">$0.00</span></div></div>
+                <button id="fun-stats-next-btn" type="button"></button>
+                <span id="fun-stats-indicator">1/8</span>
             </div>
         </div>
 
-        <!-- RIGHT: SCENERY CONFLICT NAVIGATOR -->
-        <div class="relative flex items-center gap-2.5 shrink-0 z-20">
-            <!-- SCENERY CONFLICT ALERT BUTTON (OPENS CONFLICT RESOLUTION MODAL) -->
-            <button id="conflict-nav-pill" onclick="openConflictModal()" class="hidden items-center gap-1.5 bg-[#12161F] hover:bg-[#181E2B] border border-[#253046] text-slate-200 px-3 py-1.5 rounded typo-action-btn text-xs font-semibold transition-all cursor-pointer" title="Click to resolve scenery conflicts">
-                <span id="conflict-nav-counter" class="typo-metric font-semibold text-amber-400 tabular-nums">0</span>
-                <span data-i18n="conflict.pill_label" class="uppercase tracking-[0.02em] text-[10px] text-slate-300">Conflict</span>
+        <!-- RIGHT: ISOLATION STATUS, CONFLICTS & QUICK RESCAN -->
+        <div class="relative flex items-center gap-2 shrink-0">
+            <button type="button" id="sx-topbar-isolation-pill" onclick="toggleFloatingWindow('dispatch', event)" title="Active scenery isolation status | Click to open Dispatch" class="hidden items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#0F172A] border border-[#059669] hover:bg-[#1E293B] cursor-pointer transition-colors">
+                <span class="w-[7px] h-[7px] rounded-full bg-[#10B981] shrink-0"></span>
+                <span id="sx-topbar-isolation-text" class="font-mono text-[11px] font-bold uppercase text-[#10B981] whitespace-nowrap">ISOLATED</span>
+            </button>
+            <button type="button" id="conflict-nav-pill" onclick="sxShell2OpenLibraryHub(event, 'conflicts')" class="hidden items-center gap-1.5 h-[28px] px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#D97706] text-[#F59E0B] cursor-pointer transition-colors" title="Click to resolve scenery conflicts">
+                <span id="conflict-nav-counter" class="font-mono text-[11px] font-extrabold text-[#F59E0B] tabular-nums">0</span>
+                <span data-i18n="conflict.pill_label" class="uppercase font-mono text-[11px] font-bold text-[#F59E0B]">CONFLICTS</span>
+            </button>
+            <button type="button" id="btn-rescan-packages" onclick="rescanMSFS()" data-i18n-title="footer.rescan_button" title="Rescan MSFS Scenery Packages" class="w-[30px] h-[30px] rounded-[4px] bg-[#0F172A] hover:bg-[#1E293B] border border-[#263244] hover:border-[#334155] text-[#94A3B8] hover:text-[#F1F5F9] flex items-center justify-center cursor-pointer transition-colors shrink-0">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
             </button>
         </div>
     </header>
 
     <!-- MAIN CONTENT VIEWPORT -->
     <div class="relative flex-1 flex overflow-hidden">
+
+        <!-- SLIM LEFT ACTIVITY RAIL (68px | AVIONICS FLAT MATTE 2.0) -->
+        <nav id="sx-left-rail" aria-label="SceneryX Primary Navigation">
+            <div class="flex flex-col items-center gap-1.5 w-full">
+                <button type="button" id="sx-rail-map" onclick="sxShell2FocusMap(event)" title="Global Scenery Map &amp; Filters" class="sx-rail-btn is-active">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
+                    <span class="sx-rail-btn-lbl">Map</span>
+                </button>
+                <button type="button" id="sx-rail-dispatch" onclick="toggleFloatingWindow('dispatch', event)" title="Smart Flight Dispatch &amp; Route Isolation" class="sx-rail-btn">
+                    <span id="sx-rail-dot-dispatch" class="sx-rail-dot hidden"></span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+                    <span class="sx-rail-btn-lbl">Dispatch</span>
+                </button>
+                <button type="button" id="btn-pilot-hub" onclick="sxShell2TogglePilotHub(event)" title="Pilot Hub | Flight Logbook, Stats, Passport &amp; Leaderboard" class="sx-rail-btn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
+                    <span id="btn-pilot-hub-label" class="sx-rail-btn-lbl">Pilot Hub</span>
+                </button>
+                <button type="button" id="sx-rail-hangar" onclick="toggleFloatingWindow('hangar', event)" title="My Hangar | Installed Fleet, Liveries &amp; SimBrief Airframes" class="sx-rail-btn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>
+                    <span class="sx-rail-btn-lbl">Hangar</span>
+                </button>
+                <button type="button" id="sx-rail-perf" onclick="sxShell2OpenPerfHub(event)" title="Performance Suite | Smart LOD, MSFS Graphics, My Rig &amp; Telemetry" class="sx-rail-btn">
+                    <span id="sx-rail-dot-perf" class="sx-rail-dot hidden"></span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                    <span class="sx-rail-btn-lbl">Perf</span>
+                </button>
+            </div>
+            <div class="flex flex-col items-center gap-1.5 w-full pt-2.5 border-t border-[#1E293B]">
+                <button type="button" id="sx-rail-library" onclick="sxShell2OpenLibraryHub(event)" title="Library &amp; Maintenance | Conflicts, Audit Addons, Dormant &amp; Export" class="sx-rail-btn">
+                    <span id="sx-rail-badge-conflicts" class="sx-rail-badge hidden">0</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                    <span class="sx-rail-btn-lbl">Library</span>
+                </button>
+                <button type="button" id="btn-footer-settings" onclick="sxShell2ToggleSettings(event)" data-i18n-title="footer.settings_tooltip" title="Settings &amp; Preferences" class="sx-rail-btn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    <span class="sx-rail-btn-lbl">Settings</span>
+                </button>
+            </div>
+        </nav>
 
         <!-- CLASSIC FLIGHT OPS SIDE PANEL (NAVIGRAPH / FLIGHT SIM STYLE) -->
         <aside id="classic-flight-ops-panel"
@@ -4579,20 +4601,91 @@
                 </div>
             </div>
 
-            <!-- TOP-RIGHT 2D MAP / 3D GLOBE VIEW SWITCHER & STYLE SELECTOR -->
-            <div id="map-projection-switcher" class="absolute top-[10px] right-[52px] z-[400] flex items-center p-1 rounded-md bg-[#0F172A] border border-[#253046] select-none gap-1">
+            <!-- TOP-LEFT 1-CLICK FILTER CHIP BAR (REPLACES 6 LEGACY SIDEBAR ACCORDIONS) -->
+            <div id="sx-map-filter-bar" class="absolute top-[12px] left-[14px] z-[400] flex items-center gap-1.5 px-2 py-1.5 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none">
+                <div class="flex items-center gap-1.5 px-1.5 text-[#F1F5F9]">
+                    <svg class="w-3.5 h-3.5 text-[#38BDF8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider">Filters</span>
+                </div>
+                <div class="w-px h-4 bg-[#263244]"></div>
+                <button type="button" id="sx-chip-pricing-all" onclick="filterByPricingPill('All')" class="sx-filter-chip is-active">All</button>
+                <button type="button" id="sx-chip-pricing-payware" onclick="filterByPricingPill('Payware')" class="sx-filter-chip">Payware</button>
+                <button type="button" id="sx-chip-pricing-freeware" onclick="filterByPricingPill('Freeware')" class="sx-filter-chip">Freeware</button>
+                <button type="button" id="sx-chip-gsx-with" onclick="sxShell2ToggleGsxChip(event)" class="sx-filter-chip">With GSX</button>
+                <button type="button" id="sx-chip-more-btn" onclick="sxShell2ToggleFilterPopover(event)" class="sx-filter-chip is-more">+ More &#9662;</button>
+                <button type="button" id="sx-chip-reset-btn" onclick="sxShell2ResetFilters(event)" title="Reset all map filters" class="hidden sx-filter-chip is-caution">Reset</button>
+            </div>
+
+            <!-- TOP-LEFT + MORE FILTER POPOVER (REGION, TYPE, SOURCE, MIN RATING) -->
+            <div id="sx-map-filter-popover" class="hidden absolute top-[54px] left-[14px] z-[420] w-[360px] p-3.5 rounded-[6px] bg-[#0F172A] border border-[#334155] select-none flex flex-col gap-3">
+                <div class="flex items-center justify-between pb-2 border-b border-[#1E293B]">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Advanced Map Filters</span>
+                    <button type="button" onclick="sxShell2ResetFilters(event)" class="px-2 py-0.5 rounded-[4px] bg-[#131C2B] border border-[#D97706] text-[#F59E0B] hover:bg-[#1E293B] font-mono text-[11px] font-bold uppercase cursor-pointer">Reset All</button>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Region</span>
+                    <select id="sx-filter-region-select" onchange="classicSetRegion(this.value || null, event); sxShell2SyncFilterChips();" class="h-[30px] px-2.5 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] font-medium cursor-pointer outline-none">
+                        <option value="">Global (All Regions)</option>
+                        <option value="weurope">Western Europe</option>
+                        <option value="eeurope">Eastern Europe</option>
+                        <option value="namerica">North America</option>
+                        <option value="camerica_caribbean">Central America &amp; Caribbean</option>
+                        <option value="samerica">South America</option>
+                        <option value="asia">Asia</option>
+                        <option value="middleeast">Middle East</option>
+                        <option value="nafrica">North Africa</option>
+                        <option value="ssafrica">Sub-Saharan Africa</option>
+                        <option value="oceania">Oceania</option>
+                        <option value="pacific">Pacific Ocean</option>
+                    </select>
+                </div>
+                <div class="flex flex-col gap-1.5">
+                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Airport Type</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        <button type="button" data-sx-type="all" onclick="classicSetType('all', event); sxShell2SyncFilterChips();" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-type="International" onclick="classicSetType('International', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Intl</button>
+                        <button type="button" data-sx-type="Regional" onclick="classicSetType('Regional', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Regional</button>
+                        <button type="button" data-sx-type="General Aviation" onclick="classicSetType('General Aviation', event); sxShell2SyncFilterChips();" class="sx-filter-chip">GA</button>
+                        <button type="button" data-sx-type="Heli / Water" onclick="classicSetType('Heli / Water', event); sxShell2SyncFilterChips();" class="sx-filter-chip">Heli</button>
+                    </div>
+                </div>
+                <div class="flex gap-2.5">
+                    <div class="flex-1 flex flex-col gap-1.5">
+                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Source</span>
+                        <select id="sx-filter-source-select" onchange="classicSetSource(this.value, event); sxShell2SyncFilterChips();" class="h-[30px] px-2 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] cursor-pointer outline-none">
+                            <option value="all">All Sources</option>
+                            <option value="Community">Community</option>
+                            <option value="Official">Official / Streamed</option>
+                        </select>
+                    </div>
+                    <div class="flex-1 flex flex-col gap-1.5">
+                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Min Rating</span>
+                        <select id="sx-filter-rating-select" onchange="classicSetRating(Number(this.value)); sxShell2SyncFilterChips();" class="h-[30px] px-2 rounded-[4px] bg-[#090D16] border border-[#263244] text-[#F1F5F9] font-sans text-[12px] cursor-pointer outline-none">
+                            <option value="0">All Ratings</option>
+                            <option value="1">1&#9733; Minimum</option>
+                            <option value="2">2&#9733; Minimum</option>
+                            <option value="3">3&#9733; Minimum</option>
+                            <option value="4">4&#9733; Minimum</option>
+                            <option value="5">5&#9733; Only</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- BOTTOM-LEFT UNIFIED DARK MAP CONTROLS + ZOOM + COMPACT DISPATCH PILL -->
+            <div id="map-projection-switcher" class="absolute bottom-[14px] left-[14px] z-[400] flex items-center p-1 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none gap-1">
                 <div id="map-view-mode-group" class="flex items-center gap-1">
-                    <button type="button" id="btn-view-mode-2d" onclick="setMapProjectionMode('2d')" title="2D Flat Map View" class="h-7 px-2.5 rounded bg-[#0EA5E9] text-[#0B0D11] font-sans font-bold text-[11px] uppercase tracking-wider flex items-center justify-center cursor-pointer transition-colors border border-[#0EA5E9]">
+                    <button type="button" id="btn-view-mode-2d" onclick="setMapProjectionMode('2d')" title="2D Flat Map View" class="h-7 px-2.5 rounded-[4px] bg-[#0284C7] text-[#FFFFFF] font-sans font-bold text-[11px] uppercase tracking-wider flex items-center justify-center cursor-pointer transition-colors border border-[#0284C7]">
                         <span data-i18n="map.view_2d">2D Map</span>
                     </button>
-                    <button type="button" id="btn-view-mode-globe" onclick="setMapProjectionMode('globe')" title="3D Terrestrial Globe View" class="h-7 px-2.5 rounded bg-[#181E2B] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F1F5F9] font-sans font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-[#2D3A54]">
+                    <button type="button" id="btn-view-mode-globe" onclick="setMapProjectionMode('globe')" title="3D Terrestrial Globe View" class="h-7 px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F1F5F9] font-sans font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-[#263244]">
                         <span data-i18n="map.view_globe">3D Globe</span>
                         <span id="lite-lock-globe" class="hidden inline-flex items-center"></span>
                     </button>
                 </div>
-                <div class="w-px h-4 bg-[#253046] mx-0.5"></div>
-                <div id="map-theme-select-wrap" class="relative flex items-center rounded bg-[#181E2B] hover:bg-[#1E293B] border border-[#2D3A54] transition-colors">
-                    <select id="map-theme-select" onchange="setMapStyleTheme(this.value, true)" title="Map Color & Display Style" class="h-7 px-2 rounded bg-[#181E2B] text-[#E2E8F0] font-sans font-semibold text-[11px] uppercase tracking-wider border-0 cursor-pointer focus:outline-none">
+                <div class="w-px h-4 bg-[#263244] mx-0.5"></div>
+                <div id="map-theme-select-wrap" class="relative flex items-center rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#263244] transition-colors">
+                    <select id="map-theme-select" onchange="setMapStyleTheme(this.value, true)" title="Map Color &amp; Display Style" class="h-7 px-2 rounded-[4px] bg-[#131C2B] text-[#E2E8F0] font-sans font-semibold text-[11px] uppercase tracking-wider border-0 cursor-pointer focus:outline-none">
                         <option value="avionics_blue" class="bg-[#0F172A] text-[#F1F5F9]">Avionics Blue</option>
                         <option value="midnight_navy" class="bg-[#0F172A] text-[#F1F5F9]">Deep Navy</option>
                         <option value="carbon_dark" class="bg-[#0F172A] text-[#F1F5F9]">Carbon Dark</option>
@@ -4604,15 +4697,18 @@
                     </select>
                     <span id="lite-lock-map-theme" class="hidden pr-2 inline-flex items-center pointer-events-none"></span>
                 </div>
-                <div class="w-px h-4 bg-[#253046] mx-0.5"></div>
-                <button type="button" id="btn-toggle-day-night" onclick="toggleDayNightTerminator()" title="Toggle Day / Night Solar Visualization & Time Control" class="h-7 px-2.5 rounded bg-[#181E2B] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F1F5F9] font-sans font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-[#2D3A54]">
+                <div class="w-px h-4 bg-[#263244] mx-0.5"></div>
+                <button type="button" id="btn-toggle-day-night" onclick="toggleDayNightTerminator()" title="Toggle Day / Night Solar Visualization &amp; Time Control" class="h-7 px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F1F5F9] font-sans font-semibold text-[11px] uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer transition-colors border border-[#263244]">
                     <span data-i18n="map.day_night">Day / Night</span>
                     <span id="lite-lock-day-night" class="hidden inline-flex items-center"></span>
                 </button>
+                <div class="w-px h-4 bg-[#263244] mx-0.5"></div>
+                <button type="button" onclick="sxShell2ZoomMap(1)" title="Zoom In" class="w-7 h-7 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#F1F5F9] hover:text-[#38BDF8] font-mono font-bold text-[14px] leading-none flex items-center justify-center border border-[#263244] cursor-pointer transition-colors">+</button>
+                <button type="button" onclick="sxShell2ZoomMap(-1)" title="Zoom Out" class="w-7 h-7 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#F1F5F9] hover:text-[#38BDF8] font-mono font-bold text-[14px] leading-none flex items-center justify-center border border-[#263244] cursor-pointer transition-colors">&minus;</button>
             </div>
 
-            <!-- TOP-RIGHT DAY / NIGHT SOLAR TIME CONTROLLER -->
-            <div id="day-night-time-panel" class="hidden absolute top-[50px] right-[52px] z-[400] w-[340px] p-2.5 rounded-md bg-[#0F172A] border border-[#253046] select-none space-y-2">
+            <!-- BOTTOM-LEFT DAY / NIGHT SOLAR TIME CONTROLLER (ABOVE MAP CONTROLS) -->
+            <div id="day-night-time-panel" class="hidden absolute bottom-[58px] left-[14px] z-[400] w-[340px] p-2.5 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none space-y-2">
                 <div class="flex items-center justify-between gap-1.5">
                     <div class="flex items-center gap-1">
                         <button type="button" id="btn-solar-ref-utc" onclick="setSolarTimeSliderReference('utc')" title="Control & scrub time in UTC (Zulu)" class="h-6 px-2 rounded bg-[#0EA5E9] text-[#0B0D11] font-mono font-bold text-[10px] uppercase tracking-wider cursor-pointer transition-colors border border-[#0EA5E9]">
@@ -4644,7 +4740,7 @@
                 <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2 min-w-0 flex-1">
                         <div id="scx-float-rot-logo-wrap" class="hidden h-[24px] min-w-[38px] max-w-[56px] px-1.5 rounded-[4px] bg-[#E2E8F0] items-center justify-center shrink-0 overflow-hidden">
-                            <img id="scx-float-rot-logo-img" src="" alt="" class="h-[18px] max-w-full object-contain" onerror="onSceneryXLogoError(this, 'sibling')" />
+                            <img id="scx-float-rot-logo-img" alt="" class="h-[18px] max-w-full object-contain" onerror="if(typeof onSceneryXLogoError==='function')onSceneryXLogoError(this, 'sibling')" />
                             <span id="scx-float-rot-logo-fallback" class="hidden font-mono text-[10.5px] font-black text-[#0F172A] uppercase leading-none">---</span>
                         </div>
                         <span id="scx-float-rot-callsign" class="font-mono text-[15px] font-extrabold text-[#F8FAFC] tracking-tight truncate">FLIGHT</span>
@@ -4717,48 +4813,12 @@
                 <button type="button" onclick="toggleFlownNetworkOverlay(false)" title="Hide historical flown routes overlay" class="ml-1 px-1.5 py-0.5 rounded-[3px] bg-[#181E2B] hover:bg-[#1E293B] border border-[#2D3A54] text-[#94A3B8] hover:text-[#F8FAFC] font-mono text-[10px] font-bold uppercase cursor-pointer transition-colors">HIDE</button>
             </div>
 
-            <!-- BOTTOM CENTERED MAP TOOLBAR (STRICT FLAT MATTE PURE-TYPOGRAPHY DOCK, ZERO ICONS, ZERO GLASS) -->
-            <div id="bottom-map-toolbar" class="absolute bottom-6 left-1/2 -translate-x-1/2 z-[400] flex items-center gap-2 px-3 py-2 rounded-lg bg-[#0F172A] border border-[#263244] select-none">
-                <!-- SEARCH BAR (PURE TYPOGRAPHIC INPUT) -->
-                <div class="relative flex items-center w-64 md:w-72">
-                    <input type="text" id="search-input" onkeydown="handleSearchKeyDown(event)" oninput="debouncedFilterAirports()"
-                           data-i18n-placeholder="footer.search_placeholder"
-                           placeholder="Search ICAO, Airport, City or Country..."
-                           title="Search airports by ICAO, IATA, name, city, country, or studio (Press Enter to zoom)"
-                           class="w-full h-[34px] bg-[#0B1120] hover:bg-[#111827] focus:bg-[#0B1120] border border-[#263244] focus:border-[#3B82F6] rounded-md pl-3.5 pr-8 text-[12.5px] font-sans text-[#E2E8F0] placeholder-[#64748B] outline-none transition-colors">
-                    <button type="button" id="clear-search" onclick="clearSearch()" title="Clear airport search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#FFFFFF] text-[13px] font-mono font-bold px-1 leading-none cursor-pointer bg-transparent border-0">&times;</button>
-                </div>
-
-                <!-- SEPARATOR -->
-                <div class="w-px h-5 bg-[#263244] shrink-0 mx-0.5"></div>
-
-                <!-- ACTIONS GROUP (PURE TYPOGRAPHY, ZERO DECORATIVE ICONS) -->
-                <div id="bottom-toolbar-actions" class="flex items-center gap-2">
-                    <button type="button" id="btn-audit-addons" onclick="openSceneryAuditModal('FREEWARE')" title="Audit Addons - Review &amp; Switch Freeware / Payware Sceneries &amp; Prices" class="sx-dock-btn">
-                        <span>Audit Addons</span>
-                    </button>
-
-                    <button type="button" id="btn-export-sceneries" onclick="openExportModal()" data-i18n-title="footer.export_button" title="Export Scenery Collection (CSV / JSON)" class="sx-dock-btn">
-                        <span data-i18n="footer.export_button">Export Sceneries</span>
-                    </button>
-
-                    <button type="button" id="btn-rescan-packages" onclick="rescanMSFS()" data-i18n-title="footer.rescan_button" title="Rescan MSFS Packages" class="sx-dock-btn">
-                        <span data-i18n="footer.rescan_button">Rescan Packages</span>
-                    </button>
-
-                    <button type="button" id="btn-pilot-hub" onclick="openPilotHubModal(event)" title="Open Pilot Hub - Flight Logbook, Pilot Analytics &amp; World Footprint" class="sx-dock-btn">
-                        <span id="btn-pilot-hub-label">Pilot Hub</span>
-                    </button>
-
-                    <div class="w-px h-5 bg-[#263244] shrink-0 mx-0.5"></div>
-
-                    <button type="button" id="btn-footer-settings" onclick="openSettingsModal()" data-i18n-title="footer.settings_tooltip" title="Settings &amp; Scenery Paths" class="sx-dock-btn">
-                        <span>Settings</span>
-                    </button>
-
-                    <button type="button" id="btn-auto-tile-windows" onclick="tileWindows()" data-i18n-title="toolbar.auto_tile_tooltip" title="Organize &amp; Tile Open Windows" class="sx-dock-btn">
-                        <span>Tile Windows</span>
-                    </button>
+            <!-- LEGACY BOTTOM MAP TOOLBAR (HIDDEN IN SHELL 2.0 | PRESERVES AUXILIARY BUTTON STUBS FOR ZERO-REGRESSION) -->
+            <div id="bottom-map-toolbar" class="hidden" aria-hidden="true">
+                <div id="bottom-toolbar-actions" class="hidden">
+                    <button type="button" id="btn-audit-addons" onclick="openSceneryAuditModal('FREEWARE')">Audit Addons</button>
+                    <button type="button" id="btn-export-sceneries" onclick="openExportModal()">Export Sceneries</button>
+                    <button type="button" id="btn-auto-tile-windows" onclick="tileWindows()">Tile Windows</button>
                 </div>
             </div>
 
@@ -4970,7 +5030,7 @@
                                     <button onclick="saveRadialCustomPrice()" data-i18n="drawer.save_price" class="px-3 py-1 rounded-md bg-sky-600 hover:bg-sky-500 text-white border border-sky-500 text-xs font-bold font-sans transition-colors cursor-pointer shrink-0 shadow-sm" title="Save Price (Price > 0 automatically sets category to PAYWARE)">
                                         Save
                                     </button>
-                                    <button onclick="resetRadialCustomPrice()" class="px-2.5 py-1 rounded-md bg-[#12161F] hover:bg-[#181E2B] text-[#94A3B8] hover:text-white text-xs font-sans font-bold transition-colors flex items-center justify-center shrink-0 cursor-pointer border border-[#253046]" title="Reset to Estimated Catalog Price">
+                                    <button onclick="resetRadialCustomPrice()" class="sx-btn-caution px-2.5 py-1 rounded text-xs font-sans font-bold transition-colors flex items-center justify-center shrink-0 cursor-pointer" title="Reset to Estimated Catalog Price">
                                         Reset
                                     </button>
                                 </div>
@@ -5041,6 +5101,131 @@
                         <circle cx="3" cy="5" r="0.8"/>
                         <circle cx="5" cy="5" r="0.8"/>
                     </svg>
+                </div>
+            </div>
+
+            <!-- SHELL 2.0: 1-CLICK FLOATING RIGHT AIRPORT INSPECTOR (Draggable, H+V Resizable, Fit-Content, X-Only) -->
+            <div id="sx-airport-inspector"
+                 data-modal-id="sx-airport-inspector"
+                 class="sceneryx-modal floating-window fixed hidden flex-col bg-[#0F172A] border border-[#263244] rounded-[6px] overflow-hidden select-none pointer-events-auto z-[1560]"
+                 style="width: 420px; min-width: 340px; max-width: calc(100vw - 96px); height: auto; max-height: calc(100vh - 80px);">
+
+                <!-- Draggable Window Header (44px, Level 0 #090D16, X-only close) -->
+                <div class="modal-header floating-win-header h-[44px] px-3.5 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-2 cursor-move select-none shrink-0">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span id="sx-insp-cat-dot" class="w-2.5 h-2.5 rounded-full bg-[#0891B2] shrink-0"></span>
+                        <span id="sx-insp-icao-title" class="font-mono text-[14px] font-bold text-[#F8FAFC] tracking-tight truncate">----</span>
+                        <span id="sx-insp-cat-pill" class="px-2 py-0.5 rounded-[4px] text-[11px] font-sans font-bold uppercase tracking-wider bg-[#0891B2] text-white shrink-0">FREEWARE</span>
+                    </div>
+                    <button type="button" onclick="sxShell2CloseAirportInspector()" title="Close"
+                            class="modal-close-btn w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer border-0 shrink-0">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                    </button>
+                </div>
+
+                <!-- Airport Identity & Live Status Strip -->
+                <div class="px-3.5 py-2.5 bg-[#0F172A] border-b border-[#1E293B] shrink-0 flex flex-col gap-1.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div id="sx-insp-name" class="text-[13px] font-sans font-bold text-[#F8FAFC] leading-tight truncate">Select an airport</div>
+                            <div id="sx-insp-location" class="text-[11px] font-sans text-[#94A3B8] truncate mt-0.5">-</div>
+                        </div>
+                        <button type="button" id="sx-insp-visited-pill" onclick="toggleAirportVisitedUI(currentRadialAirport ? currentRadialAirport.icao : '', event)"
+                                class="px-2 py-0.5 rounded-[4px] text-[11px] font-mono font-bold uppercase bg-[#131C2B] text-[#94A3B8] border border-[#263244] hover:border-[#38BDF8] hover:text-[#F8FAFC] transition-colors cursor-pointer shrink-0">
+                            UNVISITED
+                        </button>
+                    </div>
+                    <div class="flex items-center justify-between gap-2">
+                        <span id="sx-insp-wx-pill" class="hidden px-2 py-0.5 rounded-[4px] text-[11px] font-mono font-bold uppercase bg-[#131C2B] text-[#CBD5E1] border border-[#263244] truncate"></span>
+                        <span id="sx-insp-elev-pill" class="text-[11px] font-mono text-[#64748B] ml-auto shrink-0">-- FT</span>
+                    </div>
+                </div>
+
+                <!-- 4-Tab Strip (Overview | Addons | Runways | GSX) -->
+                <div class="px-3.5 py-2 bg-[#090D16] border-b border-[#1E293B] shrink-0">
+                    <div class="sx-tab-strip" role="tablist">
+                        <button type="button" class="sx-tab-btn is-active" data-sx-insp-tab="overview" onclick="sxShell2SetInspectorTab('overview')">
+                            <span>Overview</span>
+                        </button>
+                        <button type="button" class="sx-tab-btn" data-sx-insp-tab="addons" onclick="sxShell2SetInspectorTab('addons')">
+                            <span>Addons</span>
+                            <span id="sx-insp-addons-count" class="sx-tab-count">0</span>
+                        </button>
+                        <button type="button" class="sx-tab-btn" data-sx-insp-tab="runways" onclick="sxShell2SetInspectorTab('runways')">
+                            <span>Runways</span>
+                            <span id="sx-insp-runways-count" class="sx-tab-count">0</span>
+                        </button>
+                        <button type="button" class="sx-tab-btn" data-sx-insp-tab="gsx" onclick="sxShell2SetInspectorTab('gsx')">
+                            <span>GSX</span>
+                            <span id="sx-insp-gsx-dot" class="w-1.5 h-1.5 rounded-full bg-[#475569] shrink-0"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Fit-Content Scrollable Body (Zero Dead Whitespace; Slim Scrollbar Only on Overflow) -->
+                <div id="sx-inspector-body" class="modal-body min-h-0 p-3.5 overflow-y-auto custom-scrollbar flex flex-col gap-2.5 bg-[#0F172A] font-sans select-text">
+                    <div id="sx-inspector-pane-overview" class="flex flex-col gap-2.5"></div>
+                    <div id="sx-inspector-pane-addons" class="hidden flex-col gap-2.5"></div>
+                    <div id="sx-inspector-pane-runways" class="hidden flex-col gap-2.5"></div>
+                    <div id="sx-inspector-pane-gsx" class="hidden flex-col gap-2.5"></div>
+                </div>
+
+                <!-- Pinned Flight Actions Footer (No Close button - X in header only) -->
+                <div class="px-3.5 py-2.5 bg-[#090D16] border-t border-[#1E293B] shrink-0 flex items-center gap-2">
+                    <button type="button" onclick="setClassicAirportFlightPlan('origin')"
+                            class="flex-1 h-[32px] px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#E2E8F0] hover:text-white border border-[#263244] hover:border-[#334155] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap">
+                        Set DEP
+                    </button>
+                    <button type="button" onclick="setClassicAirportFlightPlan('dest')"
+                            class="flex-1 h-[32px] px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#E2E8F0] hover:text-white border border-[#263244] hover:border-[#334155] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap">
+                        Set ARR
+                    </button>
+                    <button type="button" onclick="sxShell2DispatchFromInspector()"
+                            class="flex-[1.35] h-[32px] px-3 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-white border border-[#0284C7] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
+                        <span>Dispatch</span>
+                    </button>
+                </div>
+
+                <!-- SE Resize Grip (Horizontal + Vertical Resize) -->
+                <div class="modal-resize-handle absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 z-20 select-none" title="Resize horizontally or vertically">
+                    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"><path d="M8.5 4.5L4.5 8.5M8.5 7.5L7.5 8.5"/></svg>
+                </div>
+            </div>
+
+            <!-- SHELL 2.0: RIGHT-CLICK TACTICAL AIRPORT QUICK CONTEXT MENU -->
+            <div id="sx-airport-context-menu" class="fixed hidden flex-col z-[1700] select-none pointer-events-auto">
+                <div class="px-2.5 py-1.5 border-b border-[#1E293B] flex items-center justify-between gap-2">
+                    <span id="sx-ctx-icao" class="font-mono text-[12px] font-bold text-[#F8FAFC]">----</span>
+                    <span id="sx-ctx-city" class="font-sans text-[11px] text-[#94A3B8] truncate"></span>
+                </div>
+                <div class="py-1 flex flex-col gap-0.5">
+                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('overview')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                        <span>Inspect Airport</span>
+                    </button>
+                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('addons')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+                        <span>Manage Sceneries</span>
+                    </button>
+                    <div class="h-px bg-[#1E293B] my-0.5"></div>
+                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('dep')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M6.36 17.4 4 17l-2-4 1.1-.55a2 2 0 0 1 1.8 0l.17.1a2 2 0 0 0 1.8 0L8 12 5 6l.9-.45a2 2 0 0 1 2.09.2l4.02 3a2 2 0 0 0 2.1.2l4.19-2.06a2.41 2.41 0 0 1 1.73-.17L21 7a1.4 1.4 0 0 1 .87 1.99l-.38.76c-.23.46-.6.84-1.07 1.08L7.58 17.2a2 2 0 0 1-1.22.18Z"/></svg>
+                        <span>Set as Departure</span>
+                    </button>
+                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('arr')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M3.77 10.77 2 9l2-4.5 1.1.55c.55.28.9.84.9 1.45s.35 1.17.9 1.45L8 8.5l3-6 1.05.53a2 2 0 0 1 1.09 1.52l.72 5.4a2 2 0 0 0 1.09 1.52l4.4 2.2c.42.22.78.55 1.01.96l.6 1.03c.49.88-.06 1.98-1.06 2.1l-1.18.15c-.47.06-.95-.02-1.37-.24L4.29 11.15a2 2 0 0 1-.52-.38Z"/></svg>
+                        <span>Set as Arrival</span>
+                    </button>
+                    <button type="button" class="sx-ctx-item is-primary" onclick="sxShell2CtxAction('dispatch')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 11 22 2 13 21 11 13 3 11"/></svg>
+                        <span>Dispatch From Here</span>
+                    </button>
+                    <div class="h-px bg-[#1E293B] my-0.5"></div>
+                    <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('visited')">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                        <span id="sx-ctx-visited-label">Mark as Visited</span>
+                    </button>
                 </div>
             </div>
 
@@ -5520,25 +5705,51 @@
     <!-- SETTINGS MODAL -->
     <div id="settings-modal"
          data-modal-id="settings-modal"
-         class="sceneryx-modal fixed hidden flex-col bg-slate-900 border border-slate-700/80 rounded-xl shadow-2xl overflow-hidden z-[5000] select-none"
-         style="min-width: 480px; width: 680px; height: auto; max-width: 95vw; max-height: 85vh; z-index: 5000;">
-        <!-- Drag Handle Header -->
-        <div class="modal-header h-[42px] px-4 bg-slate-950 border-b border-slate-800/80 flex items-center justify-between cursor-move select-none">
-            <div class="flex items-center gap-2">
-                <h3 class="typo-window-header text-slate-100 text-xs font-semibold tracking-wide uppercase" data-i18n="settings.title">FOLDER LOCATIONS &amp; GSX</h3>
+         class="sceneryx-modal fixed hidden flex-col bg-[#0F172A] border border-[#263244] rounded-[6px] overflow-hidden z-[5000] select-none"
+         style="min-width: 640px; width: min(940px, calc(100vw - 110px)); height: auto; max-width: calc(100vw - 92px); max-height: calc(100vh - 80px); z-index: 5000;">
+        <!-- Drag Handle Header (44px, Level 0 #090D16, X-only close) -->
+        <div class="modal-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between cursor-move select-none shrink-0">
+            <div class="flex items-center gap-2.5">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC]">SETTINGS</h3>
             </div>
-            <div class="flex items-center gap-1.5">
-                <button type="button" onclick="showContextHelp('settings')" data-i18n-title="settings.help_btn_title" title="Settings Guide &amp; Help" class="w-7 h-7 rounded-lg bg-[#181E2B] hover:bg-[#242E42] text-slate-200 hover:text-white border border-[#2D3A54] hover:border-slate-500 flex items-center justify-center transition-all cursor-pointer shadow-sm select-none">
+            <div class="flex items-center gap-1.5" onmousedown="event.stopPropagation()">
+                <button type="button" onclick="showContextHelp('settings')" data-i18n-title="settings.help_btn_title" title="Settings Guide &amp; Help" class="w-7 h-7 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#263244] hover:border-[#334155] flex items-center justify-center transition-colors cursor-pointer select-none">
                     <span class="font-sans font-bold text-xs leading-none select-none">?</span>
                 </button>
-                <button onclick="closeSettingsModal()" title="Close" class="modal-close-btn w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-white text-base transition-opacity">
-                    ✕
+                <button type="button" onclick="closeSettingsModal()" title="Close" class="modal-close-btn w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer border-0">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
                 </button>
             </div>
         </div>
 
+        <!-- 2-Column Categorized Shell (Left Category Rail + Fit-Content Right Pane) -->
+        <div class="flex flex-1 min-h-0 overflow-hidden bg-[#0F172A]">
+            <nav id="sx-settings-nav" class="w-[216px] shrink-0 bg-[#090D16] border-r border-[#1E293B] p-2.5 flex flex-col gap-1 overflow-y-auto custom-scrollbar" aria-label="Settings Categories">
+                <button type="button" class="sx-settings-nav-btn is-active" data-sx-set-cat="paths" onclick="sxShell2SelectSettingsCategory('paths')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                    <span>Scenery &amp; Paths</span>
+                </button>
+                <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="pilot" onclick="sxShell2SelectSettingsCategory('pilot')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                    <span>Pilot &amp; SimBrief</span>
+                </button>
+                <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="map" onclick="sxShell2SelectSettingsCategory('map')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
+                    <span>Map &amp; Display</span>
+                </button>
+                <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="sim" onclick="sxShell2SelectSettingsCategory('sim')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+                    <span>Sim &amp; Automation</span>
+                </button>
+                <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="diagnostics" onclick="sxShell2SelectSettingsCategory('diagnostics')">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                    <span>Diagnostics &amp; Data</span>
+                </button>
+            </nav>
+
         <!-- Scrollable Content Body -->
-        <div class="modal-body flex-1 p-4 overflow-y-auto custom-scrollbar space-y-4">
+        <div id="sx-settings-body" class="modal-body flex-1 min-w-0 p-4 overflow-y-auto custom-scrollbar space-y-4">
                 <div class="flex items-center justify-between">
                     <label data-i18n="settings.auto_scan" class="typo-setting-label text-slate-300">Auto Scan on Startup</label>
                     <input type="checkbox" id="cfg-auto-scan" class="w-4 h-4 accent-slate-400 rounded">
@@ -5625,7 +5836,7 @@
                 <div class="pt-4 border-t border-slate-800/80 space-y-4">
                     <div class="flex items-center justify-between">
                         <label data-i18n="settings.camera_section" class="typo-section-title text-slate-400">Camera Settings</label>
-                        <button onclick="resetCameraSettingsToDefault()" type="button" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white typo-action-btn font-semibold transition-colors border border-slate-700/60 cursor-pointer">
+                        <button onclick="resetCameraSettingsToDefault()" type="button" class="sx-btn-caution px-3 py-1.5 rounded-[4px] typo-action-btn font-semibold transition-colors cursor-pointer">
                             <span data-i18n="settings.reset_default">Reset to Default</span>
                         </button>
                     </div>
@@ -5731,7 +5942,7 @@
                             <span data-i18n="settings.tour_card_sub" class="text-[11px] text-slate-400 block">Explore the entire UI, airport cards, Smart LOD, in-game panel, scenery export &amp; tools.</span>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
-                            <button type="button" onclick="resetOnboardingPromptFromSettings()" data-i18n-title="settings.reset_tour_prompt_tooltip" title="Reset welcome prompt so it asks on next application launch" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/70 text-xs font-medium transition-colors cursor-pointer">
+                            <button type="button" onclick="resetOnboardingPromptFromSettings()" data-i18n-title="settings.reset_tour_prompt_tooltip" title="Reset welcome prompt so it asks on next application launch" class="sx-btn-caution px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer">
                                 <span data-i18n="settings.reset_tour_prompt_btn">Reset Prompt</span>
                             </button>
                             <button type="button" onclick="restartInteractiveTourFromSettings()" class="px-3.5 py-1.5 rounded-md bg-[#0EA5E9] hover:bg-[#38BDF8] text-[#0B0D11] font-bold text-xs flex items-center justify-center transition-colors cursor-pointer">
@@ -5965,38 +6176,38 @@
                         View Documents
                     </button>
                 </div>
-            </div>
-
-            <!-- Pinned Footer -->
-            <div class="flex items-center justify-between border-t border-slate-800/80 px-4 py-3 shrink-0 bg-slate-950/80">
-                <div class="flex items-center gap-2 flex-wrap">
-                    <button data-i18n="settings.reset_db" onclick="resetFullDatabase()" title="Reset All Sceneries &amp; Restore Database" class="px-3.5 py-1.5 rounded-md bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-[#F8FAFC] border border-[#334155] hover:border-[#475569] typo-action-btn font-semibold transition-colors cursor-pointer">
-                        Reset Database
-                    </button>
-                    <button type="button" id="settings-reset-logbook-btn" onclick="openResetPilotLogbookModal()" title="Erase all logged flights, rotations, career points, and badges. Scenery database and settings remain untouched." class="px-3.5 py-1.5 rounded-md bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-[#F8FAFC] border border-[#334155] hover:border-[#475569] typo-action-btn font-semibold transition-colors cursor-pointer">
-                        Reset Pilot Logbook
-                    </button>
+                <!-- DANGER / DATA RESET SECTION (Diagnostics & Data Category) -->
+                <div id="sx-settings-reset-section" class="pt-4 border-t border-[#1E293B] space-y-2.5">
+                    <div>
+                        <span class="typo-section-title text-[#F59E0B] block">Data Maintenance &amp; Reset</span>
+                        <span class="typo-metadata text-[#94A3B8] block">Reset local scenery index or erase Pilot Hub flight history</span>
+                    </div>
+                    <div class="flex items-center gap-2.5 flex-wrap">
+                        <button type="button" data-i18n="settings.reset_db" onclick="resetFullDatabase()" title="Reset All Sceneries &amp; Restore Database" class="sx-btn-caution px-3.5 py-1.5 rounded-[4px] typo-action-btn font-semibold transition-colors cursor-pointer">
+                            Reset Database
+                        </button>
+                        <button type="button" id="settings-reset-logbook-btn" onclick="openResetPilotLogbookModal()" title="Erase all logged flights, rotations, career points, and badges. Scenery database and settings remain untouched." class="sx-btn-caution px-3.5 py-1.5 rounded-[4px] typo-action-btn font-semibold transition-colors cursor-pointer">
+                            Reset Pilot Logbook
+                        </button>
+                    </div>
                 </div>
-
-                <div class="flex items-center gap-2">
-                    <button data-i18n="settings.cancel" onclick="closeSettingsModal()" class="px-3.5 py-1.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700/60 hover:bg-slate-700 hover:text-white typo-action-btn font-semibold transition-colors cursor-pointer">
-                        Cancel
-                    </button>
-                    <button id="settings-save-btn" onclick="saveSettings()" class="px-4 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-semibold active:scale-[0.98] typo-action-btn flex items-center gap-2 cursor-pointer transition-all">
-                        <span id="settings-save-btn-text" data-i18n="settings.save">Save</span>
-                    </button>
-                </div>
-            </div>
-
-            <!-- Resize Handle -->
-            <div class="modal-resize-handle absolute bottom-0 right-0 w-4 h-4 cursor-se-resize flex items-end justify-end p-1">
-                <svg class="w-2.5 h-2.5 text-slate-600 pointer-events-none" viewBox="0 0 6 6" fill="currentColor">
-                    <circle cx="5" cy="5" r="0.8"/>
-                    <circle cx="3" cy="5" r="0.8"/>
-                    <circle cx="5" cy="5" r="0.8"/>
-                </svg>
             </div>
         </div>
+
+            <!-- Pinned Footer (No Cancel button - X in header dismisses cleanly) -->
+            <div class="flex items-center justify-between border-t border-[#1E293B] px-4 py-2.5 shrink-0 bg-[#090D16]">
+                <span class="text-[11px] font-sans text-[#64748B]">All preferences are saved locally in your SceneryX profile</span>
+                <div class="flex items-center gap-2">
+                    <button id="settings-save-btn" onclick="saveSettings()" class="h-[32px] px-4 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] border border-[#0284C7] text-white font-semibold typo-action-btn flex items-center gap-2 cursor-pointer transition-colors">
+                        <span id="settings-save-btn-text" data-i18n="settings.save">Save Changes</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SE Resize Handle -->
+            <div class="modal-resize-handle absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 z-20 select-none" title="Resize horizontally or vertically">
+                <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"><path d="M8.5 4.5L4.5 8.5M8.5 7.5L7.5 8.5"/></svg>
+            </div>
     </div>
 
     <!-- RESCAN BACKDROP -->
@@ -6089,6 +6300,77 @@
                 <circle cx="3" cy="5" r="0.8"/>
                 <circle cx="5" cy="5" r="0.8"/>
             </svg>
+        </div>
+    </div>
+
+    <!-- SHELL 2.0: UNIFIED 4-IN-1 LIBRARY & MAINTENANCE HUB (Conflicts | Audit Addons | Dormant | Export & Backup) -->
+    <div id="sx-library-hub-modal"
+         data-modal-id="sx-library-hub-modal"
+         class="sceneryx-modal floating-window fixed hidden flex-col bg-[#0F172A] border border-[#263244] rounded-[6px] overflow-hidden z-[1660] select-none"
+         style="min-width: 660px; width: min(1040px, calc(100vw - 110px)); height: auto; max-width: calc(100vw - 92px); max-height: calc(100vh - 80px);">
+        <!-- Draggable Header (44px, Level 0 #090D16, X-only close) -->
+        <div class="modal-header floating-win-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">LIBRARY &amp; MAINTENANCE</h3>
+            </div>
+            <div class="flex items-center gap-2 shrink-0" onmousedown="event.stopPropagation()">
+                <div id="sx-lib-header-actions" class="flex items-center gap-2">
+                    <button type="button" onclick="rescanMSFS()" title="Rescan Community, OneStore and GSX folders"
+                            class="h-[28px] px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#263244] hover:border-[#334155] text-[11px] font-sans font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+                        <span>Rescan</span>
+                    </button>
+                </div>
+                <button type="button" onclick="closeUnifiedLibraryHub()" title="Close"
+                        class="modal-close-btn w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer border-0">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 4-in-1 Unified Tab Bar -->
+        <div class="sx-hub-tabs shrink-0" role="tablist">
+            <button type="button" class="sx-hub-tab is-active" data-sx-lib-tab="conflicts" onclick="switchUnifiedLibraryTab('conflicts')">
+                <span class="inline-flex items-center gap-1.5">
+                    <span>Conflicts</span>
+                    <span id="sx-lib-tab-conflicts-count" class="hidden px-1.5 py-0.5 rounded-[4px] bg-[#DC2626] text-white font-mono text-[10px] font-bold leading-none">0</span>
+                </span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-lib-tab="audit" onclick="switchUnifiedLibraryTab('audit')">
+                <span>Audit Addons</span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-lib-tab="dormant" onclick="switchUnifiedLibraryTab('dormant')">
+                <span>Dormant</span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-lib-tab="export" onclick="switchUnifiedLibraryTab('export')">
+                <span>Export &amp; Backup</span>
+            </button>
+        </div>
+
+        <!-- Fit-Content Scrollable Workspace Body -->
+        <div id="sx-library-hub-body" class="modal-body min-h-0 p-4 overflow-y-auto custom-scrollbar bg-[#0F172A] font-sans select-text">
+            <div id="sx-lib-pane-conflicts" class="sx-hub-pane">
+                <div id="sx-lib-conflicts-empty" class="hidden p-6 rounded-[6px] bg-[#131C2B] border border-[#263244] flex flex-col items-center justify-center text-center gap-2">
+                    <div class="w-10 h-10 rounded-full bg-[#090D16] border border-[#10B981] flex items-center justify-center text-[#10B981]">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                    </div>
+                    <div class="text-[14px] font-sans font-bold text-[#F8FAFC]">All Clear: 0 Scenery Conflicts Detected</div>
+                    <p class="text-[12px] font-sans text-[#94A3B8] max-w-md">Every airport in your Community and Official library has a single clean active base scenery.</p>
+                    <button type="button" onclick="rescanMSFS()" class="mt-1 h-[32px] px-3.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#F8FAFC] border border-[#334155] text-[11px] font-sans font-semibold uppercase tracking-wider cursor-pointer transition-colors">
+                        Rescan Packages
+                    </button>
+                </div>
+                <div id="sx-lib-conflicts-active" class="flex flex-col gap-3"></div>
+            </div>
+            <div id="sx-lib-pane-audit" class="sx-hub-pane hidden"></div>
+            <div id="sx-lib-pane-dormant" class="sx-hub-pane hidden"></div>
+            <div id="sx-lib-pane-export" class="sx-hub-pane hidden"></div>
+        </div>
+
+        <!-- SE Resize Grip (Horizontal + Vertical Resize) -->
+        <div class="modal-resize-handle absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 z-20 select-none" title="Resize horizontally or vertically">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"><path d="M8.5 4.5L4.5 8.5M8.5 7.5L7.5 8.5"/></svg>
         </div>
     </div>
 
@@ -6253,6 +6535,59 @@
         <!-- ================================================================= -->
     <!-- 6 INDEPENDENT FLOATING WINDOWS (FLIGHT OPTIMIZER MODULES)         -->
     <!-- ================================================================= -->
+
+    <!-- SHELL 2.0: UNIFIED 4-IN-1 PERFORMANCE SUITE FLOATING HUB (Smart LOD | MSFS Graphics | My Rig & Cache | Telemetry) -->
+    <div id="sx-perf-hub-modal"
+         data-modal-id="sx-perf-hub-modal"
+         class="sceneryx-modal floating-window fixed hidden flex-col bg-[#0F172A] border border-[#263244] rounded-[6px] overflow-hidden z-[1350] select-none"
+         style="min-width: 660px; width: min(1040px, calc(100vw - 110px)); height: auto; max-width: calc(100vw - 92px); max-height: calc(100vh - 80px);">
+        <!-- Draggable Header (44px, Level 0 #090D16, X-only close) -->
+        <div class="modal-header floating-win-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">PERFORMANCE SUITE</h3>
+            </div>
+            <div class="flex items-center gap-2 shrink-0" onmousedown="event.stopPropagation()">
+                <div id="sx-perf-header-actions" class="flex items-center gap-2"></div>
+                <button type="button" onclick="closeUnifiedPerfHub()" title="Close"
+                        class="modal-close-btn w-7 h-7 rounded-[4px] flex items-center justify-center text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1E293B] transition-colors cursor-pointer border-0">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- 4-in-1 Unified Tab Bar -->
+        <div class="sx-hub-tabs shrink-0" role="tablist">
+            <button type="button" class="sx-hub-tab is-active" data-sx-perf-tab="smart_lod" onclick="switchUnifiedPerfTab('smart_lod')">
+                <span class="inline-flex items-center gap-1.5">
+                    <span>Smart LOD</span>
+                    <span id="sx-perf-tab-lod-dot" class="hidden w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+                </span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-perf-tab="graphics" onclick="switchUnifiedPerfTab('graphics')">
+                <span>MSFS Graphics</span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-perf-tab="my_rig" onclick="switchUnifiedPerfTab('my_rig')">
+                <span>My Rig &amp; Cache</span>
+            </button>
+            <button type="button" class="sx-hub-tab" data-sx-perf-tab="telemetry" onclick="switchUnifiedPerfTab('telemetry')">
+                <span>Telemetry</span>
+            </button>
+        </div>
+
+        <!-- Fit-Content Scrollable Workspace Body -->
+        <div id="sx-perf-hub-body" class="modal-body min-h-0 p-4 overflow-y-auto custom-scrollbar bg-[#0F172A] font-sans select-text">
+            <div id="sx-perf-pane-smart_lod" class="sx-hub-pane"></div>
+            <div id="sx-perf-pane-graphics" class="sx-hub-pane hidden"></div>
+            <div id="sx-perf-pane-my_rig" class="sx-hub-pane hidden"></div>
+            <div id="sx-perf-pane-telemetry" class="sx-hub-pane hidden"></div>
+        </div>
+
+        <!-- SE Resize Grip (Horizontal + Vertical Resize) -->
+        <div class="modal-resize-handle absolute bottom-0 right-0 w-5 h-5 cursor-se-resize flex items-end justify-end p-1 z-20 select-none" title="Resize horizontally or vertically">
+            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="#64748B" stroke-width="1.4" stroke-linecap="round"><path d="M8.5 4.5L4.5 8.5M8.5 7.5L7.5 8.5"/></svg>
+        </div>
+    </div>
 
     <!-- 1. MY RIG & SYSTEM OPTIMIZER (HARDWARE & OUT-OF-SIM TUNING) -->
     <div id="float-win-my-rig"
@@ -6735,7 +7070,7 @@
                         <button onclick="saveCurrentCustomProfile()" data-i18n="graphics.save_profile_btn" data-i18n-title="graphics.save_profile_tooltip" class="h-8 px-3 rounded-md bg-[#181E2B] hover:bg-[#1E2638] text-[#F1F5F9] border border-[#253046] hover:border-[#2D3A54] typo-action-btn text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer shadow-sm uppercase shrink-0 whitespace-nowrap inline-flex items-center justify-center leading-none" title="Save current settings as profile">
                             SAVE PROFILE
                         </button>
-                        <button onclick="restoreOriginalUserCfgTarget()" data-i18n="graphics.restore_cfg_btn" data-i18n-title="graphics.restore_cfg_tooltip" class="h-8 px-3 rounded-md bg-[#181E2B] hover:bg-[#1E2638] text-[#F1F5F9] border border-[#253046] hover:border-[#2D3A54] typo-action-btn text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer uppercase shrink-0 whitespace-nowrap inline-flex items-center justify-center leading-none" title="Restore pristine original UserCfg.opt">
+                        <button onclick="restoreOriginalUserCfgTarget()" data-i18n="graphics.restore_cfg_btn" data-i18n-title="graphics.restore_cfg_tooltip" class="sx-btn-caution h-8 px-3 rounded-[4px] typo-action-btn text-xs font-semibold tracking-[0.02em] transition-colors cursor-pointer uppercase shrink-0 whitespace-nowrap inline-flex items-center justify-center leading-none" title="Restore pristine original UserCfg.opt">
                             RESTORE ORIGINAL CFG
                         </button>
                     </div>
@@ -6763,7 +7098,7 @@
                         onclick="resetAllSandboxMsfsSettings()"
                         disabled
                         title="Discard all unapplied sandbox changes and restore current UserCfg.opt values"
-                        class="h-8 px-3 rounded-md bg-[#181E2B] text-[#64748B] border border-[#253046] typo-action-btn text-xs font-semibold tracking-[0.02em] uppercase whitespace-nowrap inline-flex items-center justify-center leading-none transition-all opacity-40 cursor-not-allowed">
+                        class="sx-btn-caution h-8 px-3 rounded-[4px] typo-action-btn text-xs font-semibold tracking-[0.02em] uppercase whitespace-nowrap inline-flex items-center justify-center leading-none transition-all opacity-40 cursor-not-allowed">
                     Reset All
                 </button>
                 <button type="button"
@@ -6804,8 +7139,8 @@
 
         <div class="modal-body flex-1 p-4 overflow-y-auto custom-scrollbar space-y-3.5">
             <!-- External AutoFPS Locked Banner: Flat solid bg-slate-950, zero border/liseres, no icons, concise, yellow typo -->
-            <div id="smart-lod-autofps-lock-banner" class="hidden p-3 rounded-lg bg-[#0E121A] border border-[#F59E0B]/40 text-xs text-[#F59E0B] font-semibold select-none leading-relaxed">
-                Smart LOD verrouillé : MSFS AutoFPS est actif en arrière-plan. Désactivez ou fermez AutoFPS pour réactiver Smart LOD.
+            <div id="smart-lod-autofps-lock-banner" class="hidden p-3 rounded-[4px] bg-[#131C2B] border border-[#D97706] text-xs text-[#F59E0B] font-semibold select-none leading-relaxed">
+                Smart LOD locked: MSFS AutoFPS is active in background. Disable or close AutoFPS to re-enable Smart LOD.
             </div>
 
             <!-- Controls Wrapper (Locked / Grayed out when AutoFPS is running) -->
@@ -8611,7 +8946,7 @@
                             onclick="openCancelRotationConfirmModal(event)"
                             data-sx-tip="Cancel current rotation"
                             title="Cancel current rotation"
-                            class="sx-dispatch-clear-btn">
+                            class="sx-dispatch-clear-btn sx-btn-caution">
                         CANCEL
                     </button>
                     <div id="dispatch-toolbar-ops-actions" class="hidden items-center gap-2 shrink-0">
@@ -8631,7 +8966,7 @@
                         <button type="button"
                                 id="dispatch-strip-pause-btn"
                                 onclick="window.__onDispatchStripPauseOrResumeClick && window.__onDispatchStripPauseOrResumeClick(event)"
-                                class="hidden h-[26px] px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white border border-[#334155] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
+                                class="hidden sx-btn-caution h-[26px] px-2.5 rounded-[4px] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
                             PAUSE ROTATION
                         </button>
                         <button type="button"
@@ -8639,7 +8974,7 @@
                                 onclick="openCancelRotationConfirmModal(event)"
                                 data-sx-tip="Cancel current rotation"
                                 title="Cancel current rotation"
-                                class="hidden h-[26px] px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-[#F8FAFC] border border-[#334155] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
+                                class="hidden sx-btn-caution h-[26px] px-2.5 rounded-[4px] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
                             CANCEL
                         </button>
                         <button type="button"
@@ -8706,7 +9041,7 @@
                         id="dispatch-hud-restore-btn"
                         onclick="restoreDispatchRouteIsolationJS(event)"
                         title="Route Scenery Isolation is active | click to restore all isolated sceneries"
-                        class="hidden sx-dispatch-pill-btn is-restore-pill items-center gap-1.5 shrink-0">
+                        class="hidden sx-dispatch-pill-btn sx-btn-caution is-restore-pill items-center gap-1.5 shrink-0">
                     <span id="dispatch-hud-restore-label">Restore All</span>
                 </button>
                 <span class="h-4 w-[1px] bg-[#1E293B] shrink-0"></span>
@@ -8722,7 +9057,7 @@
                         onclick="clearActiveDispatchRotationJS(event)"
                         data-sx-tip="Cancel current rotation"
                         title="Cancel current rotation"
-                        class="hidden sx-dispatch-clear-btn !h-[40px] !px-3.5 !text-[12px]">
+                        class="hidden sx-dispatch-clear-btn sx-btn-caution !h-[40px] !px-3.5 !text-[12px]">
                     Cancel
                 </button>
                 <button type="button" disabled class="sx-boarding-action-btn opacity-40">SIMBRIEF</button>
@@ -9672,12 +10007,9 @@
             <!-- Rendered dynamically -->
         </div>
 
-        <!-- Footer -->
-        <div class="px-4 py-2.5 bg-[#0D1117] border-t border-[#1E2638] flex items-center justify-between gap-3 text-[11px] font-sans text-[#94A3B8] shrink-0">
+        <!-- Footer (No Done/Close button - X in header closes) -->
+        <div class="px-4 py-2 bg-[#090D16] border-t border-[#1E293B] flex items-center justify-between gap-3 text-[11px] font-sans text-[#94A3B8] shrink-0">
             <span id="scenery-audit-footer-summary">Showing 0 installed custom sceneries • Tip: Entering a Price &gt; 0 automatically sets an addon to PAYWARE.</span>
-            <button type="button" onclick="closeSceneryAuditModal()" class="px-3.5 py-1.5 rounded-lg bg-[#181E2B] hover:bg-[#253046] border border-[#253046] text-xs font-semibold text-[#E2E8F0] hover:text-white transition-colors cursor-pointer">
-                Done
-            </button>
         </div>
     </div>
 
@@ -10920,13 +11252,6 @@
 
         <!-- Scrollable List (1 row per airport) -->
         <div id="dormant-sceneries-list" class="flex-1 overflow-y-auto divide-y divide-[#1E2638]/70 px-2 py-1"></div>
-
-        <!-- Footer -->
-        <div class="px-5 py-3 bg-[#0E121A] border-t border-[#1E2638] flex items-center justify-end shrink-0">
-            <button type="button" onclick="closeDormantSceneriesModal()" class="px-4 py-1.5 rounded-lg bg-[#181E2B] hover:bg-[#1E2638] border border-[#253046] text-xs font-semibold text-slate-200 hover:text-white transition-colors cursor-pointer">
-                <span data-i18n="dormant.close">Close</span>
-            </button>
-        </div>
     </div>
 
     <!-- SAFE EXIT GUARD MODAL WHEN MSFS IS RUNNING (STRICT FLAT MATTE | ZERO GLASS / ZERO BOX-IN-BOX) -->
@@ -11295,5 +11620,7 @@
     <script src="capitals_data.js?v=1.0.5"></script>
     <!-- MAIN APP JS SCRIPT -->
     <script src="app.js?v=2.0.32"></script>
+    <!-- SHELL 2.0 UI ORCHESTRATOR (AVIONICS FLAT MATTE 2.0) -->
+    <script src="shell2_ui.js?v=2.0.4"></script>
 </body>
 </html>

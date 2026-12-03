@@ -349,6 +349,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 function isClassicNavMode() {
+    if (document.body && document.body.classList.contains('sx-shell-2')) return true;
     return !!(typeof currentSettings !== 'undefined' && currentSettings && currentSettings.navigation_style === 'classic');
 }
 window.isClassicNavMode = isClassicNavMode;
@@ -3648,6 +3649,10 @@ function openConflictModal(index = 0) {
     currentConflictIndex = index;
 
     renderConflictModalStep(currentConflictIndex);
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.openUnifiedLibraryHub === 'function') {
+        window.openUnifiedLibraryHub('conflicts', null, { conflictIndex: index, skipRender: true });
+        return;
+    }
     modal._hasBeenDragged = false;
     modal.classList.remove('hidden');
     modal.style.display = 'flex';
@@ -3663,6 +3668,9 @@ function closeConflictModal() {
     if (modal) {
         modal.classList.add('hidden');
         modal.style.display = 'none';
+    }
+    if (typeof window.sxShell2RefreshLibraryConflictsPane === 'function') {
+        window.sxShell2RefreshLibraryConflictsPane();
     }
 
     if (pendingScanIsStartup) {
@@ -3993,6 +4001,11 @@ function openDormantSceneriesModal() {
     if (searchInput) searchInput.value = '';
 
     renderDormantSceneriesRows();
+
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.openUnifiedLibraryHub === 'function') {
+        window.openUnifiedLibraryHub('dormant', null, { skipRender: true });
+        return;
+    }
 
     const backdrop = document.getElementById('dormant-sceneries-backdrop');
     const modal = document.getElementById('dormant-sceneries-modal');
@@ -8000,6 +8013,10 @@ function renderAirportsOnMap(airports) {
                     }
                     return;
                 }
+                if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2OpenAirportContextMenu === 'function') {
+                    window.sxShell2OpenAirportContextMenu(currentAp, e);
+                    return;
+                }
                 if (isClassicNavMode()) {
                     isCameraPanningToRadial = true;
                     if (map && currentAp.lat && currentAp.lon) {
@@ -8584,7 +8601,11 @@ function panMapToAirport(ap, forcedZoom = null, forcedDuration = null) {
         : 8.0;
 
     let xOffset = 0;
-    if (isClassicNavMode()) {
+    if (document.body && document.body.classList.contains('sx-shell-2')) {
+        const inspEl = document.getElementById('sx-airport-inspector');
+        const inspW = (inspEl && inspEl.offsetWidth > 0) ? inspEl.offsetWidth : 420;
+        xOffset = Math.round(inspW / 2) - 24;
+    } else if (isClassicNavMode()) {
         const classicPanel = document.getElementById('classic-flight-ops-panel') || document.getElementById('classic-nav-panel');
         if (classicPanel && !classicPanel.classList.contains('hidden') && classicPanel.style.display !== 'none') {
             const panelWidth = classicPanel.offsetWidth || 290;
@@ -10459,6 +10480,9 @@ async function applyRadialScenerySelection(e, icao) {
             const hadVariant = hasVariantChange;
             stagedRadialScenerySelection = null;
             renderRadialSceneriesExtension(currentRadialAirport, false);
+            if (typeof window.sxShell2RefreshAirportInspectorHeader === 'function') {
+                window.sxShell2RefreshAirportInspectorHeader(currentRadialAirport);
+            }
             setTimeout(() => updateStats(allAirportsData), 0);
 
             await refreshGsxAuditQuietly();
@@ -19172,23 +19196,31 @@ async function openSettingsModal() {
     }
     const backdrop = document.getElementById('settings-modal-backdrop');
     if (backdrop) {
-        backdrop.classList.remove('hidden');
-        backdrop.style.zIndex = '4999';
+        if (document.body && document.body.classList.contains('sx-shell-2')) {
+            backdrop.classList.add('hidden');
+        } else {
+            backdrop.classList.remove('hidden');
+            backdrop.style.zIndex = '4999';
+        }
     }
 
     const modal = document.getElementById('settings-modal');
     if (modal) {
         modal.classList.remove('hidden');
         modal.classList.add('flex');
-        modal._hasBeenDragged = false;
-        modal.style.left = '50%';
-        modal.style.top = '50%';
-        modal.style.transform = 'translate(-50%, -50%)';
-        modal.style.right = 'auto';
-        modal.style.bottom = 'auto';
-        modal.style.zIndex = '5000';
-        if (window.windowManager) {
-            window.windowManager.bringToFront(modal);
+        if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2PrepareSettingsModal === 'function') {
+            window.sxShell2PrepareSettingsModal();
+        } else {
+            modal._hasBeenDragged = false;
+            modal.style.left = '50%';
+            modal.style.top = '50%';
+            modal.style.transform = 'translate(-50%, -50%)';
+            modal.style.right = 'auto';
+            modal.style.bottom = 'auto';
+            modal.style.zIndex = '5000';
+            if (window.windowManager) {
+                window.windowManager.bringToFront(modal);
+            }
         }
     }
 }
@@ -20356,6 +20388,9 @@ function showClassicAirportView(ap) {
     if (typeof updateClassicVisitedAndWeatherUI === 'function') {
         updateClassicVisitedAndWeatherUI(ap);
     }
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2OpenAirportInspector === 'function') {
+        window.sxShell2OpenAirportInspector(ap);
+    }
 }
 
 function closeClassicAirportView() {
@@ -20412,6 +20447,9 @@ function closeClassicAirportView() {
     updateClassicPanelUI();
     if (window.windowManager) {
         window.windowManager.autoTileWindows(true);
+    }
+    if (typeof window.sxShell2CloseAirportInspector === 'function') {
+        window.sxShell2CloseAirportInspector(true);
     }
 }
 
@@ -20614,12 +20652,16 @@ window.setClassicAirportFlightPlan = setClassicAirportFlightPlan;
 /* ================= EXPORT COLLECTION FUNCTIONS ================= */
 
 function openExportModal() {
-    const modal = document.getElementById('export-modal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        if (window.windowManager) {
-            window.windowManager.centerModal(modal);
-            window.windowManager.bringToFront(modal);
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.openUnifiedLibraryHub === 'function') {
+        window.openUnifiedLibraryHub('export', null, { skipRender: true });
+    } else {
+        const modal = document.getElementById('export-modal');
+        if (modal) {
+            modal.classList.remove('hidden');
+            if (window.windowManager) {
+                window.windowManager.centerModal(modal);
+                window.windowManager.bringToFront(modal);
+            }
         }
     }
 
@@ -22603,29 +22645,39 @@ class WindowManager {
         });
     }
 
+    getViewportBounds() {
+        const topEl = document.getElementById('sx-topbar') || document.querySelector('header');
+        const headerH = topEl ? Math.round(topEl.getBoundingClientRect().height || 52) : 52;
+        const topBound = headerH + 10;
+
+        const railEl = document.getElementById('sx-left-rail');
+        const railVisible = railEl && !railEl.classList.contains('hidden') && railEl.offsetWidth > 0;
+        const classicEl = document.getElementById('classic-flight-ops-panel');
+        const classicVisible = !railVisible && (
+            (typeof isClassicNavMode === 'function' && isClassicNavMode()) ||
+            document.body.classList.contains('classic-nav-active') ||
+            (classicEl && !classicEl.classList.contains('hidden') && classicEl.offsetWidth > 0)
+        );
+        const minLeft = railVisible ? (Math.round(railEl.offsetWidth) + 12) : (classicVisible ? 304 : 16);
+
+        const botBarEl = document.getElementById('bottom-map-toolbar');
+        const botBarVisible = botBarEl && !botBarEl.classList.contains('hidden') && botBarEl.offsetHeight > 0 && window.getComputedStyle(botBarEl).display !== 'none';
+        const botBound = botBarVisible ? 84 : 16;
+
+        const leftBound = minLeft;
+        const rightBound = window.innerWidth;
+        const bottomBound = window.innerHeight - botBound;
+        return { topBound, botBound, minLeft, leftBound, rightBound, bottomBound, maxAllowedH: Math.max(200, window.innerHeight - topBound - botBound) };
+    }
+
     isContentFitWindow(modalEl) {
         if (!modalEl) return false;
-        const id = modalEl.id || modalEl.dataset?.modalId || '';
-        return id === 'float-win-my-rig' ||
-               id === 'float-win-smart-lod' ||
-               id === 'float-win-unified-optimizer' || id === 'float-win-route-opt' ||
-               id === 'float-win-telemetry' ||
-               id === 'float-win-remote-panel' ||
-               id === 'float-win-bug-report' ||
-               id === 'radial-sceneries-extension' ||
-               id === 'radial-details-modal' ||
-               id === 'radial-airlines-modal' ||
-               id === 'flight-report-modal' ||
-               id === 'rotation-report-modal' ||
-               modalEl.classList.contains('is-content-fit');
+        // 2.0-new-ui strict invariant: every floating window & modal adapts tightly to its content (zero dead whitespace)
+        return true;
     }
 
     isViewportFillWindow(modalEl) {
-        if (!modalEl) return false;
-        const id = modalEl.id || modalEl.dataset?.modalId || '';
-        return id === 'float-win-graphics' ||
-               id === 'gsx-audit-modal' ||
-               id === 'float-win-report-viewer';
+        return false;
     }
 
     register(modalEl) {
@@ -22647,11 +22699,16 @@ class WindowManager {
             this.bindDrag(modalEl, headerEl);
         }
 
-        // Bind resize handle on .modal-resize-handle
-        const resizeHandle = modalEl.querySelector('.modal-resize-handle');
-        if (resizeHandle) {
-            this.bindResize(modalEl, resizeHandle);
+        // Ensure every modal/window has a bottom-right H+V resize grip and bind it
+        let resizeHandle = modalEl.querySelector('.modal-resize-handle');
+        if (!resizeHandle) {
+            resizeHandle = document.createElement('div');
+            resizeHandle.className = 'modal-resize-handle';
+            resizeHandle.title = 'Drag to resize window';
+            resizeHandle.innerHTML = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M9 1L1 9M9 5L5 9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>';
+            modalEl.appendChild(resizeHandle);
         }
+        this.bindResize(modalEl, resizeHandle);
 
         // Bind close button on .modal-close-btn
         const closeBtn = modalEl.querySelector('.modal-close-btn');
@@ -22671,13 +22728,10 @@ class WindowManager {
             return;
         }
 
-        const topBound = 126;
-        const botBound = 84;
-        const maxAllowedH = Math.max(200, window.innerHeight - topBound - botBound);
+        const { topBound, botBound, minLeft, maxAllowedH } = this.getViewportBounds();
         modalEl.style.maxHeight = `${maxAllowedH}px`;
 
         const isClassicOpen = isClassicNavMode() || document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-        const minLeft = isClassicOpen ? 304 : 16;
         const isRadial = (modalEl.id === 'radial-details-modal' || modalEl.id === 'radial-airlines-modal' || modalEl.id === 'radial-sceneries-extension') && !isClassicOpen;
 
         const modalId = modalEl.dataset.modalId || modalEl.id;
@@ -22687,23 +22741,16 @@ class WindowManager {
             let left = saved.left !== undefined ? saved.left : minLeft;
             let top = saved.top !== undefined ? saved.top : topBound;
             let width = saved.width;
-            let height = saved.height;
+            let maxH = saved.maxHeight;
 
             top = Math.max(topBound, Math.min(window.innerHeight - botBound - 150, top));
-            if (this.isContentFitWindow(modalEl)) {
-                modalEl.style.height = 'auto';
-                if (modalEl.id === 'float-win-dispatch') {
+            modalEl.style.height = 'auto';
+            if (modalEl.id === 'float-win-dispatch') {
                 modalEl.style.maxHeight = 'none';
                 modalEl.style.overflow = 'visible';
             } else {
-                modalEl.style.maxHeight = `${maxAllowedH}px`;
-            }
-            } else if (height !== undefined) {
-                height = Math.min(maxAllowedH, height);
-                if (top + height > window.innerHeight - botBound) {
-                    top = Math.max(topBound, window.innerHeight - botBound - height);
-                }
-                modalEl.style.height = `${height}px`;
+                const effMaxH = maxH ? Math.min(maxAllowedH, maxH) : maxAllowedH;
+                modalEl.style.maxHeight = `${effMaxH}px`;
             }
             if (width !== undefined) {
                 if (modalId === 'float-win-unified-optimizer' || modalId === 'float-win-route-opt') {
@@ -22759,16 +22806,17 @@ class WindowManager {
 
     autoTileWindows(force = false) {
         const isClassic = document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-        const minLeft = isClassic ? 304 : 20;
-        const rightMargin = 20;
+        const bounds = this.getViewportBounds();
+        const minLeft = bounds.minLeft;
+        const rightMargin = 16;
         const gap = 12;
 
         const pinnedRig = document.getElementById('float-win-my-rig');
         const isRigPinned = pinnedRig && pinnedRig.classList.contains('is-pinned') && !pinnedRig.classList.contains('hidden');
-        const baseTopBound = isRigPinned 
-            ? Math.min(window.innerHeight - 300, (pinnedRig.offsetTop || 126) + (pinnedRig.offsetHeight || 135) + 10) 
-            : 126;
-        const botBound = 84;
+        const baseTopBound = isRigPinned
+            ? Math.min(window.innerHeight - 300, (pinnedRig.offsetTop || bounds.topBound) + (pinnedRig.offsetHeight || 135) + 10)
+            : bounds.topBound;
+        const botBound = bounds.botBound;
         const availableW = window.innerWidth - minLeft - rightMargin;
 
         const isWinOpen = (el) => el && !el.classList.contains('hidden') && el.style.display !== 'none';
@@ -23264,6 +23312,19 @@ class WindowManager {
             return;
         }
         if (id === 'settings-modal') {
+            if (document.body && document.body.classList.contains('sx-shell-2')) {
+                const vp = this.getViewportBounds();
+                const targetW = Math.min(940, Math.max(640, vp.rightBound - vp.leftBound - 28));
+                modalEl.style.width = `${targetW}px`;
+                modalEl.style.left = `${Math.max(vp.leftBound + 14, vp.leftBound + Math.round((vp.rightBound - vp.leftBound - targetW) / 2))}px`;
+                modalEl.style.top = `${vp.topBound + 14}px`;
+                modalEl.style.transform = 'none';
+                modalEl.style.maxHeight = `${Math.max(320, vp.maxAllowedH - 16)}px`;
+                modalEl.style.zIndex = '5000';
+                const backdrop = document.getElementById('settings-modal-backdrop') || document.getElementById('settings-backdrop');
+                if (backdrop) backdrop.classList.add('hidden');
+                return;
+            }
             modalEl.style.width = '680px';
             modalEl.style.zIndex = '5000';
             const backdrop = document.getElementById('settings-modal-backdrop') || document.getElementById('settings-backdrop');
@@ -23483,13 +23544,9 @@ class WindowManager {
                 modalEl._hasBeenDragged = true;
             }
 
-            const topBound = 126;
-            const botBound = 84;
+            const { topBound, botBound, minLeft } = this.getViewportBounds();
             const curW = modalEl.offsetWidth || 400;
             const curH = modalEl.offsetHeight || 300;
-
-            const isClassicOpen = document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-            const minLeft = isClassicOpen ? 304 : 12;
 
             const maxTop = Math.max(topBound, window.innerHeight - botBound - curH);
             const newTop = Math.max(topBound, Math.min(maxTop, origTop + dy));
@@ -23514,31 +23571,23 @@ class WindowManager {
             const dw = e.clientX - startX;
             const dh = e.clientY - startY;
 
-            const topBound = 126;
-            const botBound = 84;
+            const { botBound } = this.getViewportBounds();
             const maxW = Math.max(minW, window.innerWidth - origLeft - 12);
             const maxH = Math.max(minH, window.innerHeight - botBound - origTop);
 
             const newW = Math.max(minW, Math.min(maxW, origWidth + dw));
+            const newMaxH = Math.max(minH, Math.min(maxH, origHeight + dh));
             modalEl.style.width = `${newW}px`;
-
-            if (this.isContentFitWindow(modalEl)) {
-                // Content-Fit: strictly content-driven height, never stretch into empty void
-                modalEl.style.height = 'auto';
-                modalEl.style.maxHeight = `${maxH}px`;
-            } else {
-                // Viewport-Fill: allow vertical expansion to display more items
-                const newH = Math.max(minH, Math.min(maxH, origHeight + dh));
-                modalEl.style.height = `${newH}px`;
-                modalEl.style.maxHeight = `${newH}px`;
-            }
+            // Smart Content-Fit + H/V Resize: shrinks cleanly with slim scrollbar, expands up to content height without dead whitespace
+            modalEl.style.height = 'auto';
+            modalEl.style.maxHeight = `${newMaxH}px`;
 
             const modalId = modalEl.dataset.modalId || modalEl.id;
             if (modalId) {
                 this.sessionState[modalId] = {
                     ...(this.sessionState[modalId] || {}),
                     width: newW,
-                    ...(this.isContentFitWindow(modalEl) ? {} : { height: parseInt(modalEl.style.height) || undefined })
+                    maxHeight: newMaxH
                 };
             }
         }
@@ -23552,9 +23601,7 @@ class WindowManager {
             const { modalEl } = this._resizeState;
             if (modalEl) {
                 modalEl.style.transition = '';
-                if (this.isContentFitWindow(modalEl)) {
-                    modalEl.style.height = 'auto';
-                }
+                modalEl.style.height = 'auto';
             }
         }
         this._dragState = null;
@@ -23562,11 +23609,7 @@ class WindowManager {
     }
 
     clampAllActiveModals() {
-        const isClassicOpen = document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-        const minLeft = isClassicOpen ? 304 : 16;
-        const topBound = 126;
-        const botBound = 84;
-        const maxAllowedH = Math.max(200, window.innerHeight - topBound - botBound);
+        const { topBound, botBound, minLeft, maxAllowedH } = this.getViewportBounds();
 
         document.querySelectorAll('.sceneryx-modal:not(.hidden)').forEach(modalEl => {
             if (modalEl.classList.contains('is-pinned')) return;
@@ -23984,6 +24027,9 @@ function toggleFloatingWindow(winKey, event) {
         }
         return;
     }
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2RoutePerfWindow === 'function') {
+        if (window.sxShell2RoutePerfWindow('toggle', winKey, elId, event)) return;
+    }
     const winEl = document.getElementById(elId);
     if (!winEl) return;
     const isOpen = !winEl.classList.contains('hidden') && winEl.style.display !== 'none';
@@ -24025,6 +24071,9 @@ function openFloatingWindow(winKey, targetAp = null) {
             return;
         }
     }
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2RoutePerfWindow === 'function') {
+        if (window.sxShell2RoutePerfWindow('open', winKey, elId, null)) return;
+    }
     const winEl = document.getElementById(elId);
     if (!winEl) {
         console.warn('Floating window not found:', winKey, elId);
@@ -24063,28 +24112,32 @@ function openFloatingWindow(winKey, targetAp = null) {
     }
 
     if (!winEl.classList.contains('is-pinned')) {
-        const topBound = 126;
-        const botBound = 84;
-        const maxAllowedH = Math.max(200, window.innerHeight - topBound - botBound);
+        const vp = (window.windowManager && typeof window.windowManager.getViewportBounds === 'function')
+            ? window.windowManager.getViewportBounds()
+            : { topBound: 126, leftBound: 20, rightBound: window.innerWidth, bottomBound: window.innerHeight - 84 };
+        const topBound = vp.topBound + 12;
+        const botBound = Math.max(16, window.innerHeight - vp.bottomBound + 12);
+        const maxAllowedH = Math.max(220, window.innerHeight - topBound - botBound);
         winEl.style.maxHeight = `${maxAllowedH}px`;
 
         if (winKey === 'dispatch' || winKey === 'flight_finder' || elId === 'float-win-dispatch') {
             if (typeof refreshLogbookCountBadge === 'function') refreshLogbookCountBadge(false);
-            const isClassic = document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-            const minLeft = isClassic ? 304 : 20;
+            const isShell2 = !!(document.body && document.body.classList.contains('sx-shell-2'));
+            const isClassic = !isShell2 && (document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden')));
+            const minLeft = isShell2 ? (vp.leftBound + 14) : (isClassic ? 304 : 20);
             const pinnedRig = document.getElementById('float-win-my-rig');
             const isRigPinnedOpen = pinnedRig && pinnedRig.classList.contains('is-pinned') && !pinnedRig.classList.contains('hidden');
-            const effectiveTopBound = isRigPinnedOpen ? Math.min(window.innerHeight - botBound - 300, (pinnedRig.offsetHeight || 135) + 126 + 10) : topBound;
+            const effectiveTopBound = isRigPinnedOpen ? Math.min(window.innerHeight - botBound - 300, (pinnedRig.offsetHeight || 135) + topBound + 10) : topBound;
             winEl.style.width = 'max-content';
             winEl.style.maxWidth = '96vw';
             winEl.style.height = 'auto';
             winEl.style.maxHeight = 'none';
             winEl.style.overflow = 'visible';
             winEl.style.transform = 'none';
-            const actualW = Math.min(window.innerWidth - 24, Math.max(880, winEl.offsetWidth || 1280));
+            const actualW = Math.min(window.innerWidth - minLeft - 16, Math.max(880, winEl.offsetWidth || 1280));
             if (!winEl._hasBeenDragged) {
-                const targetLeft = Math.max(minLeft, Math.round((window.innerWidth - actualW) / 2));
-                const targetTop = Math.max(effectiveTopBound, 122);
+                const targetLeft = Math.max(minLeft, Math.round(minLeft + (window.innerWidth - minLeft - actualW) / 2));
+                const targetTop = Math.max(effectiveTopBound, topBound);
                 winEl.style.left = `${targetLeft}px`;
                 if (!winEl.dataset.dispatchPositionedV200) {
                     winEl.style.top = `${targetTop}px`;
@@ -24093,17 +24146,18 @@ function openFloatingWindow(winKey, targetAp = null) {
             } else {
                 const curLeft = parseInt(winEl.style.left, 10);
                 if (Number.isFinite(curLeft) && curLeft + actualW > window.innerWidth - 12) {
-                    winEl.style.left = `${Math.max(12, window.innerWidth - actualW - 16)}px`;
+                    winEl.style.left = `${Math.max(minLeft, window.innerWidth - actualW - 16)}px`;
                 }
             }
         } else if (!winEl._hasBeenDragged && !winEl.style.left) {
-            const isClassic = document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden'));
-            const minLeft = isClassic ? 304 : 20;
+            const isShell2 = !!(document.body && document.body.classList.contains('sx-shell-2'));
+            const isClassic = !isShell2 && (document.body.classList.contains('classic-nav-active') || (document.getElementById('classic-flight-ops-panel') && !document.getElementById('classic-flight-ops-panel').classList.contains('hidden')));
+            const minLeft = isShell2 ? (vp.leftBound + 14) : (isClassic ? 304 : 20);
             const availableW = window.innerWidth - minLeft - 20;
 
             const pinnedRig = document.getElementById('float-win-my-rig');
             const isRigPinnedOpen = pinnedRig && pinnedRig.classList.contains('is-pinned') && !pinnedRig.classList.contains('hidden');
-            const effectiveTopBound = isRigPinnedOpen ? Math.min(window.innerHeight - botBound - 300, (pinnedRig.offsetHeight || 135) + 126 + 10) : topBound;
+            const effectiveTopBound = isRigPinnedOpen ? Math.min(window.innerHeight - botBound - 300, (pinnedRig.offsetHeight || 135) + topBound + 10) : topBound;
 
             if (winKey === 'route' || winKey === 'loadouts' || elId === 'float-win-unified-optimizer' || elId === 'float-win-route-opt') {
                 const isBuilderView = (typeof currentUnifiedOptimizerView !== 'undefined' && currentUnifiedOptimizerView === 'BUILDER');
@@ -24297,6 +24351,9 @@ function closeFloatingWindow(winKey) {
     if (typeof closeAllProfileDropdowns === 'function') closeAllProfileDropdowns();
     if (typeof closeAllSmartLodProfileDropdowns === 'function') closeAllSmartLodProfileDropdowns();
     const elId = FLOATING_WINDOW_MAP[winKey] || winKey;
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.sxShell2RoutePerfWindow === 'function') {
+        if (window.sxShell2RoutePerfWindow('close', winKey, elId, null)) return;
+    }
     const winEl = document.getElementById(elId);
     const wasOpen = winEl && !winEl.classList.contains('hidden') && winEl.style.display !== 'none';
     if (winEl) {
@@ -67850,7 +67907,11 @@ function openSceneryAuditModal(initialTab = 'FREEWARE') {
     if (initialTab && ['FREEWARE', 'PAYWARE', 'ALL'].includes(String(initialTab).toUpperCase())) {
         currentSceneryAuditTab = String(initialTab).toUpperCase();
     }
-    openFloatingWindow('scenery_audit');
+    if (document.body && document.body.classList.contains('sx-shell-2') && typeof window.openUnifiedLibraryHub === 'function') {
+        window.openUnifiedLibraryHub('audit', null, { skipRender: true });
+    } else {
+        openFloatingWindow('scenery_audit');
+    }
     renderSceneryAuditModal();
     const searchInput = document.getElementById('scenery-audit-search');
     if (searchInput) {
@@ -68642,10 +68703,20 @@ async function openPilotHubModal(event = null, tab = 'flights') {
     window._pilotHubMapModalCollapsed = false;
     openFloatingWindow('pilot_hub');
     if (winEl) {
-        const w = Math.min(1120, window.innerWidth - 24);
-        const leftPx = Math.max(12, Math.round((window.innerWidth - w) / 2));
+        const vp = (window.windowManager && typeof window.windowManager.getViewportBounds === 'function')
+            ? window.windowManager.getViewportBounds()
+            : { topBound: 118, leftBound: 12, rightBound: window.innerWidth, bottomBound: window.innerHeight };
+        const availW = Math.max(600, vp.rightBound - vp.leftBound - 28);
+        const availH = Math.max(320, vp.bottomBound - vp.topBound - 28);
+        const w = Math.min(1120, availW);
+        const leftPx = Math.max(vp.leftBound + 14, vp.leftBound + Math.round((vp.rightBound - vp.leftBound - w) / 2));
+        winEl.style.width = `${w}px`;
         winEl.style.left = `${leftPx}px`;
-        winEl.style.top = '118px';
+        winEl.style.top = `${vp.topBound + 14}px`;
+        winEl.style.height = 'auto';
+        if (!winEl.dataset.userMaxHeight) {
+            winEl.style.maxHeight = `${availH}px`;
+        }
         if (typeof bringFloatingWindowToFront === 'function') {
             bringFloatingWindowToFront(winEl);
         }

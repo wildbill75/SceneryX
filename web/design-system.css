@@ -6,49 +6,63 @@
 
 :root {
   /* ==========================================================================
-     1. STRICT 3-TIER SURFACE HIERARCHY & NORMALIZED TOKENS
+     1. AVIONICS FLAT MATTE 2.0 | STRICT 4-LEVEL SURFACE & BORDER HIERARCHY
      ========================================================================== */
-  
-  /* Level 0: Base / Canvas / Map overlay backdrop */
-  --sx-bg-canvas: #0B0D11;
-  --sx-bg-app: #0B0D11;
 
-  /* Level 1: Floating Window Containers, Main Header & Sidebar Rail */
-  --sx-surface-window: #12161F;
-  --sx-surface-sidebar: #12161F;
-  --sx-surface-header: #12161F;
-  --sx-surface-pill: #161D2B;
-  --sx-border-window: #1E2638;
+  /* Level 0: App Shell, Top Bar, Left Rail, Deep Canvas */
+  --sx-bg-canvas: #090D16;
+  --sx-bg-app: #090D16;
+  --sx-surface-header: #090D16;
+  --sx-surface-sidebar: #090D16;
 
-  /* Level 2: Inner Cards, Group Boxes, Telemetry Panels */
-  --sx-surface-card: #181E2B;
-  --sx-surface-card-hover: #1E2638;
-  --sx-surface-card-active: #253046;
-  --sx-border-card: #253046;
+  /* Level 1: Floating Windows, Workspaces, Airport Inspector, Dispatch Dock */
+  --sx-surface-window: #0F172A;
+  --sx-surface-pill: #0F172A;
+  --sx-border-window: #263244;
 
-  /* Level 3: Inputs, Select Dropdowns, Inactive Sliders */
-  --sx-surface-input: #0E121A;
-  --sx-border-input: #2D3A54;
-  --sx-border-focus: #00A8FF;
+  /* Level 2: Elevated Cards, KPI Blocks, Flight Cards, Group Boxes */
+  --sx-surface-card: #131C2B;
+  --sx-surface-card-hover: #1E293B;
+  --sx-surface-card-active: #1E293B;
+  --sx-border-card: #263244;
 
-  /* Primary Interactive Accent (Solid Matte Aviation Blue) */
-  --sx-accent-primary: #0EA5E9;
-  --sx-accent-hover: #38BDF8;
-  --sx-accent-muted: #162436;
+  /* Level 3: Interactive Controls, Secondary Buttons, Inputs & Hover */
+  --sx-surface-control: #1E293B;
+  --sx-surface-subtle: #1E293B;
+  --sx-surface-input: #090D16;
+  --sx-border-subtle: #1E293B;
+  --sx-border-input: #263244;
+  --sx-border-hover: #334155;
+  --sx-border-focus: #38BDF8;
+
+  /* Primary Interactive Accent (Single Action Blue | Solid Flat Matte) */
+  --sx-accent-primary: #0284C7;
+  --sx-accent-hover: #0369A1;
+  --sx-accent-text: #38BDF8;
+  --sx-accent-muted: #131C2B;
   --sx-accent-glow: none;
   --sx-accent-ring: #0284C7;
 
-  /* Status Badges: Standardized to 3 tokens max */
-  --sx-status-success: #10B981; /* Emerald: Success / Active / Connected */
-  --sx-status-warning: #F59E0B; /* Amber: Sweet Spot / Warning / Balanced */
-  --sx-status-danger: #EF4444;  /* Coral Red: Critical / Alert / Off */
+  /* Operational Status & Amber Caution Tokens */
+  --sx-status-success: #059669;
+  --sx-status-success-text: #10B981;
+  --sx-status-warning: #D97706;
+  --sx-status-warning-text: #F59E0B;
+  --sx-status-danger: #DC2626;
+  --sx-status-danger-text: #F87171;
+
+  /* Scenery Category Solid Tokens */
+  --sx-cat-payware: #9333EA;
+  --sx-cat-freeware: #0891B2;
+  --sx-cat-asobo: #D97706;
+  --sx-cat-default: #475569;
 
   /* Typography & Text Contrast */
-  --sx-text-primary: #F1F5F9;   /* Pure Crisp White-Slate */
-  --sx-text-secondary: #94A3B8; /* Muted Slate, high legibility */
-  --sx-text-tertiary: #64748B;  /* Micro Tooltips / Hints / Explanations */
-  --sx-text-inverted: #0B0D11;
-  
+  --sx-text-primary: #F1F5F9;
+  --sx-text-secondary: #94A3B8;
+  --sx-text-tertiary: #64748B;
+  --sx-text-inverted: #FFFFFF;
+
   /* Strict Flat Matte Elevation (Zero Glow / Zero Frosted Shadows) */
   --sx-shadow-card: none;
   --sx-shadow-card-hover: none;
@@ -347,8 +361,8 @@
    ========================================================================== */
 
 .sx-flat-surface {
-  background-color: #12161F !important;
-  border: 1px solid #1E2638 !important;
+  background-color: var(--sx-surface-window) !important;
+  border: 1px solid var(--sx-border-window) !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -356,16 +370,16 @@
 }
 
 .sx-flat-card {
-  background-color: #181E2B;
-  border: 1px solid #253046;
-  border-radius: 4px;
+  background-color: var(--sx-surface-card);
+  border: 1px solid var(--sx-border-card);
+  border-radius: 6px;
   box-shadow: none !important;
   background-image: none !important;
 }
 
 .sx-flat-well {
-  background-color: #0E121A;
-  border: 1px solid #2D3A54;
+  background-color: var(--sx-surface-input);
+  border: 1px solid var(--sx-border-input);
   border-radius: 4px;
   box-shadow: none !important;
   background-image: none !important;
@@ -380,53 +394,53 @@
 }
 
 .sx-cat-freeware {
-  background-color: #00A8FF !important;
-  color: #0B0D11 !important;
-  border: 1px solid #00A8FF !important;
+  background-color: #0891B2 !important;
+  color: #FFFFFF !important;
+  border: 1px solid #0891B2 !important;
   box-shadow: none !important;
 }
 
 .sx-cat-asobo {
-  background-color: #F59E0B !important;
-  color: #0B0D11 !important;
-  border: 1px solid #F59E0B !important;
+  background-color: #D97706 !important;
+  color: #FFFFFF !important;
+  border: 1px solid #D97706 !important;
   box-shadow: none !important;
 }
 
 .sx-cat-default {
-  background-color: #1E2638 !important;
-  color: #94A3B8 !important;
-  border: 1px solid #253046 !important;
+  background-color: #475569 !important;
+  color: #F1F5F9 !important;
+  border: 1px solid #475569 !important;
   box-shadow: none !important;
 }
 
 /* Strict Audit Status Tokens | 100% SOLID FLAT ("EN APLAT", ZERO GLASS FX) */
 .sx-status-ok {
-  background-color: #10B981 !important;
-  color: #0B0D11 !important;
-  border: 1px solid #10B981 !important;
+  background-color: #059669 !important;
+  color: #FFFFFF !important;
+  border: 1px solid #059669 !important;
   box-shadow: none !important;
 }
 
 .sx-status-warn {
-  background-color: #F59E0B !important;
-  color: #0B0D11 !important;
-  border: 1px solid #F59E0B !important;
+  background-color: #D97706 !important;
+  color: #FFFFFF !important;
+  border: 1px solid #D97706 !important;
   box-shadow: none !important;
 }
 
 .sx-status-err {
-  background-color: #EF4444 !important;
+  background-color: #DC2626 !important;
   color: #FFFFFF !important;
-  border: 1px solid #EF4444 !important;
+  border: 1px solid #DC2626 !important;
   box-shadow: none !important;
 }
 
 /* Flat Utilitarian Buttons */
 .sx-btn-flat {
-  background-color: #181E2B;
+  background-color: var(--sx-surface-control);
   color: #F1F5F9;
-  border: 1px solid #2D3A54;
+  border: 1px solid var(--sx-border-hover);
   border-radius: 4px;
   font-family: var(--sx-font-sans);
   font-size: 11px;
@@ -441,8 +455,8 @@
 }
 
 .sx-btn-flat:hover:not(:disabled) {
-  background-color: #222B3D;
-  border-color: #00A8FF;
+  background-color: #263244;
+  border-color: #38BDF8;
   color: #FFFFFF;
 }
 
@@ -452,27 +466,46 @@
 }
 
 .sx-btn-flat-primary {
-  background-color: #00A8FF;
-  color: #0B0D11;
-  border: 1px solid #00A8FF;
+  background-color: #0284C7;
+  color: #FFFFFF;
+  border: 1px solid #0284C7;
 }
 
 .sx-btn-flat-primary:hover:not(:disabled) {
-  background-color: #38BDF8;
-  border-color: #38BDF8;
-  color: #0B0D11;
+  background-color: #0369A1;
+  border-color: #0369A1;
+  color: #FFFFFF;
 }
 
 .sx-btn-flat-apply {
-  background-color: #10B981;
-  color: #0B0D11;
-  border: 1px solid #10B981;
+  background-color: #059669;
+  color: #FFFFFF;
+  border: 1px solid #059669;
 }
 
 .sx-btn-flat-apply:hover:not(:disabled) {
-  background-color: #059669;
-  border-color: #059669;
-  color: #0B0D11;
+  background-color: #047857;
+  border-color: #047857;
+  color: #FFFFFF;
+}
+
+/* Amber / Orange Caution Action Button (Restore, Cancel, Reset, Disable, Pause) */
+.sx-btn-caution {
+  background-color: #131C2B !important;
+  color: #F59E0B !important;
+  border: 1px solid #D97706 !important;
+  border-radius: 4px !important;
+  font-family: var(--sx-font-sans);
+  font-weight: 700;
+  box-shadow: none !important;
+  background-image: none !important;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sx-btn-caution:hover:not(:disabled) {
+  background-color: #1E293B !important;
+  border-color: #F59E0B !important;
+  color: #FCD34D !important;
 }
 
 /* ==========================================================================
@@ -1198,6 +1231,601 @@ select optgroup {
   pointer-events: none !important;
   overflow: visible !important;
 }
+
+/* ============================================================================
+   SCENERY X 2.0-NEW-UI | AVIONICS FLAT MATTE 2.0 SHELL, DARK LEAFLET & WINDOWS
+   ============================================================================ */
+
+/* 1. Dark Flat Matte Leaflet Zoom Controls (retires bright white default controls) */
+.leaflet-bar,
+.leaflet-control-zoom {
+  border: 1px solid #263244 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  background-color: #0F172A !important;
+  overflow: hidden !important;
+}
+
+.leaflet-bar a,
+.leaflet-bar a:hover,
+.leaflet-control-zoom a,
+.leaflet-control-zoom a:hover {
+  background-color: #0F172A !important;
+  color: #F1F5F9 !important;
+  border-bottom: 1px solid #1E293B !important;
+  width: 32px !important;
+  height: 32px !important;
+  line-height: 30px !important;
+  font-family: var(--sx-font-mono) !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  transition: background-color 120ms ease, color 120ms ease !important;
+}
+
+.leaflet-bar a:last-child,
+.leaflet-control-zoom a:last-child {
+  border-bottom: none !important;
+}
+
+.leaflet-bar a:hover,
+.leaflet-control-zoom a:hover {
+  background-color: #1E293B !important;
+  color: #38BDF8 !important;
+}
+
+.leaflet-bar a.leaflet-disabled,
+.leaflet-control-zoom a.leaflet-disabled {
+  background-color: #090D16 !important;
+  color: #475569 !important;
+  cursor: not-allowed !important;
+}
+
+/* 2. Unified Avionics Flat Matte 2.0 Floating Windows (Strict Content-Fit + H/V Resize) */
+.sceneryx-modal {
+  background-color: #0F172A !important;
+  border: 1px solid #263244 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  height: auto;
+}
+
+.sceneryx-modal .modal-header,
+.sceneryx-modal .floating-win-header {
+  background-color: #090D16 !important;
+  border-bottom: 1px solid #263244 !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  max-height: 44px !important;
+}
+
+.sceneryx-modal .modal-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 #090D16;
+}
+
+.sceneryx-modal .modal-body::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.sceneryx-modal .modal-body::-webkit-scrollbar-track {
+  background: #090D16;
+}
+
+.sceneryx-modal .modal-body::-webkit-scrollbar-thumb {
+  background: #334155;
+  border-radius: 3px;
+}
+
+.sceneryx-modal .modal-body::-webkit-scrollbar-thumb:hover {
+  background: #475569;
+}
+
+.sceneryx-modal .modal-resize-handle {
+  position: absolute !important;
+  right: 2px !important;
+  bottom: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  cursor: nwse-resize !important;
+  display: flex !important;
+  align-items: flex-end !important;
+  justify-content: flex-end !important;
+  padding: 2px !important;
+  z-index: 60 !important;
+  color: #475569;
+  transition: color 120ms ease;
+}
+
+.sceneryx-modal .modal-resize-handle:hover {
+  color: #38BDF8;
+}
+
+/* 3. App Shell 2.0 Layout Primitives (Slim Top Bar 52px + Left Activity Rail 68px) */
+body.sx-shell-2 {
+  background-color: #090D16 !important;
+  color: #F1F5F9 !important;
+}
+
+#sx-topbar {
+  height: 52px;
+  min-height: 52px;
+  max-height: 52px;
+  background-color: #090D16;
+  border-bottom: 1px solid #263244;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14px;
+  gap: 12px;
+  flex-shrink: 0;
+  z-index: 40;
+}
+
+#sx-left-rail {
+  width: 68px;
+  min-width: 68px;
+  max-width: 68px;
+  background-color: #090D16;
+  border-right: 1px solid #263244;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 6px;
+  flex-shrink: 0;
+  z-index: 35;
+}
+
+.sx-rail-btn {
+  position: relative;
+  width: 56px;
+  height: 50px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: #94A3B8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+  user-select: none;
+}
+
+.sx-rail-btn:hover {
+  background-color: #131C2B;
+  border-color: #263244;
+  color: #F1F5F9;
+}
+
+.sx-rail-btn.is-active {
+  background-color: #1E293B;
+  border-color: #0284C7;
+  color: #F1F5F9;
+}
+
+.sx-rail-btn.is-active svg {
+  color: #38BDF8;
+}
+
+.sx-rail-btn-lbl {
+  font-family: var(--sx-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 12px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.sx-rail-btn.is-active .sx-rail-btn-lbl {
+  font-weight: 700;
+  color: #F1F5F9;
+}
+
+.sx-rail-dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background-color: #10B981;
+}
+
+.sx-rail-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background-color: #D97706;
+  color: #FFFFFF;
+  font-family: var(--sx-font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Unified Floating Hub Tabs */
+.sx-hub-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background-color: #0F172A;
+  border: 1px solid #263244;
+  border-radius: 6px;
+}
+
+.sx-hub-tab {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: none;
+  background-color: transparent;
+  color: #94A3B8;
+  font-family: var(--sx-font-sans);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sx-hub-tab:hover:not(.is-active) {
+  background-color: #1E293B;
+  color: #F1F5F9;
+}
+
+.sx-hub-tab.is-active {
+  background-color: #0284C7;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+/* 4. Shell 2.0 Clean Chrome Enforcement (Retires Legacy Sidebar, Bottom Dock & White Leaflet Zoom) */
+body.sx-shell-2 #classic-flight-ops-panel,
+body.sx-shell-2 #bottom-map-toolbar,
+body.sx-shell-2 .leaflet-control-zoom,
+body.sx-shell-2 #globe-zoom-controls {
+  display: none !important;
+}
+
+body.sx-shell-2 #toast-container {
+  bottom: 24px !important;
+}
+
+/* Top-Left 1-Click Filter Chip Strip */
+.sx-filter-chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 4px;
+  background-color: #131C2B;
+  border: 1px solid #263244;
+  color: #94A3B8;
+  font-family: var(--sx-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.sx-filter-chip:hover {
+  background-color: #1E293B;
+  border-color: #334155;
+  color: #F1F5F9;
+}
+
+.sx-filter-chip.is-active {
+  background-color: #0284C7;
+  border-color: #0284C7;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.sx-filter-chip.is-payware.is-active {
+  background-color: #9333EA;
+  border-color: #9333EA;
+  color: #FFFFFF;
+}
+
+.sx-filter-chip.is-freeware.is-active {
+  background-color: #0891B2;
+  border-color: #0891B2;
+  color: #FFFFFF;
+}
+
+.sx-filter-chip.is-more {
+  color: #38BDF8;
+}
+
+.sx-filter-chip.is-caution {
+  background-color: #131C2B;
+  border-color: #D97706;
+  color: #F59E0B;
+  font-weight: 700;
+}
+
+.sx-filter-chip.is-caution:hover {
+  background-color: #1E293B;
+  border-color: #F59E0B;
+  color: #FCD34D;
+}
+
+/* Top Bar Stat Pills Active State */
+body.sx-shell-2 .sx-top-stat-pill {
+  border-radius: 4px !important;
+  height: 28px !important;
+  padding: 0 10px !important;
+}
+
+body.sx-shell-2 #sx-topbar #fun-stats-banner {
+  display: none !important;
+}
+
+/* 2-Column Settings Body Horizontal Fill + Vertical Overflow Scroll */
+#settings-modal > div.flex {
+  flex: 0 1 auto !important;
+  min-height: 0 !important;
+}
+
+#settings-modal #sx-settings-body {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  height: auto !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+
+#settings-modal #sx-settings-body > div {
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+/* Airport Inspector Right Floating Sheet & Unified Hubs */
+.sx-tab-strip {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  background-color: #0F172A;
+  border: 1px solid #263244;
+  border-radius: 4px;
+}
+
+.sx-tab-btn {
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: none;
+  background-color: transparent;
+  color: #94A3B8;
+  font-family: var(--sx-font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.sx-tab-btn:hover:not(.is-active) {
+  background-color: #1E293B;
+  color: #F1F5F9;
+}
+
+.sx-tab-btn.is-active {
+  background-color: #0284C7;
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.sx-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background-color: #1E293B;
+  color: #CBD5E1;
+  font-family: var(--sx-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sx-tab-btn.is-active .sx-tab-count {
+  background-color: #0369A1;
+  color: #FFFFFF;
+}
+
+/* Lot 3: Floating Right Airport Inspector (Flat Matte 2.0 overrides for reparented legacy cards) */
+#sx-airport-inspector {
+  background-color: #0F172A !important;
+  border: 1px solid #263244 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+#sx-airport-inspector .modal-body {
+  flex: 0 1 auto !important;
+  height: auto !important;
+  background-color: #0F172A !important;
+}
+
+#sx-airport-inspector .sx-insp-card {
+  background-color: #131C2B !important;
+  border: 1px solid #263244 !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+#sx-airport-inspector #radial-sceneries-extension-body {
+  padding: 0 !important;
+  background-color: transparent !important;
+  overflow: visible !important;
+  flex: none !important;
+}
+
+#sx-airport-inspector #radial-sceneries-extension-body > div {
+  box-shadow: none !important;
+  --tw-ring-shadow: 0 0 #0000 !important;
+}
+
+#sx-airport-inspector #radial-runways-list {
+  max-height: none !important;
+  overflow: visible !important;
+}
+
+#sx-airport-inspector #radial-scenery-apply-btn {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+/* Lot 3: Right-Click Tactical Airport Context Popover */
+#sx-airport-context-menu {
+  background-color: #0F172A;
+  border: 1px solid #263244;
+  border-radius: 6px;
+  min-width: 212px;
+  padding: 4px;
+  box-shadow: none;
+}
+
+.sx-ctx-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 4px;
+  border: none;
+  background-color: transparent;
+  color: #CBD5E1;
+  font-family: var(--sx-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+
+.sx-ctx-item:hover {
+  background-color: #1E293B;
+  color: #F8FAFC;
+}
+
+.sx-ctx-item.is-primary {
+  color: #38BDF8;
+}
+
+.sx-ctx-item.is-primary:hover {
+  background-color: #0284C7;
+  color: #FFFFFF;
+}
+
+/* Lot 4 & 5: Unified Hub Modal Body & 2-Column Settings Nav */
+.sx-hub-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.sx-hub-pane.hidden {
+  display: none !important;
+}
+
+.sx-hub-pane > .modal-body,
+.sx-hub-pane > div.modal-body {
+  padding: 0 !important;
+  background-color: transparent !important;
+  overflow: visible !important;
+  max-height: none !important;
+  height: auto !important;
+  flex: none !important;
+}
+
+.sx-settings-nav-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  background-color: transparent;
+  color: #94A3B8;
+  font-family: var(--sx-font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.sx-settings-nav-btn:hover:not(.is-active) {
+  background-color: #131C2B;
+  color: #F1F5F9;
+}
+
+.sx-settings-nav-btn.is-active {
+  background-color: #1E293B;
+  border-color: #0284C7;
+  color: #F8FAFC;
+  font-weight: 700;
+}
+
+.sx-settings-nav-btn.is-active svg {
+  color: #38BDF8;
+}
+
+/* Global Amber Caution Action Buttons across Shell 2.0 */
+body.sx-shell-2 .sx-btn-caution {
+  background-color: #131C2B !important;
+  border: 1px solid #D97706 !important;
+  color: #F59E0B !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+body.sx-shell-2 .sx-btn-caution:hover:not(:disabled) {
+  background-color: #1E293B !important;
+  border-color: #F59E0B !important;
+  color: #FCD34D !important;
+}
+
+
+
 
 
 

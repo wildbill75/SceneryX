@@ -4287,3 +4287,93 @@ body.is-desktop-preview .main-content {
     word-break: break-word;
     box-sizing: border-box;
 }
+
+/* =========================================================
+   SCENERYX 2.0 - AVIONICS FLAT MATTE 2.0 TOKEN HARMONIZATION
+   (Coherent GT Safe: 100% Solid Hex, Zero Blur, Zero Gradients)
+   ========================================================= */
+ingame-ui#SceneryX_Remote:not(.minimized),
+ingame-ui#SceneryX_Remote.minimized,
+ingame-ui#SceneryX_Remote:not(.minimized) > ui-element.ingameUiContent,
+ingame-ui#SceneryX_Remote:not(.minimized) > .ingameUiContent,
+ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
+    background: #090D16 !important;
+}
+
+.main-content {
+    background: #0F172A !important;
+    border: 1px solid #263244 !important;
+    border-radius: 6px !important;
+}
+
+.offline-box {
+    background: #0F172A !important;
+    border: 1px solid #263244 !important;
+    border-radius: 6px !important;
+}
+
+.scx-efb-tabbar {
+    background: #090D16 !important;
+    border-bottom: 1px solid #1E293B !important;
+}
+
+.scx-efb-tab {
+    background: #090D16 !important;
+    color: #94A3B8 !important;
+    border-radius: 4px 4px 0 0 !important;
+}
+
+.scx-efb-tab:hover {
+    background: #131C2B !important;
+    color: #F1F5F9 !important;
+}
+
+.scx-efb-tab.is-active {
+    background: #0F172A !important;
+    color: #F8FAFC !important;
+    border-top-color: #263244 !important;
+    border-left-color: #263244 !important;
+    border-right-color: #263244 !important;
+    border-bottom: 2px solid #0284C7 !important;
+}
+
+.scx-efb-tab.is-active .scx-nav-ico {
+    color: #38BDF8 !important;
+}
+
+/* Primary Avionics Sky Action */
+.lgfx-apply-btn.btn-dirty {
+    background: #0284C7 !important;
+    border-color: #0284C7 !important;
+    color: #FFFFFF !important;
+}
+
+.lgfx-apply-btn.btn-dirty:hover {
+    background: #0369A1 !important;
+    border-color: #0369A1 !important;
+}
+
+/* Unified Amber Caution Language (Pause / Cancel / Reset / Stop) */
+.lgfx-reset-btn.modified,
+.dispatch-vr-pause-btn,
+.scx-pause-cancel-btn,
+.btn-rec-stop {
+    background: #131C2B !important;
+    border: 1px solid #D97706 !important;
+    color: #F59E0B !important;
+}
+
+.lgfx-reset-btn.modified:hover,
+.dispatch-vr-pause-btn:hover,
+.scx-pause-cancel-btn:hover,
+.btn-rec-stop:hover {
+    background: #1E293B !important;
+    border-color: #F59E0B !important;
+    color: #FCD34D !important;
+}
+
+.dispatch-ofp-route-scroll {
+    background: #090D16 !important;
+    border: 1px solid #1E293B !important;
+}
+
