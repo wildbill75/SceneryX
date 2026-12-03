@@ -298,7 +298,7 @@ class FlightMemoryEngine:
         new_handle = kernel32.OpenProcess(write_flags, False, self.pid)
         if not new_handle:
             err = ctypes.get_last_error()
-            self.last_attach_error = f"Échec promotion écriture OpenProcess (PID {self.pid}, Erreur Win32: {err})"
+            self.last_attach_error = f"OpenProcess write promotion failed (PID {self.pid}, Win32 Error: {err})"
             return False
         if self.process_handle:
             try:
@@ -326,7 +326,7 @@ class FlightMemoryEngine:
 
         found, exe_name, pid = self.find_msfs_process()
         if not found or not pid:
-            self.last_attach_error = "Processus MSFS non trouvé (ni 2020 ni 2024)"
+            self.last_attach_error = "MSFS process not found (neither 2020 nor 2024)"
             return False
 
         self.pid = pid
@@ -340,7 +340,7 @@ class FlightMemoryEngine:
         handle = kernel32.OpenProcess(flags, False, pid)
         if not handle:
             err = ctypes.get_last_error()
-            self.last_attach_error = f"Échec OpenProcess (PID {pid}, Erreur Win32: {err})"
+            self.last_attach_error = f"OpenProcess failed (PID {pid}, Win32 Error: {err})"
             return False
 
         self.process_handle = handle
@@ -349,7 +349,7 @@ class FlightMemoryEngine:
         # Récupération de l'adresse de base du module
         self.module_base_address = self.get_module_base(pid, exe_name)
         if not self.module_base_address:
-            self.last_attach_error = f"Impossible de localiser la base du module {exe_name}"
+            self.last_attach_error = f"Unable to locate module base for {exe_name}"
             self.detach()
             return False
 
@@ -412,7 +412,7 @@ class FlightMemoryEngine:
             # Échec de validation : Passage forcé en mode lecture seule passif
             self.is_attached = True
             self.safe_read_only = True
-            self.last_attach_error = "Offsets mémoire non validés (Mode Read-Only de sécurité activé)"
+            self.last_attach_error = "Memory offsets unvalidated (Safety Read-Only mode active)"
             return False
 
     def detach(self):

@@ -4215,38 +4215,38 @@
         <!-- SLIM LEFT ACTIVITY RAIL (68px | AVIONICS FLAT MATTE 2.0) -->
         <nav id="sx-left-rail" aria-label="SceneryX Primary Navigation">
             <div class="flex flex-col items-center gap-1.5 w-full">
-                <button type="button" id="sx-rail-map" onclick="sxShell2FocusMap(event)" title="Global Scenery Map &amp; Filters" class="sx-rail-btn is-active">
+                <button type="button" id="sx-rail-map" onclick="sxShell2FocusMap(event)" data-i18n-title="s2.rail_map_tip" title="Global Scenery Map &amp; Filters" class="sx-rail-btn is-active">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg>
-                    <span class="sx-rail-btn-lbl">Map</span>
+                    <span data-i18n="s2.rail_map" class="sx-rail-btn-lbl">Map</span>
                 </button>
-                <button type="button" id="sx-rail-dispatch" onclick="toggleFloatingWindow('dispatch', event)" title="Smart Flight Dispatch &amp; Route Isolation" class="sx-rail-btn">
+                <button type="button" id="sx-rail-dispatch" onclick="toggleFloatingWindow('dispatch', event)" data-i18n-title="s2.rail_dispatch_tip" title="Smart Flight Dispatch &amp; Route Isolation" class="sx-rail-btn">
                     <span id="sx-rail-dot-dispatch" class="sx-rail-dot hidden"></span>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>
-                    <span class="sx-rail-btn-lbl">Dispatch</span>
+                    <span data-i18n="s2.rail_dispatch" class="sx-rail-btn-lbl">Dispatch</span>
                 </button>
-                <button type="button" id="btn-pilot-hub" onclick="sxShell2TogglePilotHub(event)" title="Pilot Hub | Flight Logbook, Stats, Passport &amp; Leaderboard" class="sx-rail-btn">
+                <button type="button" id="btn-pilot-hub" onclick="sxShell2TogglePilotHub(event)" data-i18n-title="s2.rail_pilot_tip" title="Pilot Hub | Flight Logbook, Stats, Passport &amp; Leaderboard" class="sx-rail-btn">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>
-                    <span id="btn-pilot-hub-label" class="sx-rail-btn-lbl">Pilot Hub</span>
+                    <span id="btn-pilot-hub-label" data-i18n="s2.rail_pilot" class="sx-rail-btn-lbl">Pilot Hub</span>
                 </button>
-                <button type="button" id="sx-rail-hangar" onclick="toggleFloatingWindow('hangar', event)" title="My Hangar | Installed Fleet, Liveries &amp; SimBrief Airframes" class="sx-rail-btn">
+                <button type="button" id="sx-rail-hangar" onclick="toggleFloatingWindow('hangar', event)" data-i18n-title="s2.rail_hangar_tip" title="My Hangar | Installed Fleet, Liveries &amp; SimBrief Airframes" class="sx-rail-btn">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 20a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8l-7 5V8l-7 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/></svg>
-                    <span class="sx-rail-btn-lbl">Hangar</span>
+                    <span data-i18n="s2.rail_hangar" class="sx-rail-btn-lbl">Hangar</span>
                 </button>
-                <button type="button" id="sx-rail-perf" onclick="sxShell2OpenPerfHub(event)" title="Performance Suite | Smart LOD, MSFS Graphics, My Rig &amp; Telemetry" class="sx-rail-btn">
+                <button type="button" id="sx-rail-perf" onclick="sxShell2OpenPerfHub(event)" data-i18n-title="s2.rail_perf_tip" title="Performance Suite | Smart LOD, MSFS Graphics, My Rig &amp; Telemetry" class="sx-rail-btn">
                     <span id="sx-rail-dot-perf" class="sx-rail-dot hidden"></span>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
-                    <span class="sx-rail-btn-lbl">Perf</span>
+                    <span data-i18n="s2.rail_perf" class="sx-rail-btn-lbl">Perf</span>
                 </button>
             </div>
             <div class="flex flex-col items-center gap-1.5 w-full pt-2.5 border-t border-[#1E293B]">
-                <button type="button" id="sx-rail-library" onclick="sxShell2OpenLibraryHub(event)" title="Library &amp; Maintenance | Conflicts, Audit Addons, Dormant &amp; Export" class="sx-rail-btn">
+                <button type="button" id="sx-rail-library" onclick="sxShell2OpenLibraryHub(event)" data-i18n-title="s2.rail_library_tip" title="Library &amp; Maintenance | Conflicts, Audit Addons, Dormant &amp; Export" class="sx-rail-btn">
                     <span id="sx-rail-badge-conflicts" class="sx-rail-badge hidden">0</span>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-                    <span class="sx-rail-btn-lbl">Library</span>
+                    <span data-i18n="s2.rail_library" class="sx-rail-btn-lbl">Library</span>
                 </button>
                 <button type="button" id="btn-footer-settings" onclick="sxShell2ToggleSettings(event)" data-i18n-title="footer.settings_tooltip" title="Settings &amp; Preferences" class="sx-rail-btn">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                    <span class="sx-rail-btn-lbl">Settings</span>
+                    <span data-i18n="s2.rail_settings" class="sx-rail-btn-lbl">Settings</span>
                 </button>
             </div>
         </nav>
@@ -4578,32 +4578,32 @@
             <div id="sx-map-filter-bar" class="absolute top-[12px] left-[14px] z-[400] flex items-center gap-1.5 px-2 py-1.5 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none flex-wrap">
                 <div class="flex items-center gap-1.5 px-1.5 text-[#F1F5F9]">
                     <svg class="w-3.5 h-3.5 text-[#38BDF8] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider">Filters</span>
+                    <span data-i18n="classic.filters_header" class="font-sans text-[11px] font-bold uppercase tracking-wider">Filters</span>
                 </div>
                 <div class="w-px h-4 bg-[#263244]"></div>
-                <button type="button" id="sx-chip-pricing-all" onclick="sxShell2ClickPricing('all', event)" title="Show all airports including Default MSFS" class="sx-filter-chip">All</button>
-                <button type="button" id="sx-chip-pricing-payware" onclick="sxShell2ClickPricing('Payware', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" title="Payware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
+                <button type="button" id="sx-chip-pricing-all" onclick="sxShell2ClickPricing('all', event)" data-i18n="s2.filter_all" data-i18n-title="s2.filter_all_tip" title="Show all airports including Default MSFS" class="sx-filter-chip">All</button>
+                <button type="button" id="sx-chip-pricing-payware" onclick="sxShell2ClickPricing('Payware', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('PAYWARE')" data-i18n-title="s2.filter_payware_tip" title="Payware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
                     <span class="sx-filter-dot bg-[#9333EA]"></span>
                     <span>Payware</span>
                 </button>
-                <button type="button" id="sx-chip-pricing-freeware" onclick="sxShell2ClickPricing('Freeware / Flightsim.to', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" title="Freeware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
+                <button type="button" id="sx-chip-pricing-freeware" onclick="sxShell2ClickPricing('Freeware / Flightsim.to', event)" oncontextmenu="event.preventDefault(); openSceneryAuditModal('FREEWARE')" data-i18n-title="s2.filter_freeware_tip" title="Freeware sceneries | Click to isolate, Shift+Click to combine, Right-click to audit" class="sx-filter-chip is-active">
                     <span class="sx-filter-dot bg-[#0891B2]"></span>
                     <span>Freeware</span>
                 </button>
-                <button type="button" id="sx-chip-pricing-asobo" onclick="sxShell2ClickPricing('Asobo', event)" title="Asobo handcrafted sceneries | Click to isolate, Shift+Click to combine" class="sx-filter-chip is-active">
+                <button type="button" id="sx-chip-pricing-asobo" onclick="sxShell2ClickPricing('Asobo', event)" data-i18n-title="s2.filter_asobo_tip" title="Asobo handcrafted sceneries | Click to isolate, Shift+Click to combine" class="sx-filter-chip is-active">
                     <span class="sx-filter-dot bg-[#D97706]"></span>
                     <span>Asobo</span>
                 </button>
-                <button type="button" id="sx-chip-pricing-default" onclick="sxShell2ClickPricing('Default', event)" title="Default MSFS procedural airports | Click to isolate, Shift+Click to combine" class="sx-filter-chip">
+                <button type="button" id="sx-chip-pricing-default" onclick="sxShell2ClickPricing('Default', event)" data-i18n-title="s2.filter_default_tip" title="Default MSFS procedural airports | Click to isolate, Shift+Click to combine" class="sx-filter-chip">
                     <span class="sx-filter-dot bg-[#64748B]"></span>
-                    <span>Default</span>
+                    <span data-i18n="s2.filter_default">Default</span>
                 </button>
                 <div class="w-px h-4 bg-[#263244]"></div>
-                <button type="button" id="sx-chip-gsx-with" onclick="sxShell2ToggleGsxChip(event)" title="Show only airports with an active GSX profile" class="sx-filter-chip">With GSX</button>
-                <button type="button" id="sx-chip-more-btn" onclick="sxShell2ToggleFilterPopover(event)" title="Regions, Airport Types, Sources, GSX & Min Rating" class="sx-filter-chip is-more">
+                <button type="button" id="sx-chip-gsx-with" onclick="sxShell2ToggleGsxChip(event)" data-i18n="s2.filter_with_gsx" data-i18n-title="s2.filter_with_gsx_tip" title="Show only airports with an active GSX profile" class="sx-filter-chip">With GSX</button>
+                <button type="button" id="sx-chip-more-btn" onclick="sxShell2ToggleFilterPopover(event)" data-i18n-title="s2.filter_more_tip" title="Regions, Airport Types, Sources, GSX &amp; Min Rating" class="sx-filter-chip is-more">
                     <span id="sx-chip-more-label">+ More &#9662;</span>
                 </button>
-                <button type="button" id="sx-chip-reset-btn" onclick="sxShell2ResetFilters(event)" title="Reset all filters back to Payware + Freeware + Asobo (Global)" class="hidden sx-filter-chip is-caution">Reset</button>
+                <button type="button" id="sx-chip-reset-btn" onclick="sxShell2ResetFilters(event)" data-i18n="classic.reset_btn" data-i18n-title="s2.filter_reset_tip" title="Reset all filters back to Payware + Freeware + Asobo (Global)" class="hidden sx-filter-chip is-caution">Reset</button>
             </div>
 
             <!-- TOP-RIGHT INSIGHTS & FUN STATS FLOATING PILL (ALIGNED WITH FILTERS BAR | TOGGLED IN SETTINGS > MAP & DISPLAY) -->
@@ -4611,18 +4611,18 @@
                  onmouseenter="pauseFunStatsCarousel()"
                  onmouseleave="resumeFunStatsCarousel()"
                  class="absolute top-[12px] right-[14px] z-[400] h-[40px] flex items-center gap-1.5 px-2 rounded-[6px] bg-[#0F172A] border border-[#263244] select-none">
-                <button type="button" id="fun-stats-prev-btn" onclick="prevFunStatsSlide()" title="Previous Insight"
+                <button type="button" id="fun-stats-prev-btn" onclick="prevFunStatsSlide()" data-i18n-title="s2.insight_prev" title="Previous Insight"
                         class="w-[24px] h-[24px] rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#263244] hover:border-[#334155] text-[#94A3B8] hover:text-[#F8FAFC] flex items-center justify-center cursor-pointer transition-colors shrink-0">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 </button>
-                <div id="investment-card" onclick="handleFunStatsCardClick()" title="Click to explore this insight"
+                <div id="investment-card" onclick="handleFunStatsCardClick()" data-i18n-title="s2.insight_click" title="Click to explore this insight"
                      class="flex items-center min-w-0 max-w-[380px] xl:max-w-[460px] px-1.5 py-1 rounded-[4px] hover:bg-[#131C2B] cursor-pointer transition-colors overflow-hidden">
                     <div id="fun-stats-content" class="flex items-center whitespace-nowrap truncate text-[11px] font-sans font-semibold text-[#CBD5E1] transition-all duration-200">
-                        <span id="investment-banner-text" class="font-mono font-bold text-[#38BDF8]">Loading insights...</span>
+                        <span id="investment-banner-text" data-i18n="s2.insight_loading" class="font-mono font-bold text-[#38BDF8]">Loading insights...</span>
                     </div>
                 </div>
                 <span id="fun-stats-indicator" class="px-1.5 py-0.5 rounded-[4px] bg-[#090D16] border border-[#1E293B] font-mono text-[10px] font-bold text-[#64748B] tabular-nums shrink-0">1/1</span>
-                <button type="button" id="fun-stats-next-btn" onclick="nextFunStatsSlide()" title="Next Insight"
+                <button type="button" id="fun-stats-next-btn" onclick="nextFunStatsSlide()" data-i18n-title="s2.insight_next" title="Next Insight"
                         class="w-[24px] h-[24px] rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#263244] hover:border-[#334155] text-[#94A3B8] hover:text-[#F8FAFC] flex items-center justify-center cursor-pointer transition-colors shrink-0">
                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                 </button>
@@ -4631,14 +4631,14 @@
             <!-- TOP-LEFT + MORE FILTER POPOVER (MULTI-SELECT REGIONS CHECKBOX DROPDOWN, TYPE, SOURCE, GSX, MIN RATING) -->
             <div id="sx-map-filter-popover" class="hidden absolute top-[54px] left-[14px] z-[420] w-[384px] p-3.5 rounded-[6px] bg-[#0F172A] border border-[#334155] select-none flex flex-col gap-3">
                 <div class="flex items-center justify-between pb-2 border-b border-[#1E293B]">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Advanced Map Filters</span>
-                    <button type="button" onclick="sxShell2ResetFilters(event)" class="sx-btn-caution px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-bold uppercase cursor-pointer">Reset All</button>
+                    <span data-i18n="s2.adv_filters_title" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#94A3B8]">Advanced Map Filters</span>
+                    <button type="button" onclick="sxShell2ResetFilters(event)" data-i18n="s2.reset_all" class="sx-btn-caution px-2.5 py-1 rounded-[4px] font-mono text-[11px] font-bold uppercase cursor-pointer">Reset All</button>
                 </div>
 
                 <!-- MULTI-SELECT CHECKABLE REGIONS DROPDOWN -->
                 <div class="flex flex-col gap-1.5 relative">
                     <div class="flex items-center justify-between">
-                        <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Regions (Check to Combine)</span>
+                        <span data-i18n="s2.regions_combine" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Regions (Check to Combine)</span>
                         <span id="sx-region-selected-count" class="hidden font-mono text-[10px] font-bold text-[#38BDF8] uppercase">0 selected</span>
                     </div>
                     <button type="button" id="sx-region-dropdown-btn" onclick="sxShell2ToggleRegionMenu(event)"
@@ -4648,64 +4648,64 @@
                     </button>
                     <div id="sx-region-dropdown-menu" class="hidden max-h-[220px] overflow-y-auto custom-scrollbar p-1.5 rounded-[4px] bg-[#090D16] border border-[#334155] flex flex-col gap-0.5">
                         <button type="button" data-sx-region="all" onclick="sxShell2ToggleRegionCheck('all', event)" class="sx-region-check-row is-checked">
-                            <span>Global (All Regions)</span>
+                            <span data-i18n="s2.region_all">Global (All Regions)</span>
                             <span class="sx-region-checkbox">
                                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                             </span>
                         </button>
                         <div class="h-px bg-[#1E293B] my-0.5"></div>
-                        <button type="button" data-sx-region="weurope" onclick="sxShell2ToggleRegionCheck('weurope', event)" class="sx-region-check-row"><span>Western Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="eeurope" onclick="sxShell2ToggleRegionCheck('eeurope', event)" class="sx-region-check-row"><span>Eastern Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="namerica" onclick="sxShell2ToggleRegionCheck('namerica', event)" class="sx-region-check-row"><span>North America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="camerica_caribbean" onclick="sxShell2ToggleRegionCheck('camerica_caribbean', event)" class="sx-region-check-row"><span>Central America &amp; Caribbean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="samerica" onclick="sxShell2ToggleRegionCheck('samerica', event)" class="sx-region-check-row"><span>South America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="asia" onclick="sxShell2ToggleRegionCheck('asia', event)" class="sx-region-check-row"><span>Asia</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="middleeast" onclick="sxShell2ToggleRegionCheck('middleeast', event)" class="sx-region-check-row"><span>Middle East</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="nafrica" onclick="sxShell2ToggleRegionCheck('nafrica', event)" class="sx-region-check-row"><span>North Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="ssafrica" onclick="sxShell2ToggleRegionCheck('ssafrica', event)" class="sx-region-check-row"><span>Sub-Saharan Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="oceania" onclick="sxShell2ToggleRegionCheck('oceania', event)" class="sx-region-check-row"><span>Oceania</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
-                        <button type="button" data-sx-region="pacific" onclick="sxShell2ToggleRegionCheck('pacific', event)" class="sx-region-check-row"><span>Pacific Ocean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="weurope" onclick="sxShell2ToggleRegionCheck('weurope', event)" class="sx-region-check-row"><span data-i18n="s2.region_weurope">Western Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="eeurope" onclick="sxShell2ToggleRegionCheck('eeurope', event)" class="sx-region-check-row"><span data-i18n="s2.region_eeurope">Eastern Europe</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="namerica" onclick="sxShell2ToggleRegionCheck('namerica', event)" class="sx-region-check-row"><span data-i18n="s2.region_namerica">North America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="camerica_caribbean" onclick="sxShell2ToggleRegionCheck('camerica_caribbean', event)" class="sx-region-check-row"><span data-i18n="s2.region_camerica">Central America &amp; Caribbean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="samerica" onclick="sxShell2ToggleRegionCheck('samerica', event)" class="sx-region-check-row"><span data-i18n="s2.region_samerica">South America</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="asia" onclick="sxShell2ToggleRegionCheck('asia', event)" class="sx-region-check-row"><span data-i18n="s2.region_asia">Asia</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="middleeast" onclick="sxShell2ToggleRegionCheck('middleeast', event)" class="sx-region-check-row"><span data-i18n="s2.region_middleeast">Middle East</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="nafrica" onclick="sxShell2ToggleRegionCheck('nafrica', event)" class="sx-region-check-row"><span data-i18n="s2.region_nafrica">North Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="ssafrica" onclick="sxShell2ToggleRegionCheck('ssafrica', event)" class="sx-region-check-row"><span data-i18n="s2.region_ssafrica">Sub-Saharan Africa</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="oceania" onclick="sxShell2ToggleRegionCheck('oceania', event)" class="sx-region-check-row"><span data-i18n="s2.region_oceania">Oceania</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
+                        <button type="button" data-sx-region="pacific" onclick="sxShell2ToggleRegionCheck('pacific', event)" class="sx-region-check-row"><span data-i18n="s2.region_pacific">Pacific Ocean</span><span class="sx-region-checkbox"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span></button>
                     </div>
                 </div>
 
                 <!-- AIRPORT TYPE (Click or Shift+Click to combine) -->
                 <div class="flex flex-col gap-1.5">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Airport Type</span>
+                    <span data-i18n="classic.filter_type_btn" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Airport Type</span>
                     <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-sx-type="all" onclick="sxShell2ClickType('all', event)" class="sx-filter-chip is-active">All</button>
-                        <button type="button" data-sx-type="International" onclick="sxShell2ClickType('International', event)" class="sx-filter-chip">Intl</button>
-                        <button type="button" data-sx-type="Regional" onclick="sxShell2ClickType('Regional', event)" class="sx-filter-chip">Regional</button>
-                        <button type="button" data-sx-type="General Aviation" onclick="sxShell2ClickType('General Aviation', event)" class="sx-filter-chip">GA</button>
-                        <button type="button" data-sx-type="Heli / Water" onclick="sxShell2ClickType('Heli / Water', event)" class="sx-filter-chip">Heli</button>
+                        <button type="button" data-sx-type="all" onclick="sxShell2ClickType('all', event)" data-i18n="s2.filter_all" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-type="International" onclick="sxShell2ClickType('International', event)" data-i18n="s2.type_intl" class="sx-filter-chip">Intl</button>
+                        <button type="button" data-sx-type="Regional" onclick="sxShell2ClickType('Regional', event)" data-i18n="s2.type_regional" class="sx-filter-chip">Regional</button>
+                        <button type="button" data-sx-type="General Aviation" onclick="sxShell2ClickType('General Aviation', event)" data-i18n="s2.type_ga" class="sx-filter-chip">GA</button>
+                        <button type="button" data-sx-type="Heli / Water" onclick="sxShell2ClickType('Heli / Water', event)" data-i18n="s2.type_heli" class="sx-filter-chip">Heli</button>
                     </div>
                 </div>
 
                 <!-- SOURCE (Click or Shift+Click to combine) -->
                 <div class="flex flex-col gap-1.5">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Source</span>
+                    <span data-i18n="classic.filter_source_btn" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Source</span>
                     <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-sx-source="all" onclick="sxShell2ClickSource('all', event)" class="sx-filter-chip is-active">All</button>
-                        <button type="button" data-sx-source="Community" onclick="sxShell2ClickSource('Community', event)" class="sx-filter-chip">Community</button>
-                        <button type="button" data-sx-source="Marketplace" onclick="sxShell2ClickSource('Marketplace', event)" class="sx-filter-chip">Marketplace</button>
-                        <button type="button" data-sx-source="Official" onclick="sxShell2ClickSource('Official', event)" class="sx-filter-chip">Official</button>
+                        <button type="button" data-sx-source="all" onclick="sxShell2ClickSource('all', event)" data-i18n="s2.filter_all" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-source="Community" onclick="sxShell2ClickSource('Community', event)" data-i18n="filter.source_community" class="sx-filter-chip">Community</button>
+                        <button type="button" data-sx-source="Marketplace" onclick="sxShell2ClickSource('Marketplace', event)" data-i18n="filter.source_marketplace" class="sx-filter-chip">Marketplace</button>
+                        <button type="button" data-sx-source="Official" onclick="sxShell2ClickSource('Official', event)" data-i18n="filter.source_official" class="sx-filter-chip">Official</button>
                     </div>
                 </div>
 
                 <!-- GSX PROFILE -->
                 <div class="flex flex-col gap-1.5">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">GSX Profile</span>
+                    <span data-i18n="drawer.gsx_profile" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">GSX Profile</span>
                     <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-sx-gsx="all" onclick="sxShell2ClickGsx('all', event)" class="sx-filter-chip is-active">All</button>
-                        <button type="button" data-sx-gsx="with" onclick="sxShell2ClickGsx('with', event)" class="sx-filter-chip">With GSX</button>
-                        <button type="button" data-sx-gsx="none" onclick="sxShell2ClickGsx('none', event)" class="sx-filter-chip">No GSX</button>
+                        <button type="button" data-sx-gsx="all" onclick="sxShell2ClickGsx('all', event)" data-i18n="s2.filter_all" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-gsx="with" onclick="sxShell2ClickGsx('with', event)" data-i18n="s2.filter_with_gsx" class="sx-filter-chip">With GSX</button>
+                        <button type="button" data-sx-gsx="none" onclick="sxShell2ClickGsx('none', event)" data-i18n="s2.filter_no_gsx" class="sx-filter-chip">No GSX</button>
                     </div>
                 </div>
 
                 <!-- MIN RATING -->
                 <div class="flex flex-col gap-1.5">
-                    <span class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Min Rating</span>
+                    <span data-i18n="s2.min_rating" class="font-sans text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Min Rating</span>
                     <div class="flex flex-wrap gap-1.5">
-                        <button type="button" data-sx-rating="0" onclick="sxShell2ClickRating(0, event)" class="sx-filter-chip is-active">All</button>
+                        <button type="button" data-sx-rating="0" onclick="sxShell2ClickRating(0, event)" data-i18n="s2.filter_all" class="sx-filter-chip is-active">All</button>
                         <button type="button" data-sx-rating="1" onclick="sxShell2ClickRating(1, event)" class="sx-filter-chip">1&#9733;+</button>
                         <button type="button" data-sx-rating="2" onclick="sxShell2ClickRating(2, event)" class="sx-filter-chip">2&#9733;+</button>
                         <button type="button" data-sx-rating="3" onclick="sxShell2ClickRating(3, event)" class="sx-filter-chip">3&#9733;+</button>
@@ -4714,7 +4714,7 @@
                     </div>
                 </div>
 
-                <div class="pt-1.5 border-t border-[#1E293B] text-[11px] font-sans text-[#64748B]">
+                <div data-i18n="s2.shift_click_tip" class="pt-1.5 border-t border-[#1E293B] text-[11px] font-sans text-[#64748B]">
                     Tip: Hold <span class="font-mono text-[#CBD5E1]">Shift</span> + Click on chips to combine multiple categories.
                 </div>
             </div>
@@ -5192,14 +5192,14 @@
                 <div class="px-3.5 py-2 bg-[#090D16] border-b border-[#1E293B] shrink-0">
                     <div class="sx-tab-strip" role="tablist">
                         <button type="button" class="sx-tab-btn is-active" data-sx-insp-tab="overview" onclick="sxShell2SetInspectorTab('overview')">
-                            <span>Overview</span>
+                            <span data-i18n="s2.insp_tab_overview">Overview</span>
                         </button>
                         <button type="button" class="sx-tab-btn" data-sx-insp-tab="addons" onclick="sxShell2SetInspectorTab('addons')">
-                            <span>Addons</span>
+                            <span data-i18n="s2.insp_tab_addons">Addons</span>
                             <span id="sx-insp-addons-count" class="sx-tab-count">0</span>
                         </button>
                         <button type="button" class="sx-tab-btn" data-sx-insp-tab="runways" onclick="sxShell2SetInspectorTab('runways')">
-                            <span>Runways</span>
+                            <span data-i18n="s2.insp_tab_runways">Runways</span>
                             <span id="sx-insp-runways-count" class="sx-tab-count">0</span>
                         </button>
                         <button type="button" class="sx-tab-btn" data-sx-insp-tab="gsx" onclick="sxShell2SetInspectorTab('gsx')">
@@ -5220,16 +5220,16 @@
                 <!-- Pinned Flight Actions Footer (Directly launches Smart Dispatch with DEP or ARR pre-filled; X in header closes) -->
                 <div class="px-3.5 py-2.5 bg-[#090D16] border-t border-[#1E293B] shrink-0 flex items-center gap-2">
                     <button type="button" onclick="sxShell2LaunchDispatchWithAirport('DEP')"
-                            title="Open Smart Dispatch with this airport set as Departure"
+                            data-i18n-title="s2.insp_set_dep_tip" title="Open Smart Dispatch with this airport set as Departure"
                             class="flex-1 h-[34px] px-3 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-white border border-[#0284C7] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M6.36 17.4 4 17l-2-4 1.1-.55a2 2 0 0 1 1.8 0l.17.1a2 2 0 0 0 1.8 0L8 12 5 6l.9-.45a2 2 0 0 1 2.09.2l4.02 3a2 2 0 0 0 2.1.2l4.19-2.06a2.41 2.41 0 0 1 1.73-.17L21 7a1.4 1.4 0 0 1 .87 1.99l-.38.76c-.23.46-.6.84-1.07 1.08L7.58 17.2a2 2 0 0 1-1.22.18Z"/></svg>
-                        <span>Set Departure</span>
+                        <span data-i18n="s2.insp_set_dep">Set Departure</span>
                     </button>
                     <button type="button" onclick="sxShell2LaunchDispatchWithAirport('ARR')"
-                            title="Open Smart Dispatch with this airport set as Arrival"
+                            data-i18n-title="s2.insp_set_arr_tip" title="Open Smart Dispatch with this airport set as Arrival"
                             class="flex-1 h-[34px] px-3 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#E2E8F0] hover:text-white border border-[#263244] hover:border-[#38BDF8] text-[11px] font-sans font-bold uppercase tracking-wider transition-colors cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M3.77 10.77 2 9l2-4.5 1.1.55c.55.28.9.84.9 1.45s.35 1.17.9 1.45L8 8.5l3-6 1.05.53a2 2 0 0 1 1.09 1.52l.72 5.4a2 2 0 0 0 1.09 1.52l4.4 2.2c.42.22.78.55 1.01.96l.6 1.03c.49.88-.06 1.98-1.06 2.1l-1.18.15c-.47.06-.95-.02-1.37-.24L4.29 11.15a2 2 0 0 1-.52-.38Z"/></svg>
-                        <span>Set Arrival</span>
+                        <span data-i18n="s2.insp_set_arr">Set Arrival</span>
                     </button>
                 </div>
 
@@ -5248,25 +5248,25 @@
                 <div class="py-1 flex flex-col gap-0.5">
                     <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('overview')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                        <span>Inspect Airport</span>
+                        <span data-i18n="s2.ctx_inspect">Inspect Airport</span>
                     </button>
                     <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('addons')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
-                        <span>Manage Sceneries</span>
+                        <span data-i18n="s2.ctx_addons">Manage Sceneries</span>
                     </button>
                     <div class="h-px bg-[#1E293B] my-0.5"></div>
                     <button type="button" class="sx-ctx-item is-primary" onclick="sxShell2CtxAction('dep')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M6.36 17.4 4 17l-2-4 1.1-.55a2 2 0 0 1 1.8 0l.17.1a2 2 0 0 0 1.8 0L8 12 5 6l.9-.45a2 2 0 0 1 2.09.2l4.02 3a2 2 0 0 0 2.1.2l4.19-2.06a2.41 2.41 0 0 1 1.73-.17L21 7a1.4 1.4 0 0 1 .87 1.99l-.38.76c-.23.46-.6.84-1.07 1.08L7.58 17.2a2 2 0 0 1-1.22.18Z"/></svg>
-                        <span>Set Departure (Dispatch)</span>
+                        <span data-i18n="s2.ctx_set_dep">Set Departure (Dispatch)</span>
                     </button>
                     <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('arr')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20"/><path d="M3.77 10.77 2 9l2-4.5 1.1.55c.55.28.9.84.9 1.45s.35 1.17.9 1.45L8 8.5l3-6 1.05.53a2 2 0 0 1 1.09 1.52l.72 5.4a2 2 0 0 0 1.09 1.52l4.4 2.2c.42.22.78.55 1.01.96l.6 1.03c.49.88-.06 1.98-1.06 2.1l-1.18.15c-.47.06-.95-.02-1.37-.24L4.29 11.15a2 2 0 0 1-.52-.38Z"/></svg>
-                        <span>Set Arrival (Dispatch)</span>
+                        <span data-i18n="s2.ctx_set_arr">Set Arrival (Dispatch)</span>
                     </button>
                     <div class="h-px bg-[#1E293B] my-0.5"></div>
                     <button type="button" class="sx-ctx-item" onclick="sxShell2CtxAction('visited')">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                        <span id="sx-ctx-visited-label">Mark as Visited</span>
+                        <span id="sx-ctx-visited-label" data-i18n="s2.ctx_mark_visited">Mark as Visited</span>
                     </button>
                 </div>
             </div>
@@ -5584,7 +5584,7 @@
                                                class="w-full bg-slate-900/85 border border-slate-700/60 rounded-md pl-8 pr-2.5 py-2 text-xs sm:text-sm font-mono font-bold text-white placeholder:text-slate-500 input-dark">
                                     </div>
                                     <span id="drawer-price-tag" class="flex-1 text-center text-xs font-mono font-bold text-slate-200 bg-slate-800/80 border border-slate-700/60 px-2.5 py-2 rounded-md truncate">
-                                        Est: â‚¬19.99
+                                        Est: €19.99
                                     </span>
                                     <button onclick="saveCustomPriceForSelected()" data-i18n="drawer.save_price" class="px-3.5 py-2 rounded-md bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-400 active:scale-[0.98] text-xs transition-all cursor-pointer shrink-0" title="Save Price">
                                         Save
@@ -5600,7 +5600,7 @@
                         <div class="p-4 rounded-lg bg-slate-900/65 border border-slate-700/60 space-y-3 shadow-lg">
                             <div class="flex items-center justify-between">
                                 <span data-i18n="drawer.my_rating" class="text-xs font-extrabold text-slate-300 uppercase tracking-wider block">My Rating</span>
-                                <span id="rating-score-display" class="text-sm font-mono font-black text-amber-400">â˜… 0.0</span>
+                                <span id="rating-score-display" class="text-sm font-mono font-black text-amber-400">★ 0.0</span>
                             </div>
                             <div class="flex items-center justify-between pt-1">
                                 <div id="interactive-star-widget" class="flex items-center gap-2" onmouseleave="resetStarHover()">
@@ -5753,7 +5753,7 @@
         <div class="modal-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between cursor-move select-none shrink-0">
             <div class="flex items-center gap-2.5">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC]">SETTINGS</h3>
+                <h3 data-i18n="s2.settings_title" class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC]">SETTINGS</h3>
             </div>
             <div class="flex items-center gap-1.5" onmousedown="event.stopPropagation()">
                 <button type="button" onclick="showContextHelp('settings')" data-i18n-title="settings.help_btn_title" title="Settings Guide &amp; Help" class="w-7 h-7 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#263244] hover:border-[#334155] flex items-center justify-center transition-colors cursor-pointer select-none">
@@ -5770,23 +5770,23 @@
             <nav id="sx-settings-nav" class="w-[216px] shrink-0 bg-[#090D16] border-r border-[#1E293B] p-2.5 flex flex-col gap-1 overflow-y-auto custom-scrollbar" aria-label="Settings Categories">
                 <button type="button" class="sx-settings-nav-btn is-active" data-sx-set-cat="paths" onclick="sxShell2SelectSettingsCategory('paths')">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
-                    <span>Scenery &amp; Paths</span>
+                    <span data-i18n="s2.set_cat_paths">Scenery &amp; Paths</span>
                 </button>
                 <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="pilot" onclick="sxShell2SelectSettingsCategory('pilot')">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                    <span>Pilot &amp; SimBrief</span>
+                    <span data-i18n="s2.set_cat_pilot">Pilot &amp; SimBrief</span>
                 </button>
                 <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="map" onclick="sxShell2SelectSettingsCategory('map')">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-                    <span>Map &amp; Display</span>
+                    <span data-i18n="s2.set_cat_map">Map &amp; Display</span>
                 </button>
                 <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="sim" onclick="sxShell2SelectSettingsCategory('sim')">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect width="16" height="16" x="4" y="4" rx="2"/><rect width="6" height="6" x="9" y="9" rx="1"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
-                    <span>Sim &amp; Automation</span>
+                    <span data-i18n="s2.set_cat_sim">Sim &amp; Automation</span>
                 </button>
                 <button type="button" class="sx-settings-nav-btn" data-sx-set-cat="diagnostics" onclick="sxShell2SelectSettingsCategory('diagnostics')">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
-                    <span>Diagnostics &amp; Data</span>
+                    <span data-i18n="s2.set_cat_diag">Diagnostics &amp; Data</span>
                 </button>
             </nav>
 
@@ -5842,13 +5842,13 @@
                 <!-- PILOT CALLSIGN (LEADERBOARD) -->
                 <div id="cfg-pilot-callsign-section" class="pt-3 border-t border-slate-800/80 space-y-2">
                     <div class="flex items-center justify-between">
-                        <label for="cfg-pilot-callsign" class="typo-section-title text-slate-400 block">Pilot Callsign (Leaderboard)</label>
+                        <label for="cfg-pilot-callsign" data-i18n="s2.pilot_callsign_label" class="typo-section-title text-slate-400 block">Pilot Callsign (Leaderboard)</label>
                         <span class="text-[10.5px] font-mono text-slate-500">2-24 chars</span>
                     </div>
                     <input type="text"
                            id="cfg-pilot-callsign"
                            maxlength="24"
-                           placeholder="e.g. wildbill75"
+                           placeholder="e.g. Capt_Kestrel"
                            autocomplete="off"
                            spellcheck="false"
                            title="Your global Pilot Hub Leaderboard callsign (2-24 letters, numbers, _ or -)"
@@ -5984,8 +5984,8 @@
                             <span data-i18n="settings.tour_card_sub" class="text-[11px] text-slate-400 block">Explore the Avionics 2.0 shell, filters, Airport Inspector, Dispatch, Pilot Hub, Performance Suite &amp; In-Game EFB.</span>
                         </div>
                         <div class="flex items-center gap-2 shrink-0 flex-wrap">
-                            <button type="button" id="btn-settings-whats-new" onclick="window.sxOpenWhatsNewFromSettings && window.sxOpenWhatsNewFromSettings()" title="Review everything new in SceneryX 2.0.0" class="px-3 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] font-semibold text-xs transition-colors cursor-pointer">
-                                <span>What's New in 2.0.0</span>
+                            <button type="button" id="btn-settings-whats-new" onclick="window.sxOpenWhatsNewFromSettings && window.sxOpenWhatsNewFromSettings()" data-i18n-title="wn20.settings_btn_tip" title="Review everything new in SceneryX 2.0.0" class="px-3 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] font-semibold text-xs transition-colors cursor-pointer">
+                                <span data-i18n="wn20.settings_btn">What's New in 2.0.0</span>
                             </button>
                             <button type="button" onclick="resetOnboardingPromptFromSettings()" data-i18n-title="settings.reset_tour_prompt_tooltip" title="Reset welcome & What's New prompts so they appear on next launch" class="sx-btn-caution px-3 py-1.5 rounded-[4px] text-xs font-semibold transition-colors cursor-pointer">
                                 <span data-i18n="settings.reset_tour_prompt_btn">Reset Prompt</span>
@@ -6241,7 +6241,7 @@
 
             <!-- Pinned Footer (No Cancel button - X in header dismisses cleanly) -->
             <div class="flex items-center justify-between border-t border-[#1E293B] px-4 py-2.5 shrink-0 bg-[#090D16]">
-                <span class="text-[11px] font-sans text-[#64748B]">All preferences are saved locally in your SceneryX profile</span>
+                <span data-i18n="s2.settings_footer_note" class="text-[11px] font-sans text-[#64748B]">All preferences are saved locally in your SceneryX profile</span>
                 <div class="flex items-center gap-2">
                     <button id="settings-save-btn" onclick="saveSettings()" class="h-[32px] px-4 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] border border-[#0284C7] text-white font-semibold typo-action-btn flex items-center gap-2 cursor-pointer transition-colors">
                         <span id="settings-save-btn-text" data-i18n="settings.save">Save Changes</span>
@@ -6357,14 +6357,14 @@
         <div class="modal-header floating-win-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
-                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">LIBRARY &amp; MAINTENANCE</h3>
+                <h3 data-i18n="s2.lib_hub_title" class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">LIBRARY &amp; MAINTENANCE</h3>
             </div>
             <div class="flex items-center gap-2 shrink-0" onmousedown="event.stopPropagation()">
                 <div id="sx-lib-header-actions" class="flex items-center gap-2">
-                    <button type="button" onclick="rescanMSFS()" title="Rescan Community, OneStore and GSX folders"
+                    <button type="button" onclick="rescanMSFS()" data-i18n-title="footer.rescan_button" title="Rescan Community, OneStore and GSX folders"
                             class="h-[28px] px-2.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#263244] hover:border-[#334155] text-[11px] font-sans font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-                        <span>Rescan</span>
+                        <span data-i18n="s2.lib_rescan">Rescan</span>
                     </button>
                 </div>
                 <button type="button" onclick="closeUnifiedLibraryHub()" title="Close"
@@ -6378,18 +6378,18 @@
         <div class="sx-hub-tabs shrink-0" role="tablist">
             <button type="button" class="sx-hub-tab is-active" data-sx-lib-tab="conflicts" onclick="switchUnifiedLibraryTab('conflicts')">
                 <span class="inline-flex items-center gap-1.5">
-                    <span>Conflicts</span>
+                    <span data-i18n="s2.lib_tab_conflicts">Conflicts</span>
                     <span id="sx-lib-tab-conflicts-count" class="hidden px-1.5 py-0.5 rounded-[4px] bg-[#DC2626] text-white font-mono text-[10px] font-bold leading-none">0</span>
                 </span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-lib-tab="audit" onclick="switchUnifiedLibraryTab('audit')">
-                <span>Audit Addons</span>
+                <span data-i18n="s2.lib_tab_audit">Audit Addons</span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-lib-tab="dormant" onclick="switchUnifiedLibraryTab('dormant')">
-                <span>Dormant</span>
+                <span data-i18n="s2.lib_tab_dormant">Dormant</span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-lib-tab="export" onclick="switchUnifiedLibraryTab('export')">
-                <span>Export &amp; Backup</span>
+                <span data-i18n="s2.lib_tab_export">Export &amp; Backup</span>
             </button>
         </div>
 
@@ -6400,9 +6400,9 @@
                     <div class="w-10 h-10 rounded-full bg-[#090D16] border border-[#10B981] flex items-center justify-center text-[#10B981]">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                     </div>
-                    <div class="text-[14px] font-sans font-bold text-[#F8FAFC]">All Clear: 0 Scenery Conflicts Detected</div>
-                    <p class="text-[12px] font-sans text-[#94A3B8] max-w-md">Every airport in your Community and Official library has a single clean active base scenery.</p>
-                    <button type="button" onclick="rescanMSFS()" class="mt-1 h-[32px] px-3.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#F8FAFC] border border-[#334155] text-[11px] font-sans font-semibold uppercase tracking-wider cursor-pointer transition-colors">
+                    <div data-i18n="s2.lib_no_conflicts_title" class="text-[14px] font-sans font-bold text-[#F8FAFC]">All Clear: 0 Scenery Conflicts Detected</div>
+                    <p data-i18n="s2.lib_no_conflicts_desc" class="text-[12px] font-sans text-[#94A3B8] max-w-md">Every airport in your Community and Official library has a single clean active base scenery.</p>
+                    <button type="button" onclick="rescanMSFS()" data-i18n="s2.lib_rescan_packages" class="mt-1 h-[32px] px-3.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#F8FAFC] border border-[#334155] text-[11px] font-sans font-semibold uppercase tracking-wider cursor-pointer transition-colors">
                         Rescan Packages
                     </button>
                 </div>
@@ -6590,7 +6590,7 @@
         <div class="modal-header floating-win-header h-[44px] px-4 bg-[#090D16] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0">
             <div class="flex items-center gap-2.5 min-w-0">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38BDF8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="shrink-0"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
-                <h3 class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">PERFORMANCE SUITE</h3>
+                <h3 data-i18n="s2.perf_hub_title" class="text-[13px] font-sans font-bold tracking-[0.06em] uppercase text-[#F8FAFC] truncate">PERFORMANCE SUITE</h3>
             </div>
             <div class="flex items-center gap-2 shrink-0" onmousedown="event.stopPropagation()">
                 <div id="sx-perf-header-actions" class="flex items-center gap-2"></div>
@@ -6610,13 +6610,13 @@
                 </span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-perf-tab="graphics" onclick="switchUnifiedPerfTab('graphics')">
-                <span>MSFS Graphics</span>
+                <span data-i18n="s2.perf_tab_graphics">MSFS Graphics</span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-perf-tab="my_rig" onclick="switchUnifiedPerfTab('my_rig')">
-                <span>My Rig &amp; Cache</span>
+                <span data-i18n="s2.perf_tab_rig">My Rig &amp; Cache</span>
             </button>
             <button type="button" class="sx-hub-tab" data-sx-perf-tab="telemetry" onclick="switchUnifiedPerfTab('telemetry')">
-                <span>Telemetry</span>
+                <span data-i18n="s2.perf_tab_telemetry">Telemetry</span>
             </button>
         </div>
 
@@ -10171,7 +10171,7 @@
         <div class="modal-header h-[42px] px-4 bg-[#0D1117] border-b border-[#263042] flex items-center justify-between cursor-move select-none">
             <div class="flex items-center gap-2">
                 <span class="w-2 h-2 rounded-full bg-amber-400"></span>
-                <h3 class="typo-window-header text-slate-100 text-xs font-semibold tracking-wide uppercase">AUTOFPS CONFLICT DETECTED</h3>
+                <h3 data-i18n="smartlod.conflict_title" class="typo-window-header text-slate-100 text-xs font-semibold tracking-wide uppercase">AUTOFPS CONFLICT DETECTED</h3>
             </div>
             <button onclick="closeSmartLodConflictModal()" title="Close" class="modal-close-btn w-7 h-7 flex items-center justify-center text-slate-400 hover:text-white transition-opacity border-0 bg-transparent cursor-pointer">
                 <i class="fa-solid fa-xmark text-sm"></i>
@@ -10180,24 +10180,24 @@
 
         <!-- Scrollable Content Body -->
         <div class="modal-body flex-1 p-4 overflow-y-auto custom-scrollbar space-y-3 text-xs text-slate-300 leading-relaxed font-sans">
-            <p>
-                L'application externe <strong class="text-white">MSFS_AutoFPS</strong> est actuellement active en arriÃ¨re-plan.
+            <p data-i18n="smartlod.conflict_p1">
+                The external application <strong class="text-white">MSFS_AutoFPS</strong> is currently running in the background.
             </p>
-            <p class="text-slate-400">
-                Deux gestionnaires dynamiques ne peuvent pas Ã©crire simultanÃ©ment dans la mÃ©moire de MSFS sans provoquer des conflits d'asservissement, des saccades ou des instabilitÃ©s.
+            <p data-i18n="smartlod.conflict_p2" class="text-slate-400">
+                Two dynamic LOD managers cannot write to MSFS memory at the same time without causing control conflicts, stutters, or instability.
             </p>
-            <div class="p-3 rounded-lg bg-[#0E121A] border border-[#263042] text-[11px] text-cyan-300 font-sans">
-                Pour engager <strong>Smart LOD</strong>, SceneryX doit arrÃªter l'instance d'AutoFPS externe.
+            <div data-i18n="smartlod.conflict_notice" class="p-3 rounded-lg bg-[#0E121A] border border-[#263042] text-[11px] text-cyan-300 font-sans">
+                To engage <strong>Smart LOD</strong>, SceneryX must close the external AutoFPS instance.
             </div>
         </div>
 
         <!-- Footer -->
         <div class="px-4 py-3 bg-[#0D1117] border-t border-[#263042] flex items-center justify-end gap-3 shrink-0">
-            <button onclick="closeSmartLodConflictModal()" class="px-4 py-2 rounded-md bg-[#181E2B] text-slate-200 border border-[#263042] hover:bg-[#253046] hover:text-white font-sans font-semibold transition-colors cursor-pointer text-xs">
-                Conserver AutoFPS
+            <button onclick="closeSmartLodConflictModal()" data-i18n="smartlod.conflict_btn_keep" class="px-4 py-2 rounded-md bg-[#181E2B] text-slate-200 border border-[#263042] hover:bg-[#253046] hover:text-white font-sans font-semibold transition-colors cursor-pointer text-xs">
+                Keep AutoFPS
             </button>
-            <button onclick="resolveAutoFpsConflict('kill_and_enable')" class="px-5 py-2 rounded-md bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-400 active:scale-[0.98] font-sans uppercase tracking-[0.02em] transition-all cursor-pointer text-xs">
-                Fermer AutoFPS &amp; Activer Smart LOD
+            <button onclick="resolveAutoFpsConflict('kill_and_enable')" data-i18n="smartlod.conflict_btn_kill" class="px-5 py-2 rounded-md bg-cyan-500 text-slate-950 font-semibold hover:bg-cyan-400 active:scale-[0.98] font-sans uppercase tracking-[0.02em] transition-all cursor-pointer text-xs">
+                Close AutoFPS &amp; Enable Smart LOD
             </button>
         </div>
 
@@ -11216,7 +11216,7 @@
                 <svg class="w-4 h-4 text-[#38BDF8] shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"/>
                 </svg>
-                <span class="text-xs font-bold uppercase tracking-[0.07em] text-[#F8FAFC] whitespace-nowrap">What's New in SceneryX</span>
+                <span data-i18n="wn20.modal_heading" class="text-xs font-bold uppercase tracking-[0.07em] text-[#F8FAFC] whitespace-nowrap">What's New in SceneryX</span>
                 <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#0284C7] text-[#FFFFFF] tracking-wider">2.0.0</span>
                 <span id="sx-wn-category" class="font-mono text-[10px] font-bold px-2 py-0.5 rounded-[4px] bg-[#131C2B] border border-[#263244] text-[#38BDF8] uppercase tracking-wider truncate">NEW INTERFACE</span>
             </div>
@@ -11257,7 +11257,7 @@
                 <span id="sx-wn-counter" class="font-mono text-[11px] font-bold text-[#94A3B8] tabular-nums select-none">1 / 7</span>
             </div>
             <div class="flex items-center gap-2">
-                <button type="button" id="sx-wn-tour-btn" onclick="window.sxLaunchTourFromWhatsNew && window.sxLaunchTourFromWhatsNew()" class="px-3.5 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] hover:text-[#FFFFFF] font-semibold text-xs transition-colors cursor-pointer">
+                <button type="button" id="sx-wn-tour-btn" onclick="window.sxLaunchTourFromWhatsNew && window.sxLaunchTourFromWhatsNew()" data-i18n="wn20.btn_start_tour" class="px-3.5 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#0284C7] text-[#38BDF8] hover:text-[#FFFFFF] font-semibold text-xs transition-colors cursor-pointer">
                     Start Guided Tour
                 </button>
                 <button type="button" id="sx-wn-next-btn" onclick="window.sxWhatsNewPrimaryAction && window.sxWhatsNewPrimaryAction()" class="px-4 py-1.5 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] border border-[#0284C7] text-[#FFFFFF] font-bold text-xs transition-colors cursor-pointer">

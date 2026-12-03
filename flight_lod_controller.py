@@ -1126,14 +1126,14 @@ class SmartLodController:
                         return {
                             "success": False,
                             "conflict": True,
-                            "message": "Impossible de fermer le processus externe AutoFPS."
+                            "message": "Unable to close external AutoFPS process."
                         }
                 else:
                     return {
                         "success": False,
                         "conflict": True,
                         "autofps_pid": pid,
-                        "message": "AutoFPS externe est actif. Conflit détecté."
+                        "message": "External AutoFPS is running. Conflict detected."
                     }
 
             self.save_config({
@@ -1254,31 +1254,31 @@ class SmartLodController:
             try:
                 self._tick()
             except Exception as e:
-                self.status_message = f"Erreur régulation: {e}"
+                self.status_message = f"Regulation error: {e}"
             self._stop_event.wait(1.0)
 
     def _tick(self):
         lod_enabled = bool(self.config.get("enabled", False))
         cloud_rec_enabled = bool(self.config.get("cloud_recovery", False))
         if (not lod_enabled and not cloud_rec_enabled) or self.config.get("external_autofps", False):
-            self.status_message = "Handled by External AutoFPS" if self.config.get("external_autofps", False) else "Désactivé"
+            self.status_message = "Handled by External AutoFPS" if self.config.get("external_autofps", False) else "Disabled"
             return
 
         # 1. Vérifier la présence d'AutoFPS externe
         af_running, _ = self.engine.is_autofps_running()
         if af_running:
-            self.status_message = "En pause (AutoFPS externe détecté en arrière-plan)"
+            self.status_message = "Paused (External AutoFPS detected in background)"
             return
 
         # 2. Vérifier l'attachement à MSFS
         if not self.engine.is_attached:
             attached = self.engine.attach()
             if not attached:
-                self.status_message = self.engine.last_attach_error or "En attente du lancement de MSFS..."
+                self.status_message = self.engine.last_attach_error or "Waiting for MSFS to launch..."
                 return
 
         if self.engine.safe_read_only:
-            self.status_message = "Mode Sécurité : Read-Only (écriture désactivée)"
+            self.status_message = "Safety Mode: Read-Only (memory writes disabled)"
             return
 
         # 3. Mode et activation des axes indépendants
@@ -1504,7 +1504,7 @@ class SmartLodController:
             status_parts.append(f"CLOUDS {CLOUD_QUALITY_LABELS.get(self.current_cloud_quality, 'HIGH')}")
             self.status_message = f"Smart LOD Active • {' | '.join(status_parts)} • {pfx.upper()} ({round(base_fps)} FPS)"
         else:
-            self.status_message = "Erreur d'écriture mémoire"
+            self.status_message = "Memory write error"
 
     def _get_live_flight_telemetry(self) -> Dict[str, Any]:
         """Extrait la télémétrie courante de SimConnect ou du tracker de SceneryX."""
@@ -1595,7 +1595,7 @@ class SmartLodController:
             "enabled": (self.config.get("enabled", False) and not is_ext),
             "external_autofps": is_ext,
             "is_running": (self.is_running and not is_ext),
-            "status_message": "Verrouillé (AutoFPS externe actif)" if is_ext else self.status_message,
+            "status_message": "Locked (External AutoFPS active)" if is_ext else self.status_message,
             "current_tlod_setpoint": round(self.current_tlod_setpoint, 1),
             "current_olod_setpoint": round(self.current_olod_setpoint, 1),
             "nominal_tlod": nom_vals.get("tlod", 100.0),

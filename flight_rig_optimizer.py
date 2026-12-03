@@ -87,48 +87,48 @@ POPULAR_CPUS = {
 
 POPULAR_GPUS = {
     "NVIDIA GeForce RTX 50 Series": [
-        "NVIDIA GeForce RTX 5090 (32 Go GDDR7)",
-        "NVIDIA GeForce RTX 5080 (16 Go GDDR7)",
-        "NVIDIA GeForce RTX 5070 Ti (16 Go GDDR7)",
-        "NVIDIA GeForce RTX 5070 (12 Go GDDR7)",
+        "NVIDIA GeForce RTX 5090 (32 GB GDDR7)",
+        "NVIDIA GeForce RTX 5080 (16 GB GDDR7)",
+        "NVIDIA GeForce RTX 5070 Ti (16 GB GDDR7)",
+        "NVIDIA GeForce RTX 5070 (12 GB GDDR7)",
     ],
     "NVIDIA GeForce RTX 40 Series": [
-        "NVIDIA GeForce RTX 4090 (24 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4080 Super (16 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4080 (16 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4070 Ti Super (16 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4070 Ti (12 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4070 Super (12 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4070 (12 Go GDDR6X)",
-        "NVIDIA GeForce RTX 4060 Ti (16 Go GDDR6)",
-        "NVIDIA GeForce RTX 4060 Ti (8 Go GDDR6)",
-        "NVIDIA GeForce RTX 4060 (8 Go GDDR6)",
+        "NVIDIA GeForce RTX 4090 (24 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4080 Super (16 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4080 (16 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4070 Ti Super (16 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4070 Ti (12 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4070 Super (12 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4070 (12 GB GDDR6X)",
+        "NVIDIA GeForce RTX 4060 Ti (16 GB GDDR6)",
+        "NVIDIA GeForce RTX 4060 Ti (8 GB GDDR6)",
+        "NVIDIA GeForce RTX 4060 (8 GB GDDR6)",
     ],
     "NVIDIA GeForce RTX 30 Series": [
-        "NVIDIA GeForce RTX 3090 Ti (24 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3090 (24 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3080 Ti (12 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3080 (12 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3080 (10 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3070 Ti (8 Go GDDR6X)",
-        "NVIDIA GeForce RTX 3070 (8 Go GDDR6)",
-        "NVIDIA GeForce RTX 3060 Ti (8 Go GDDR6)",
-        "NVIDIA GeForce RTX 3060 (12 Go GDDR6)",
+        "NVIDIA GeForce RTX 3090 Ti (24 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3090 (24 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3080 Ti (12 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3080 (12 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3080 (10 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3070 Ti (8 GB GDDR6X)",
+        "NVIDIA GeForce RTX 3070 (8 GB GDDR6)",
+        "NVIDIA GeForce RTX 3060 Ti (8 GB GDDR6)",
+        "NVIDIA GeForce RTX 3060 (12 GB GDDR6)",
     ],
     "AMD Radeon RX 7000 Series": [
-        "AMD Radeon RX 7900 XTX (24 Go GDDR6)",
-        "AMD Radeon RX 7900 XT (20 Go GDDR6)",
-        "AMD Radeon RX 7900 GRE (16 Go GDDR6)",
-        "AMD Radeon RX 7800 XT (16 Go GDDR6)",
-        "AMD Radeon RX 7700 XT (12 Go GDDR6)",
-        "AMD Radeon RX 7600 XT (16 Go GDDR6)",
+        "AMD Radeon RX 7900 XTX (24 GB GDDR6)",
+        "AMD Radeon RX 7900 XT (20 GB GDDR6)",
+        "AMD Radeon RX 7900 GRE (16 GB GDDR6)",
+        "AMD Radeon RX 7800 XT (16 GB GDDR6)",
+        "AMD Radeon RX 7700 XT (12 GB GDDR6)",
+        "AMD Radeon RX 7600 XT (16 GB GDDR6)",
     ],
     "AMD Radeon RX 6000 Series": [
-        "AMD Radeon RX 6950 XT (16 Go GDDR6)",
-        "AMD Radeon RX 6900 XT (16 Go GDDR6)",
-        "AMD Radeon RX 6800 XT (16 Go GDDR6)",
-        "AMD Radeon RX 6800 (16 Go GDDR6)",
-        "AMD Radeon RX 6700 XT (12 Go GDDR6)",
+        "AMD Radeon RX 6950 XT (16 GB GDDR6)",
+        "AMD Radeon RX 6900 XT (16 GB GDDR6)",
+        "AMD Radeon RX 6800 XT (16 GB GDDR6)",
+        "AMD Radeon RX 6800 (16 GB GDDR6)",
+        "AMD Radeon RX 6700 XT (12 GB GDDR6)",
     ]
 }
 
@@ -137,8 +137,8 @@ AIRCRAFT_STUDIO_PROFILES = {
         "id": "fslabs",
         "name": "Flight Sim Labs (FSLabs)",
         "aircraft": ["A321-X", "A320-X", "A319-X", "Concorde"],
-        "architecture": "Simulation physique ultra-profonde (circuits hydrauliques, thermodynamique, Fly-By-Wire millimétrique)",
-        "bottleneck_tendency": "MainThread CPU & Cache L3 (très lourd)",
+        "architecture": "Ultra-deep physics simulation (hydraulic circuits, thermodynamics, high-precision Fly-By-Wire)",
+        "bottleneck_tendency": "MainThread CPU & L3 Cache (very heavy)",
         "vram_demand": "High",
         "recommended_terrain_detail": "Low",
         "recommended_t_lod_base": 110,
@@ -146,14 +146,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 20,
         "strict_fps_lock_mandatory": True,
         "direct_ab_mandatory": True,
-        "advice": "Verrouillage strict 45 FPS moteur (90 FPS affichés) impératif. SceneryX Direct A -> B requis pour libérer le bus mémoire."
+        "advice": "Strict 45 FPS base engine lock (90 displayed FPS) strongly recommended. SceneryX Direct A -> B isolation helps free memory bandwidth."
     },
     "fenix": {
         "id": "fenix",
         "name": "Fenix Simulations",
         "aircraft": ["A319", "A320", "A321"],
-        "architecture": "Avionique déportée ProSim + rendu DirectX externe pour les écrans",
-        "bottleneck_tendency": "VRAM & CoherentGTUIThread (+1.5 Go VRAM pour les écrans)",
+        "architecture": "External ProSim avionics + dedicated DirectX display rendering",
+        "bottleneck_tendency": "VRAM & CoherentGTUIThread (+1.5 GB VRAM for cockpit displays)",
         "vram_demand": "Extreme",
         "recommended_terrain_detail": "Low",
         "recommended_t_lod_base": 120,
@@ -161,14 +161,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 20,
         "strict_fps_lock_mandatory": True,
         "direct_ab_mandatory": True,
-        "advice": "Régler le Display Rendering de l'app Fenix sur CPU ou Balanced pour préserver la VRAM de la carte graphique."
+        "advice": "Set Display Rendering in the Fenix app to CPU or Balanced to preserve dedicated GPU VRAM."
     },
     "pmdg": {
         "id": "pmdg",
         "name": "PMDG",
         "aircraft": ["B737-600/700/800/900", "B777-300ER", "B777-F", "DC-6"],
-        "architecture": "Code pur C++ compilé en WASM natif",
-        "bottleneck_tendency": "MainThread CPU équilibré / VRAM très économe",
+        "architecture": "Pure C++ compiled to native WASM",
+        "bottleneck_tendency": "Balanced MainThread CPU / very efficient VRAM footprint",
         "vram_demand": "Low-Medium",
         "recommended_terrain_detail": "Medium-High",
         "recommended_t_lod_base": 140,
@@ -176,14 +176,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 30,
         "strict_fps_lock_mandatory": False,
         "direct_ab_mandatory": False,
-        "advice": "Très économe en VRAM. Permet de monter le TLOD ou les textures sans risque de paging D3D12."
+        "advice": "Very light VRAM footprint. Allows higher TLOD or texture settings without risking D3D12 paging."
     },
     "inibuilds": {
         "id": "inibuilds",
         "name": "iniBuilds",
         "aircraft": ["A300-600R", "A310", "A320neo v2", "A350"],
-        "architecture": "Cockpit et cabine 3D ultra-détaillés (textures 8K/4K volumineuses)",
-        "bottleneck_tendency": "VRAM élevée & géométrie complexe",
+        "architecture": "Ultra-detailed 3D cockpit and passenger cabin (heavy 4K/8K textures)",
+        "bottleneck_tendency": "High VRAM usage & complex cabin geometry",
         "vram_demand": "High-Extreme",
         "recommended_terrain_detail": "Low",
         "recommended_t_lod_base": 120,
@@ -191,14 +191,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 20,
         "strict_fps_lock_mandatory": True,
         "direct_ab_mandatory": True,
-        "advice": "Désactiver les textures passagers/cabine dans l'EFB si votre GPU a 16 Go de VRAM ou moins."
+        "advice": "Disable passenger cabin textures inside the EFB if your GPU has 16 GB VRAM or less."
     },
     "flybywire": {
         "id": "flybywire",
         "name": "FlyByWire Simulations",
         "aircraft": ["A32NX", "A380X"],
-        "architecture": "Avionique c-wasm + écrans React / JavaScript CoherentGT",
-        "bottleneck_tendency": "CoherentGTUIThread (charge fil CPU d'interface)",
+        "architecture": "c-wasm avionics + React / JavaScript CoherentGT glass displays",
+        "bottleneck_tendency": "CoherentGTUIThread (UI rendering CPU load)",
         "vram_demand": "Medium",
         "recommended_terrain_detail": "Medium",
         "recommended_t_lod_base": 125,
@@ -206,14 +206,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 25,
         "strict_fps_lock_mandatory": False,
         "direct_ab_mandatory": False,
-        "advice": "Modérer la fréquence de rafraîchissement des écrans dans les options EFB et fermer les barres d'outils superflues."
+        "advice": "Moderate cockpit display refresh rates in EFB options and close unused toolbar panels."
     },
     "justflight": {
         "id": "justflight",
         "name": "Just Flight",
         "aircraft": ["BAe 146", "Fokker F28", "PA-28", "Tomahawk"],
-        "architecture": "Cadrans à aiguilles complexes et centaine de contacteurs 3D",
-        "bottleneck_tendency": "Manipulators (clickspots en cockpit 3D)",
+        "architecture": "Complex analog steam gauges and hundreds of 3D cockpit switches",
+        "bottleneck_tendency": "Manipulators (3D cockpit clickspots)",
         "vram_demand": "Medium",
         "recommended_terrain_detail": "Medium",
         "recommended_t_lod_base": 130,
@@ -221,14 +221,14 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 25,
         "strict_fps_lock_mandatory": False,
         "direct_ab_mandatory": False,
-        "advice": "Excellente optimisation générale, attention aux clickspots en cockpit 3D."
+        "advice": "Excellent overall optimization; watch out for dense 3D cockpit clickspots in VR."
     },
     "asobo": {
         "id": "asobo",
         "name": "Asobo / Working Title",
         "aircraft": ["Citation Longitude", "TBM 930", "G1000/G3000 General Aviation"],
-        "architecture": "Code natif Microsoft hautement optimisé",
-        "bottleneck_tendency": "Neutre / Minimal",
+        "architecture": "Highly optimized native Microsoft avionics",
+        "bottleneck_tendency": "Neutral / Minimal",
         "vram_demand": "Low",
         "recommended_terrain_detail": "High",
         "recommended_t_lod_base": 150,
@@ -236,7 +236,7 @@ AIRCRAFT_STUDIO_PROFILES = {
         "recommended_o_lod_cruise": 50,
         "strict_fps_lock_mandatory": False,
         "direct_ab_mandatory": False,
-        "advice": "Empreinte minimale sur le simulateur. Vous pouvez pousser les réglages visuels au maximum."
+        "advice": "Minimal simulator footprint. You can safely push visual quality sliders higher."
     }
 }
 
@@ -1558,7 +1558,7 @@ def detect_dlss_version() -> Dict[str, Any]:
         online_ver = get_latest_online_versions()
         latest_dlss = online_ver.get("dlss")
         result["latest_version"] = latest_dlss
-        if result.get("version") and result["version"] not in ["Inconnue", "Non détecté"] and latest_dlss:
+        if result.get("version") and result["version"] not in ["Unknown", "Not Detected", "Inconnue", "Non détecté"] and latest_dlss:
             result["is_up_to_date"] = is_version_current(result["version"], latest_dlss)
         else:
             result["is_up_to_date"] = True
@@ -5495,12 +5495,12 @@ SETTING_INFO_DATABASE = {
         "desc": "Visual diversity of ground handling equipment 3D models and operator liveries (Swissport, Menzies, dnata, local fuel and catering liveries) loaded into video memory.",
         "cpu_impact": "Minimal. Catalog asset lookup on background threads.",
         "gpu_impact": "VRAM allocation for distinct vehicle textures and 3D equipment meshes.",
-        "liner_advice": "LOW (recommandé pour les performances maximales) ou MEDIUM.\n• LOW : Empreinte VRAM minimale et chargement instantané des textures de piste.\n• MEDIUM / HIGH : Diversité accrue des livrées d'assistance au sol au prix d'une allocation VRAM plus importante.\n• ULTRA : Allocation mémoire maximale (+1 à +2 Go de textures), à réserver aux configurations à très grande VRAM (16 Go+).",
-        "ga_advice": "LOW ou MEDIUM.",
+        "liner_advice": "LOW (recommended for maximum performance) or MEDIUM.\n• LOW: Minimal VRAM footprint and instant apron texture streaming.\n• MEDIUM / HIGH: Greater visual variety of ground handling liveries at the cost of higher VRAM allocation.\n• ULTRA: Maximum memory allocation (+1 to +2 GB textures), best reserved for high-VRAM GPUs (16 GB+).",
+        "ga_advice": "LOW or MEDIUM.",
         "tradeoffs": [
-            ("LOW", "Performance maximale : empreinte VRAM minimale et chargement instantané sans saccade de streaming", "Livrées d'assistance au sol standardisées"),
-            ("MEDIUM / HIGH", "Diversité visuelle équilibrée des livrées d'opérateurs au sol", "Consommation mémoire vidéo accrue (+0.5 à 1.0 Go)"),
-            ("ULTRA", "Diversité maximale de livrées", "Forte allocation VRAM (+1 à 2 Go)")
+            ("LOW", "Maximum performance: minimal VRAM footprint and instant streaming without stutters", "Standardized ground handling liveries"),
+            ("MEDIUM / HIGH", "Balanced visual diversity of ground operator liveries", "Increased video memory usage (+0.5 to 1.0 GB)"),
+            ("ULTRA", "Maximum livery diversity", "Heavy VRAM allocation (+1 to 2 GB)")
         ]
     },
     "road_traffic": {
@@ -5520,12 +5520,12 @@ SETTING_INFO_DATABASE = {
         "desc": "Density of commercial maritime shipping, cargo container freighters, cruise liners, oil tankers, and ferries navigating coastal and open-sea waters.",
         "cpu_impact": "Very low. Handled on asynchronous background waypoint navigation threads with zero impact inland and only ~1-2 FPS max near busy coastal ports.",
         "gpu_impact": "Low polygon vessel meshes and wake particle generation. Negligible rasterization overhead.",
-        "liner_advice": "OFF (maximum performance) ou LOW (5% - 10%, standard recommandé pour GAIST / Seafront Simulations).\n• OFF désactive complètement les trajectoires maritimes en tâche de fond pour une efficacité maximale.\n• LOW (5-10%) permet d'afficher les navires réels via GAIST/Seafront sans encombrement ni collisions visuelles.\n• HIGH/ULTRA n'a qu'un impact très modeste sur le framerate (~1-3 FPS max près des côtes, 0 FPS dans les terres), mais fait apparaître des navires génériques en surnombre.",
-        "ga_advice": "OFF pour une efficacité maximale, ou LOW (5-10%) pour le réalisme côtier.",
+        "liner_advice": "OFF (maximum performance) or LOW (5% - 10%, recommended standard for GAIST / Seafront Simulations).\n• OFF completely disables background maritime paths for maximum efficiency.\n• LOW (5-10%) displays realistic GAIST/Seafront ships without congestion or visual collisions.\n• HIGH/ULTRA has only a minor framerate impact (~1-3 FPS near coasts, 0 FPS inland), but spawns excessive generic vessels.",
+        "ga_advice": "OFF for maximum efficiency, or LOW (5-10%) for coastal realism.",
         "tradeoffs": [
-            ("OFF", "Désactive totalement la navigation maritime en tâche de fond", "Plans d'eau déserts"),
-            ("LOW (5-10%)", "Standard GAIST & Seafront Simulations : flotte maritime réaliste sans congestion", "Impact quasi-nul sur les FPS"),
-            ("HIGH / ULTRA", "Trafic maritime dense sur les côtes et ports majeurs", "Impact très modeste (~1-3 FPS près des côtes, nul dans les terres)")
+            ("OFF", "Completely disables background maritime traffic simulation", "Empty waterways"),
+            ("LOW (5-10%)", "GAIST & Seafront Simulations standard: realistic maritime fleet without congestion", "Near-zero FPS impact"),
+            ("HIGH / ULTRA", "Dense maritime traffic along coastlines and major ports", "Minor impact (~1-3 FPS near coasts, zero inland)")
         ]
     },
     "characters_quantity": {
@@ -5533,12 +5533,12 @@ SETTING_INFO_DATABASE = {
         "desc": "Density of animated ground personnel, ramp workers, marshallers, and gate crew roaming around airport stands.",
         "cpu_impact": "Skeletal bone animation and transformation hierarchy calculated on the CPU MainThread. Crowds of workers multiply draw calls at busy terminals.",
         "gpu_impact": "Low polygon character meshes.",
-        "liner_advice": "OFF (0%) ou LOW (15-20%).\n• OFF (0%) : Choix de performance maximale (0 calcul d'animation squelettique, 0 draw call supplémentaire). Idéal et recommandé pour les configurations CPU modestes ou les puristes de fluidité.\n• LOW (15-20%) : Compromis fonctionnel sur machine moderne (standard FSLTL : garantit l'apparition des marshallers avec bâtons lumineux et agents de calage sans impact sensible sur un CPU récent).\n• Éviter MEDIUM, HIGH et ULTRA qui saturent le CPU MainThread avec des foules de travailleurs itinérants.",
-        "ga_advice": "OFF ou LOW.",
+        "liner_advice": "OFF (0%) or LOW (15-20%).\n• OFF (0%): Maximum performance choice (zero skeletal animation cost, zero extra draw calls). Ideal for modest CPUs or maximum smoothness.\n• LOW (15-20%): Functional balance on modern CPUs (FSLTL standard: keeps marshallers with wands and ramp crew visible with negligible CPU impact).\n• Avoid MEDIUM, HIGH, and ULTRA which saturate the CPU MainThread with crowds of roaming apron workers.",
+        "ga_advice": "OFF or LOW.",
         "tradeoffs": [
-            ("OFF (0%)", "Performance CPU maximale : élimination totale des calculs de squelette osseux et des draw calls de personnel au terminal", "Pas de placeurs de porte (marshallers) ni de personnel animé"),
-            ("LOW (15-20%)", "Standard FSLTL & compromis équilibré : garantit l'apparition des placeurs de guidage avec un impact CPU négligeable sur machine moderne", "Légère sollicitation MainThread lors des gros rassemblements au sol"),
-            ("MEDIUM / HIGH / ULTRA", "Terminaux très peuplés", "Pénalité sévère sur le CPU MainThread (stutters au roulage)")
+            ("OFF (0%)", "Maximum CPU performance: eliminates all skeletal animation math and terminal worker draw calls", "No animated gate marshallers or ramp crew"),
+            ("LOW (15-20%)", "FSLTL standard & balanced compromise: keeps gate marshallers active with negligible CPU load on modern hardware", "Slight MainThread load at very dense hubs"),
+            ("MEDIUM / HIGH / ULTRA", "Heavily populated airport terminals", "Severe CPU MainThread penalty (taxi stutters)")
         ]
     },
     "characters_variety": {
@@ -5546,12 +5546,12 @@ SETTING_INFO_DATABASE = {
         "desc": "Visual variety of ground personnel uniforms, high-visibility jackets, and airport ramp worker models.",
         "cpu_impact": "Low CPU dispatch for avatar model selection and texture binding.",
         "gpu_impact": "Texture memory allocation (VRAM) for varied ground crew apparel.",
-        "liner_advice": "LOW (recommandé pour une fluidité maximale) ou MEDIUM.\n• LOW : Empreinte VRAM minimale et chargement instantané sans saccades de texture streaming.\n• MEDIUM : Diversité équilibrée des tenues d'agents de piste sans surcharger la mémoire vidéo.\n• ULTRA : Allocation mémoire excessive pour du personnel au sol observé à distance depuis le cockpit.",
-        "ga_advice": "LOW ou MEDIUM.",
+        "liner_advice": "LOW (recommended for maximum smoothness) or MEDIUM.\n• LOW: Minimal VRAM footprint and instant loading with zero texture streaming stutters.\n• MEDIUM: Balanced variety of ramp crew uniforms without inflating video memory.\n• ULTRA: Excessive VRAM allocation for ground workers viewed from a distance in the cockpit.",
+        "ga_advice": "LOW or MEDIUM.",
         "tradeoffs": [
-            ("LOW", "Performance maximale : empreinte VRAM minimale et chargement instantané des textures", "Tenues d'agents de piste standardisées"),
-            ("MEDIUM", "Diversité visuelle équilibrée des uniformes de piste", "Légère allocation de texture VRAM"),
-            ("HIGH / ULTRA", "Variété maximale des uniformes et gilets de sécurité", "Allocation mémoire vidéo superflue")
+            ("LOW", "Maximum performance: minimal VRAM footprint and instant texture loading", "Standardized ramp crew uniforms"),
+            ("MEDIUM", "Balanced visual diversity of ramp uniforms", "Slight VRAM texture allocation"),
+            ("HIGH / ULTRA", "Maximum uniform and safety vest variety", "Unnecessary video memory usage")
         ]
     },
     "characters_quality": {
@@ -5559,12 +5559,12 @@ SETTING_INFO_DATABASE = {
         "desc": "3D polygon mesh density and facial detail for ramp personnel and pilots.",
         "cpu_impact": "Low (vertex transformation and bone hierarchy LOD).",
         "gpu_impact": "Polygon rasterization and vertex processing workload.",
-        "liner_advice": "LOW ou MEDIUM.\n• LOW : Choix de performance maximale (maillage polygonal allégé, charge géométrique minimale). Fortement recommandé sur configurations modestes et pour les cockpits de liners où le personnel au sol est observé à distance.\n• MEDIUM : Compromis standard propre sans perte visible.\n• Éviter HIGH et ULTRA : détails vestimentaires et faciaux invisibles depuis le cockpit qui consomment inutilement des ressources géométriques.",
-        "ga_advice": "LOW ou MEDIUM.",
+        "liner_advice": "LOW or MEDIUM.\n• LOW: Maximum performance choice (lighter 3D mesh, minimal geometric load). Strongly recommended on modest hardware and airliners where ground crew are viewed from afar.\n• MEDIUM: Clean standard compromise with no noticeable quality loss.\n• Avoid HIGH and ULTRA: fine clothing and facial details invisible from the cockpit that waste geometric budget.",
+        "ga_advice": "LOW or MEDIUM.",
         "tradeoffs": [
-            ("LOW", "Performance maximale : maillage 3D allégé, charge géométrique et vertex processing minimaux", "Détails faciaux simplifiés de très près"),
-            ("MEDIUM", "Modèles humains équilibrés observés depuis les fenêtres du cockpit", "Légère augmentation du nombre de polygones"),
-            ("HIGH / ULTRA", "Plis de vêtements et accessoires détaillés", "Charge géométrique inutile depuis le cockpit")
+            ("LOW", "Maximum performance: lighter 3D mesh with minimal vertex processing load", "Simplified facial detail up close"),
+            ("MEDIUM", "Balanced human models viewed through cockpit windows", "Slight increase in polygon count"),
+            ("HIGH / ULTRA", "Detailed clothing folds and accessories", "Unnecessary geometry overhead from the cockpit")
         ]
     },
     "fauna_density": {
@@ -5584,11 +5584,11 @@ SETTING_INFO_DATABASE = {
         "desc": "Rendering of cockpit shoulder harness straps and pilot seatbelts across empty seats.",
         "cpu_impact": "Zero.",
         "gpu_impact": "Negligible polygon cost. Setting to OFF eliminates seatbelt mesh geometry from cockpit draw calls.",
-        "liner_advice": "OFF (Optimum) pour éliminer les polygones des harnais de siège, ou ON (Acceptable) pour l'immersion visuelle dans le poste de pilotage.\n• OFF : Gain minime de géométrie cockpit (statut vert / optimum).\n• ON : Affiche les ceintures et harnais de sécurité drapés sur les sièges (statut ambre / acceptable).",
-        "ga_advice": "OFF pour la performance, ON pour l'immersion.",
+        "liner_advice": "OFF (Optimum) to remove seat harness polygons, or ON (Acceptable) for cockpit visual immersion.\n• OFF: Minor reduction in cockpit mesh geometry (green / optimum status).\n• ON: Displays seatbelts and shoulder harnesses draped on cockpit seats (amber / acceptable status).",
+        "ga_advice": "OFF for performance, ON for immersion.",
         "tradeoffs": [
-            ("OFF (Optimum)", "Suppression du maillage des ceintures, allège la géométrie cockpit", "Harnais non visibles"),
-            ("ON (Acceptable)", "Harnais et ceintures drapés sur les sièges pour l'immersion cockpit", "Léger surcoût géométrique dans le cockpit")
+            ("OFF (Optimum)", "Removes seatbelt mesh geometry from cockpit draw calls", "Harnesses not rendered"),
+            ("ON (Acceptable)", "Renders seatbelts and harnesses for cockpit immersion", "Minor extra cockpit geometry")
         ]
     }
 }
@@ -11944,7 +11944,7 @@ def get_full_rig_diagnostics(flight_profile: str = 'LINER', vr_refresh_rate: int
             gpu["is_driver_current"] = is_version_current(gpu["driver_version"], latest_drv)
             gpu["driver_status"] = "optimum" if gpu["is_driver_current"] else "acceptable"
         latest_dlss = online_ver.get("dlss")
-        if latest_dlss and dlss.get("version") and dlss.get("version") not in ["Inconnue", "Non détecté"]:
+        if latest_dlss and dlss.get("version") and dlss.get("version") not in ["Unknown", "Not Detected", "Inconnue", "Non détecté"]:
             dlss["latest_version"] = latest_dlss
             dlss["is_up_to_date"] = is_version_current(dlss["version"], latest_dlss)
             dlss["dlss_status"] = "optimum" if dlss["is_up_to_date"] else "acceptable"

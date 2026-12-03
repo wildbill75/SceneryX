@@ -493,6 +493,23 @@
         });
 
         // 3. Multi-Select Checkable Regions Dropdown
+        const sxT = function (k, fb) { return (typeof t === 'function') ? t(k, fb) : fb; };
+        const REGION_I18N_KEYS = {
+            weurope: 's2.region_weurope',
+            eeurope: 's2.region_eeurope',
+            namerica: 's2.region_namerica',
+            camerica_caribbean: 's2.region_camerica',
+            samerica: 's2.region_samerica',
+            asia: 's2.region_asia',
+            middleeast: 's2.region_middleeast',
+            nafrica: 's2.region_nafrica',
+            ssafrica: 's2.region_ssafrica',
+            oceania: 's2.region_oceania',
+            pacific: 's2.region_pacific'
+        };
+        const getRegName = function (rk) {
+            return REGION_I18N_KEYS[rk] ? sxT(REGION_I18N_KEYS[rk], REGION_LABELS[rk] || rk) : (REGION_LABELS[rk] || rk);
+        };
         const rSet = new Set(st.regions);
         const isGlobalRegions = (rSet.size === 0 || rSet.size === st.allRegions.length);
         const regLbl = document.getElementById('sx-region-dropdown-label');
@@ -501,20 +518,22 @@
 
         if (regLbl) {
             if (isGlobalRegions) {
-                regLbl.textContent = 'Global (All Regions)';
+                regLbl.textContent = sxT('s2.region_all', 'Global (All Regions)');
             } else if (rSet.size === 1) {
                 const onlyKey = st.regions[0];
-                regLbl.textContent = REGION_LABELS[onlyKey] || onlyKey;
+                regLbl.textContent = getRegName(onlyKey);
             } else {
                 const firstKey = st.regions[0];
-                const firstName = REGION_LABELS[firstKey] || firstKey;
-                regLbl.textContent = `${firstName} + ${rSet.size - 1} more`;
+                const firstName = getRegName(firstKey);
+                regLbl.textContent = sxT('s2.region_plus_more', '{first} + {count} more')
+                    .replace('{first}', firstName)
+                    .replace('{count}', String(rSet.size - 1));
             }
         }
         if (regCountEl) {
             regCountEl.classList.toggle('hidden', isGlobalRegions);
             if (!isGlobalRegions) {
-                regCountEl.textContent = `${rSet.size} selected`;
+                regCountEl.textContent = sxT('s2.region_selected_count', '{count} selected').replace('{count}', String(rSet.size));
             }
         }
         if (regBtn) {
@@ -558,7 +577,8 @@
         if (st.minRating > 0) advCount++;
 
         if (cMore) cMore.classList.toggle('has-active', advCount > 0);
-        if (cMoreLbl) cMoreLbl.innerHTML = advCount > 0 ? `+ More (${advCount}) &#9662;` : '+ More &#9662;';
+        const moreWord = sxT('s2.filter_more_label', 'More');
+        if (cMoreLbl) cMoreLbl.innerHTML = advCount > 0 ? `+ ${moreWord} (${advCount}) &#9662;` : `+ ${moreWord} &#9662;`;
 
         const hasAnyFilter = !isDefaultPricing || !isGlobalRegions || !allTypesOn || !allSourcesOn || st.gsx !== 'all' || st.minRating > 0;
         if (cReset) cReset.classList.toggle('hidden', !hasAnyFilter);
@@ -937,7 +957,9 @@
         }
         if (visLbl) {
             const visited = (typeof window.isAirportVisited === 'function') ? window.isAirportVisited(ap.icao) : false;
-            visLbl.textContent = visited ? 'Mark as Unvisited' : 'Mark as Visited';
+            visLbl.textContent = visited
+                ? ((typeof t === 'function') ? t('s2.ctx_mark_unvisited', 'Mark as Unvisited') : 'Mark as Unvisited')
+                : ((typeof t === 'function') ? t('s2.ctx_mark_visited', 'Mark as Visited') : 'Mark as Visited');
         }
 
         const orig = leafletEvent && leafletEvent.originalEvent ? leafletEvent.originalEvent : leafletEvent;
@@ -1636,10 +1658,12 @@
     }
 
     function renderWhatsNewSlide() {
+        const sxT = function (k, fb) { return (typeof t === 'function') ? t(k, fb) : fb; };
         const total = WHATS_NEW_SLIDES.length;
         const idx = Math.max(0, Math.min(total - 1, _whatsNewIndex));
         _whatsNewIndex = idx;
         const slide = WHATS_NEW_SLIDES[idx];
+        const sNum = idx + 1;
 
         const imgEl = document.getElementById('sx-wn-img');
         const catEl = document.getElementById('sx-wn-category');
@@ -1652,23 +1676,27 @@
         const nextArrow = document.getElementById('sx-wn-next-arrow');
         const nextCta = document.getElementById('sx-wn-next-btn');
 
+        const locCat = sxT(`wn20.s${sNum}_cat`, slide.category);
+        const locTitle = sxT(`wn20.s${sNum}_title`, slide.title);
+        const locDesc = sxT(`wn20.s${sNum}_desc`, slide.desc);
+
         if (imgEl) {
             imgEl.src = slide.img;
-            imgEl.alt = slide.title;
+            imgEl.alt = locTitle;
         }
-        if (catEl) catEl.textContent = slide.category;
-        if (titleEl) titleEl.textContent = slide.title;
-        if (descEl) descEl.textContent = slide.desc;
+        if (catEl) catEl.textContent = locCat;
+        if (titleEl) titleEl.textContent = locTitle;
+        if (descEl) descEl.textContent = locDesc;
 
         if (hlEl) {
             hlEl.innerHTML = '';
-            (slide.highlights || []).forEach(function (label) {
+            (slide.highlights || []).forEach(function (label, hi) {
                 const chip = document.createElement('span');
                 chip.className = 'sx-wn-chip';
                 const dot = document.createElement('span');
                 dot.className = 'sx-wn-chip-dot';
                 chip.appendChild(dot);
-                chip.appendChild(document.createTextNode(label));
+                chip.appendChild(document.createTextNode(sxT(`wn20.s${sNum}_h${hi + 1}`, label)));
                 hlEl.appendChild(chip);
             });
         }
@@ -1694,16 +1722,31 @@
 
         if (nextCta) {
             if (idx === total - 1) {
-                nextCta.textContent = 'Get Started';
+                nextCta.textContent = sxT('wn20.btn_get_started', 'Get Started');
                 nextCta.style.backgroundColor = '#059669';
                 nextCta.style.borderColor = '#059669';
             } else {
-                nextCta.innerHTML = 'Next &rarr;';
+                nextCta.innerHTML = `${sxT('onboarding.btn_next', 'Next')} &rarr;`;
                 nextCta.style.backgroundColor = '#0284C7';
                 nextCta.style.borderColor = '#0284C7';
             }
         }
     }
+
+    window.sxShell2OnLanguageChange = function () {
+        if (typeof window.sxShell2SyncFilterChips === 'function') {
+            window.sxShell2SyncFilterChips();
+        }
+        if (_whatsNewOpen) {
+            renderWhatsNewSlide();
+        }
+        if (window.onboardingTour && window.onboardingTour.isOpen && !window.onboardingTour._isContextualMode) {
+            const st = window.onboardingTour.steps && window.onboardingTour.steps[window.onboardingTour.currentStepIndex];
+            if (st && typeof window.onboardingTour._renderTooltip === 'function') {
+                window.onboardingTour._renderTooltip(st, window.onboardingTour.currentStepIndex);
+            }
+        }
+    };
 
     function positionWhatsNewModal(modalEl) {
         if (!modalEl) return;

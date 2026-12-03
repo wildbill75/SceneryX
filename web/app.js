@@ -26549,7 +26549,7 @@ async function loadSystemTuningStatus(showScanAnimation = false) {
         if (container) {
             container.innerHTML = `
                 <div class="p-3 rounded bg-[#0E121A] border border-[#EF4444]/40 text-xs text-[#EF4444]">
-                    Erreur lors de l'analyse du système: ${err.message || err}
+                    ${t('rig.tuning_scan_error', 'Error analyzing system')}: ${escapeHtml(err.message || String(err))}
                 </div>
             `;
         }
@@ -35648,13 +35648,14 @@ async function saveCurrentSmartLodProfile() {
                 const chk = JSON.parse(chkStr);
                 if (chk.status === 'success') {
                     if (chk.has_changes) {
+                        const safeProfileName = escapeHtml(matchingProfile.name);
                         showCustomModal({
-                            title: 'REPLACE PROFILE',
-                            message: `Des modifications ont été détectées.<br><br>Voulez-vous remplacer le profil "<b>${escapeHtml(matchingProfile.name)}</b>" avec vos réglages actuels ?`,
+                            title: t('smartlod.modal_replace_title', 'REPLACE PROFILE'),
+                            message: t('smartlod.modal_replace_msg', 'Changes were detected.<br><br>Do you want to replace the profile "<b>{name}</b>" with your current settings?').replace('{name}', safeProfileName),
                             type: 'info',
                             showCancel: true,
-                            confirmText: 'OUI',
-                            cancelText: 'NON',
+                            confirmText: t('common.yes', 'YES'),
+                            cancelText: t('common.no', 'NO'),
                             confirmClass: 'px-5 py-1.5 text-center rounded-xl bg-blue-600 hover:bg-blue-500 text-white typo-action-btn font-semibold text-xs uppercase transition-all border-0 cursor-pointer shadow-md',
                             cancelClass: 'px-5 py-1.5 text-center rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white typo-action-btn text-xs font-semibold uppercase transition-all cursor-pointer',
                             onConfirm: async () => {
@@ -35663,9 +35664,10 @@ async function saveCurrentSmartLodProfile() {
                         });
                         return;
                     } else {
+                        const safeProfileName = escapeHtml(matchingProfile.name);
                         showCustomModal({
-                            title: 'PROFILE UP TO DATE',
-                            message: `Aucune modification détectée.<br><br>Le profil "<b>${escapeHtml(matchingProfile.name)}</b>" est déjà à jour.`,
+                            title: t('smartlod.modal_uptodate_title', 'PROFILE UP TO DATE'),
+                            message: t('smartlod.modal_uptodate_msg', 'No changes detected.<br><br>The profile "<b>{name}</b>" is already up to date.').replace('{name}', safeProfileName),
                             type: 'info',
                             showCancel: false,
                             confirmText: 'OK',
@@ -35684,14 +35686,16 @@ async function saveCurrentSmartLodProfile() {
 
     const currSelected = currentSmartLodProfiles.find(p => p.id === selectedSmartLodProfileId);
     if (currSelected && currSelected.name.trim().toLowerCase() !== name.toLowerCase()) {
+        const safeOld = escapeHtml(currSelected.name);
+        const safeNew = escapeHtml(name);
         showCustomModal({
-            title: 'PROFILE SAVE / RENAME',
-            message: `The profile name was changed from "<b>${escapeHtml(currSelected.name)}</b>" to "<b>${escapeHtml(name)}</b>".<br><br>Do you want to rename the existing profile or save it as a new profile?`,
+            title: t('smartlod.modal_rename_title', 'PROFILE SAVE / RENAME'),
+            message: t('smartlod.modal_rename_msg', 'The profile name was changed from "<b>{old}</b>" to "<b>{name}</b>".<br><br>Do you want to rename the existing profile or save it as a new profile?').replace('{old}', safeOld).replace('{name}', safeNew),
             type: 'info',
             showCancel: true,
-            confirmText: 'RENAME',
-            secondaryText: 'NEW PROFILE',
-            cancelText: 'CANCEL',
+            confirmText: t('smartlod.btn_rename', 'RENAME'),
+            secondaryText: t('smartlod.btn_new_profile', 'NEW PROFILE'),
+            cancelText: t('common.cancel', 'Cancel').toUpperCase(),
             confirmClass: 'px-4 py-1.5 text-center rounded-xl bg-blue-600 hover:bg-blue-500 text-white typo-action-btn font-semibold text-xs uppercase transition-all border-0 cursor-pointer shadow-md',
             secondaryClass: 'px-4 py-1.5 text-center rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white typo-action-btn font-semibold uppercase transition-all cursor-pointer text-xs shadow-md',
             cancelClass: 'px-4 py-1.5 text-center rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700/80 text-slate-300 hover:text-white typo-action-btn text-xs font-semibold uppercase transition-all cursor-pointer',
@@ -44540,7 +44544,9 @@ function syncHeaderAndClassicLoadoutUI() {
     const curSimLockBool = Boolean(isLoadoutSimRunningLocked);
     if (window._lastRenderedDispatchSimLocked !== curSimLockBool) {
         window._lastRenderedDispatchSimLocked = curSimLockBool;
-        if (isDispatchWinOpen && window.dispatchActiveRotation && typeof renderDispatchBoardingTray === 'function') {
+        const _dispWinEl = document.getElementById('float-win-dispatch');
+        const _isDispatchWinOpen = !!(_dispWinEl && !_dispWinEl.classList.contains('hidden'));
+        if (_isDispatchWinOpen && window.dispatchActiveRotation && typeof renderDispatchBoardingTray === 'function') {
             renderDispatchBoardingTray({ fromPeriodicTick: true });
         }
     }

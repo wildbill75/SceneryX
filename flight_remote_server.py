@@ -8739,7 +8739,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                     "enabled": False,
                     "locked": True,
                     "external_autofps": True,
-                    "message": "Smart LOD verrouillé : MSFS AutoFPS est actif en arrière-plan."
+                    "message": "Smart LOD locked: MSFS AutoFPS is running in the background."
                 })
                 return
             _LAST_MANUAL_LOD.clear()
