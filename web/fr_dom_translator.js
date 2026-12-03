@@ -903,7 +903,9 @@
         [/^No operating airline on\b/i, 'Aucune compagnie opérant sur'],
         [/^No scheduled commercial airlines recorded on\b/i, 'Aucune compagnie commerciale enregistrée sur'],
         [/^Not Installed:/i, 'Non installé :'],
-        [/^Results for\s+"(.+)"$/i, 'Résultats pour « $1 »']
+        [/^Results for\s+"(.+)"$/i, 'Résultats pour « $1 »'],
+        [/^\+\s*ADD AIRCRAFT FROM MSFS LIBRARY\s*\((\d+)\)$/i, '+ AJOUTER UN AVION DE LA BIBLIOTHÈQUE MSFS ($1)'],
+        [/^Synced\s+(\d+)\s+SimBrief Saved Airframe\(s\)\s*\|\s*registrations matched automatically!$/i, '$1 cellule(s) SimBrief synchronisée(s) | immatriculations associées automatiquement !']
     ];
 
     // -------------------------------------------------------------------------

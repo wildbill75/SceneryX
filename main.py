@@ -10343,16 +10343,23 @@ class Api:
              `base_type`, `reg`, `label`, `selcal`) into Scenery X.
         """
         sync_only_flag = "true" if getattr(self, "_simbrief_sync_only_mode", False) else "false"
+        try:
+            _cur_lang = str((get_settings() or {}).get("language") or "en").strip().lower()
+        except Exception:
+            _cur_lang = "en"
+        is_fr_flag = "true" if _cur_lang.startswith("fr") else "false"
         all_official_ids = set(hangar_scanner._OFFICIAL_PRESET_ID_SET) | set(hangar_scanner._OFFICIAL_PRESET_BASETYPE_BY_ID.keys())
         official_ids_json = json.dumps({pid: 1 for pid in sorted(all_official_ids)})
         public_authors_json = json.dumps({aid: 1 for aid in sorted(hangar_scanner._KNOWN_PUBLIC_PRESET_AUTHOR_IDS)})
         js_code = r"""
         (function() {
             var SYNC_ONLY = __SYNC_ONLY_FLAG__;
+            var IS_FR = __IS_FR_FLAG__;
             var OFFICIAL_PRESET_IDS = __OFFICIAL_PRESET_IDS__;
             var PUBLIC_AUTHOR_PREFIXES = __PUBLIC_AUTHOR_PREFIXES__;
             window.__sxCollectedAirframes = window.__sxCollectedAirframes || {};
             window.__sxLastPushedSig = window.__sxLastPushedSig || '';
+            window.__sxProbedUrls = window.__sxProbedUrls || {};
 
             function normStr(v) { return (v === undefined || v === null) ? '' : String(v).trim(); }
             function isAfId(s) { return /^\d+_\d+$/.test(normStr(s)); }
@@ -10691,10 +10698,10 @@ class Api:
                     }
 
                     // Priority scan of Angular main route/airframe components first (avoiding navbar exhaustion)
-                    var priorityTargets = document.querySelectorAll('app-airframes, app-fleet, app-custom, app-options, app-dispatch, main, form, table, select');
+                    var priorityTargets = document.querySelectorAll('app-root, app-airframes, app-fleet, app-custom, app-options, app-dispatch, [class*="airframe"], main, form, table, select');
                     for (var pi = 0; pi < priorityTargets.length; pi++) {
                         var pEl = priorityTargets[pi];
-                        if (pEl.__ngContext__) {
+                        if (pEl.__ngContext__ && typeof pEl.__ngContext__ === 'object') {
                             walkJsonForAirframes(pEl.__ngContext__, '', pageBaseType, 1, sharedSeen);
                         }
                         if (window.ng && typeof window.ng.getComponent === 'function') {
@@ -10705,56 +10712,124 @@ class Api:
                         }
                     }
 
+                    // Only count & walk elements whose __ngContext__ is an actual Angular LView object/array
+                    // (in Angular Ivy production builds, inner child nodes store a numeric index, not an LView)
                     var allEls = document.querySelectorAll('*');
                     var ngScanned = 0;
-                    for (var ei = 0; ei < allEls.length && ngScanned < 120; ei++) {
+                    for (var ei = 0; ei < allEls.length && ngScanned < 220; ei++) {
                         var el = allEls[ei];
                         if (el.closest && el.closest('nav, header, footer')) continue;
-                        var isCustomTag = el.tagName && el.tagName.indexOf('-') !== -1;
-                        if (isCustomTag || el.__ngContext__) {
-                            if (el.__ngContext__) {
-                                walkJsonForAirframes(el.__ngContext__, '', pageBaseType, 1, sharedSeen);
-                                ngScanned++;
-                            }
-                            if (isCustomTag && window.ng && typeof window.ng.getComponent === 'function') {
-                                try {
-                                    var comp = window.ng.getComponent(el);
-                                    if (comp) {
-                                        walkJsonForAirframes(comp, '', pageBaseType, 1, sharedSeen);
-                                        ngScanned++;
-                                    }
-                                } catch (e) {}
-                            }
+                        var hasLViewObj = Boolean(el.__ngContext__ && typeof el.__ngContext__ === 'object');
+                        var isCustomTag = Boolean(el.tagName && el.tagName.indexOf('-') !== -1);
+                        if (hasLViewObj) {
+                            walkJsonForAirframes(el.__ngContext__, '', pageBaseType, 1, sharedSeen);
+                            ngScanned++;
+                        }
+                        if (isCustomTag && window.ng && typeof window.ng.getComponent === 'function') {
+                            try {
+                                var comp = window.ng.getComponent(el);
+                                if (comp) {
+                                    walkJsonForAirframes(comp, '', pageBaseType, 1, sharedSeen);
+                                    ngScanned++;
+                                }
+                            } catch (e) {}
                         }
                     }
                 } catch (e) {}
             }
 
+            // 2b. Same-origin passive resource replay when page API calls finished before `loaded` injected our fetch/XHR hook
+            function probeSameOriginAirframeEndpoints() {
+                try {
+                    if (Object.keys(window.__sxCollectedAirframes).length > 0) return Promise.resolve(0);
+                    if (!window.performance || typeof performance.getEntriesByType !== 'function' || typeof window.fetch !== 'function') {
+                        return Promise.resolve(0);
+                    }
+                    var origin = window.location.origin;
+                    var entries = performance.getEntriesByType('resource') || [];
+                    var candidates = [];
+                    var seenUrl = {};
+                    for (var i = 0; i < entries.length; i++) {
+                        var u = normStr(entries[i] && entries[i].name);
+                        if (!u || u.indexOf(origin) !== 0 || seenUrl[u] || window.__sxProbedUrls[u]) continue;
+                        if (/\.(?:js|mjs|css|png|jpg|jpeg|gif|svg|webp|woff2?|ttf|eot|ico|map)(?:\?|$)/i.test(u)) continue;
+                        if (/\/(?:api|system|ajax|data)\b|airframe|fleet|aircraft|user|init|options|dispatch\.php/i.test(u)) {
+                            seenUrl[u] = true;
+                            candidates.push(u);
+                        }
+                    }
+                    candidates = candidates.slice(0, 4);
+                    if (!candidates.length) return Promise.resolve(0);
+                    var jobs = candidates.map(function(targetUrl) {
+                        window.__sxProbedUrls[targetUrl] = true;
+                        return new Promise(function(resolve) {
+                            var done = false;
+                            var finish = function() { if (!done) { done = true; resolve(); } };
+                            var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+                            var tId = setTimeout(function() {
+                                try { if (ctrl) ctrl.abort(); } catch (e) {}
+                                finish();
+                            }, 1300);
+                            var opts = { credentials: 'include', cache: 'force-cache' };
+                            if (ctrl) opts.signal = ctrl.signal;
+                            window.fetch(targetUrl, opts).then(function(r) {
+                                if (!r || !r.ok) return '';
+                                return r.text();
+                            }).then(function(txt) {
+                                if (txt && txt.length < 3000000 && /"\d+_\d+"/.test(txt)) {
+                                    try { walkJsonForAirframes(JSON.parse(txt), '', '', 0, null); } catch (e) {}
+                                }
+                            }).catch(function() {}).then(function() {
+                                clearTimeout(tId);
+                                finish();
+                            });
+                        });
+                    });
+                    return Promise.all(jobs).then(function() {
+                        return Object.keys(window.__sxCollectedAirframes).length;
+                    });
+                } catch (e) {
+                    return Promise.resolve(0);
+                }
+            }
+
             function flushSyncedAirframes(forcePush) {
                 var list = Object.keys(window.__sxCollectedAirframes).map(function(k) { return window.__sxCollectedAirframes[k]; });
-                if (!list.length) return 0;
+                if (!list.length) return Promise.resolve(0);
                 var sig = list.map(function(x) { return x.airframe_id + ':' + x.reg + ':' + x.base_type; }).sort().join('|');
-                if (!forcePush && sig === window.__sxLastPushedSig) return list.length;
+                if (!forcePush && sig === window.__sxLastPushedSig) return Promise.resolve(list.length);
                 window.__sxLastPushedSig = sig;
                 var badge = document.getElementById('sceneryx-sb-sync-badge');
                 if (badge) {
-                    badge.textContent = SYNC_ONLY
-                        ? (list.length + ' saved airframe' + (list.length > 1 ? 's' : '') + ' synced')
-                        : (list.length + ' airframe' + (list.length > 1 ? 's' : '') + ' synced');
+                    if (IS_FR) {
+                        badge.textContent = list.length + ' cellule' + (list.length > 1 ? 's' : '') + ' synchronisée' + (list.length > 1 ? 's' : '');
+                    } else {
+                        badge.textContent = SYNC_ONLY
+                            ? (list.length + ' saved airframe' + (list.length > 1 ? 's' : '') + ' synced')
+                            : (list.length + ' airframe' + (list.length > 1 ? 's' : '') + ' synced');
+                    }
                     badge.style.color = '#38BDF8';
                     badge.style.display = 'inline-flex';
                 }
                 if (window.pywebview && window.pywebview.api && window.pywebview.api.sync_saved_airframes) {
-                    window.pywebview.api.sync_saved_airframes(JSON.stringify(list));
+                    try {
+                        return Promise.resolve(window.pywebview.api.sync_saved_airframes(JSON.stringify(list))).then(function() {
+                            return list.length;
+                        }, function() {
+                            return list.length;
+                        });
+                    } catch (e) {
+                        return Promise.resolve(list.length);
+                    }
                 }
-                return list.length;
+                return Promise.resolve(list.length);
             }
             window.__sxFlushAirframesNow = function(force) {
                 try {
                     scanDomAndStorage();
                     return flushSyncedAirframes(Boolean(force));
                 } catch (e) {
-                    return 0;
+                    return Promise.resolve(0);
                 }
             };
 
@@ -10784,42 +10859,80 @@ class Api:
                 syncBadge.id = 'sceneryx-sb-sync-badge';
                 syncBadge.style.cssText = 'display:inline-flex;align-items:center;background:transparent;border:none;padding:0;color:#94A3B8;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:700;letter-spacing:0.02em;white-space:nowrap;';
                 syncBadge.textContent = SYNC_ONLY
-                    ? 'Auto-sync active \u2014 edits save automatically on close'
-                    : 'SimBrief OFP ready';
+                    ? (IS_FR ? 'Synchro auto active | modifications sauvegardées automatiquement' : 'Auto-sync active | edits save automatically on close')
+                    : (IS_FR ? 'OFP SimBrief prêt' : 'SimBrief OFP ready');
                 bar.appendChild(syncBadge);
 
                 var btn = document.createElement('button');
                 btn.id = 'sceneryx-sb-primary-btn';
                 btn.type = 'button';
                 if (SYNC_ONLY) {
-                    btn.textContent = 'SYNC & CLOSE';
-                    btn.title = 'Sync your SimBrief Saved Airframes into My Hangar and close';
+                    btn.textContent = IS_FR ? 'SYNCHRO & FERMER' : 'SYNC & CLOSE';
+                    btn.title = IS_FR
+                        ? 'Synchroniser vos cellules SimBrief dans Mon Hangar et fermer'
+                        : 'Sync your SimBrief Saved Airframes into My Hangar and close';
                 } else if (FROM_DISPATCH) {
-                    btn.textContent = 'RETURN TO DISPATCH';
-                    btn.title = 'Close SimBrief and import your generated OFP & Alternate into Smart Dispatch';
+                    btn.textContent = IS_FR ? 'RETOUR AU DISPATCH' : 'RETURN TO DISPATCH';
+                    btn.title = IS_FR
+                        ? 'Fermer SimBrief et importer l\'OFP généré dans Smart Dispatch'
+                        : 'Close SimBrief and import your generated OFP & Alternate into Smart Dispatch';
                 } else {
-                    btn.textContent = 'IMPORT OFP';
-                    btn.title = 'Close SimBrief and import your generated OFP into Scenery X';
+                    btn.textContent = IS_FR ? 'IMPORTER OFP' : 'IMPORT OFP';
+                    btn.title = IS_FR
+                        ? 'Fermer SimBrief et importer l\'OFP généré dans SceneryX'
+                        : 'Close SimBrief and import your generated OFP into Scenery X';
                 }
                 btn.style.cssText = 'height:30px;padding:0 14px;background:#0EA5E9;color:#0B0D11;border:1px solid #0EA5E9;border-radius:4px;box-shadow:none;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;font-weight:800;letter-spacing:0.05em;cursor:pointer;text-transform:uppercase;white-space:nowrap;';
-                btn.onmouseenter = function() { btn.style.background = '#38BDF8'; btn.style.borderColor = '#38BDF8'; btn.style.color = '#0B0D11'; };
-                btn.onmouseleave = function() { btn.style.background = '#0EA5E9'; btn.style.borderColor = '#0EA5E9'; btn.style.color = '#0B0D11'; };
+                btn.onmouseenter = function() { if (!btn.disabled) { btn.style.background = '#38BDF8'; btn.style.borderColor = '#38BDF8'; btn.style.color = '#0B0D11'; } };
+                btn.onmouseleave = function() { if (!btn.disabled) { btn.style.background = '#0EA5E9'; btn.style.borderColor = '#0EA5E9'; btn.style.color = '#0B0D11'; } };
                 btn.onclick = function() {
-                    scanDomAndStorage();
-                    flushSyncedAirframes(true);
+                    if (btn.disabled) return;
+                    btn.disabled = true;
+                    btn.style.opacity = '0.75';
+                    btn.style.cursor = 'wait';
+                    try {
+                        if (window.__sxSbPassiveSyncTimer) { clearInterval(window.__sxSbPassiveSyncTimer); window.__sxSbPassiveSyncTimer = null; }
+                        if (window.__sxSbRouteWatcher) { clearInterval(window.__sxSbRouteWatcher); window.__sxSbRouteWatcher = null; }
+                    } catch (e) {}
+
                     if (SYNC_ONLY) {
-                        btn.textContent = 'CLOSING...';
-                        if (window.pywebview && window.pywebview.api && window.pywebview.api.close_sync_window) {
-                            window.pywebview.api.close_sync_window();
-                        } else {
-                            window.close();
+                        btn.textContent = IS_FR ? 'SYNCHRO...' : 'SYNCING...';
+                        var closedOnce = false;
+                        var triggerClose = function() {
+                            if (closedOnce) return;
+                            closedOnce = true;
+                            btn.textContent = IS_FR ? 'FERMETURE...' : 'CLOSING...';
+                            if (window.pywebview && window.pywebview.api && window.pywebview.api.close_sync_window) {
+                                try { window.pywebview.api.close_sync_window(); } catch (e) {}
+                            } else {
+                                try { window.close(); } catch (e) {}
+                            }
+                        };
+                        // Guaranteed safety ceiling so Sync & Close can NEVER hang
+                        setTimeout(triggerClose, 2000);
+                        try {
+                            scanDomAndStorage();
+                            var prep = (Object.keys(window.__sxCollectedAirframes).length === 0)
+                                ? probeSameOriginAirframeEndpoints()
+                                : Promise.resolve(0);
+                            Promise.resolve(prep).then(function() {
+                                return flushSyncedAirframes(true);
+                            }).then(triggerClose, triggerClose);
+                        } catch (e) {
+                            triggerClose();
                         }
                     } else {
-                        btn.textContent = FROM_DISPATCH ? 'RETURNING...' : 'IMPORTING...';
+                        btn.textContent = FROM_DISPATCH
+                            ? (IS_FR ? 'RETOUR...' : 'RETURNING...')
+                            : (IS_FR ? 'IMPORT...' : 'IMPORTING...');
+                        try {
+                            scanDomAndStorage();
+                            flushSyncedAirframes(true);
+                        } catch (e) {}
                         if (window.pywebview && window.pywebview.api && window.pywebview.api.import_ofp_and_close) {
-                            window.pywebview.api.import_ofp_and_close();
+                            try { window.pywebview.api.import_ofp_and_close(); } catch (e) {}
                         } else {
-                            window.close();
+                            try { window.close(); } catch (e) {}
                         }
                     }
                 };
@@ -10841,14 +10954,6 @@ class Api:
             syncSimBriefBarVisibility();
             if (!window.__sxSbRouteWatcher) {
                 window.__sxSbRouteWatcher = setInterval(syncSimBriefBarVisibility, 350);
-            }
-            if (!window.__sxSbUnloadBound) {
-                window.__sxSbUnloadBound = true;
-                window.addEventListener('beforeunload', function() {
-                    if (SYNC_ONLY && typeof window.__sxFlushAirframesNow === 'function') {
-                        window.__sxFlushAirframesNow(true);
-                    }
-                });
             }
             if (SYNC_ONLY && !window.__sxSbPassiveSyncTimer) {
                 window.__sxSbPassiveSyncTimer = setInterval(function() {
@@ -11005,7 +11110,13 @@ class Api:
                 syncSimBriefBarVisibility();
                 enforceDispatchedAircraftOnCustomForm();
                 scanDomAndStorage();
-                flushSyncedAirframes(false);
+                if (SYNC_ONLY && Object.keys(window.__sxCollectedAirframes).length === 0) {
+                    probeSameOriginAirframeEndpoints().then(function() {
+                        flushSyncedAirframes(false);
+                    });
+                } else {
+                    flushSyncedAirframes(false);
+                }
             }
             runScanPass();
             setTimeout(enforceDispatchedAircraftOnCustomForm, 380);
@@ -11015,7 +11126,7 @@ class Api:
             setTimeout(enforceDispatchedAircraftOnCustomForm, 3100);
             setTimeout(runScanPass, 4200);
         })();
-        """.replace("__SYNC_ONLY_FLAG__", sync_only_flag).replace("__FROM_DISPATCH_FLAG__", "true" if bool(getattr(self, "_simbrief_from_dispatch", False)) else "false").replace("__OFFICIAL_PRESET_IDS__", official_ids_json).replace("__PUBLIC_AUTHOR_PREFIXES__", public_authors_json)
+        """.replace("__SYNC_ONLY_FLAG__", sync_only_flag).replace("__IS_FR_FLAG__", is_fr_flag).replace("__FROM_DISPATCH_FLAG__", "true" if bool(getattr(self, "_simbrief_from_dispatch", False)) else "false").replace("__OFFICIAL_PRESET_IDS__", official_ids_json).replace("__PUBLIC_AUTHOR_PREFIXES__", public_authors_json)
         try:
             sb_win.evaluate_js(js_code)
         except Exception:
@@ -11117,13 +11228,6 @@ class Api:
             def _on_child_loaded():
                 self._inject_simbrief_child_bridge(sb_win)
 
-            def _on_child_closing():
-                if bool(getattr(self, "_simbrief_sync_only_mode", False)) and not getattr(self, "_force_closing", False):
-                    try:
-                        sb_win.evaluate_js("try { if (window.__sxFlushAirframesNow) window.__sxFlushAirframesNow(true); } catch(e) {}")
-                    except Exception:
-                        pass
-
             def _on_child_closed():
                 if getattr(self, "_simbrief_child_window", None) is sb_win:
                     self._simbrief_child_window = None
@@ -11141,11 +11245,12 @@ class Api:
                                 m_win.evaluate_js("window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(true)")
                         except Exception as cb_err:
                             print(f"[SimBriefPopup] Main window callback notice: {cb_err}")
-                    threading.Timer(0.12, _notify_main).start()
+                    threading.Timer(0.15, _notify_main).start()
 
             sb_win.events.loaded += _on_child_loaded
-            if hasattr(sb_win.events, "closing"):
-                sb_win.events.closing += _on_child_closing
+            # IMPORTANT: Never call sb_win.evaluate_js() inside sb_win.events.closing!
+            # WinForms FormClosing fires synchronously on the STA UI thread, so evaluate_js()
+            # waiting on js_result_semaphore deadlocks the window ("Not Responding").
             sb_win.events.closed += _on_child_closed
 
             return json.dumps({"status": "ok", "reused": False}, ensure_ascii=False)
@@ -11167,29 +11272,38 @@ class Api:
             return json.dumps({"status": "error", "message": str(e)})
 
     def close_embedded_simbrief(self, import_ofp=True):
-        """Closes the SimBrief child window and hands off generated OFP into Scenery & Route Optimizer."""
+        """Closes the SimBrief child window cleanly off-RPC and hands off generated OFP or synced Airframes."""
         try:
             sb_win = getattr(self, "_simbrief_child_window", None)
             self._simbrief_child_window = None
             self._simbrief_notified_close = True
+            is_sync_only = bool(getattr(self, "_simbrief_sync_only_mode", False))
+            force_closing = bool(getattr(self, "_force_closing", False))
+
+            # Defer destroy() onto a background timer so this js_api RPC returns cleanly to
+            # WebView2 BEFORE WinForms tears down the child form & WebView2 controller.
             if sb_win is not None:
-                try:
-                    sb_win.destroy()
-                except Exception:
-                    pass
-            if not getattr(self, "_force_closing", False):
+                def _destroy_child_safe():
+                    try:
+                        active_wins = list(getattr(webview, "windows", []) or [])
+                        if sb_win in active_wins:
+                            sb_win.destroy()
+                    except Exception:
+                        pass
+                threading.Timer(0.08, _destroy_child_safe).start()
+
+            if not force_closing:
                 m_win = self._get_main_pywebview_window()
                 if m_win is not None:
-                    if import_ofp:
-                        threading.Timer(
-                            0.1,
-                            lambda: m_win.evaluate_js("window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(true)")
-                        ).start()
-                    elif bool(getattr(self, "_simbrief_sync_only_mode", False)):
-                        threading.Timer(
-                            0.1,
-                            lambda: m_win.evaluate_js("window.loadHangarState && window.loadHangarState(false); window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(false)")
-                        ).start()
+                    def _notify_main_safe():
+                        try:
+                            if import_ofp:
+                                m_win.evaluate_js("window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(true)")
+                            elif is_sync_only:
+                                m_win.evaluate_js("window.loadHangarState && window.loadHangarState(false); window.onSimBriefChildWindowClosed && window.onSimBriefChildWindowClosed(false)")
+                        except Exception as cb_err:
+                            print(f"[SimBriefPopup] Post-close callback notice: {cb_err}")
+                    threading.Timer(0.24, _notify_main_safe).start()
             return json.dumps({"status": "ok"})
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)})
