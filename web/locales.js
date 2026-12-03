@@ -4380,4 +4380,9 @@ function setAppLanguage(lang) {
     if (typeof window.sxShell2OnLanguageChange === 'function') {
         try { window.sxShell2OnLanguageChange(lang); } catch (e) {}
     }
+
+    // Apply lossless EN -> FR live DOM & tooltip translator (or restore exact EN)
+    if (window.sxFrTranslator && typeof window.sxFrTranslator.setLanguage === 'function') {
+        try { window.sxFrTranslator.setLanguage(lang); } catch (e) {}
+    }
 }

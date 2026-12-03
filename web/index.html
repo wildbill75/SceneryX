@@ -1038,8 +1038,9 @@
         }
         /* Unified Full-Card Dispatch Geometry (Strict Flat Matte Avionics | Zero Narrow Strip, Zero Glass) */
         #float-win-dispatch {
-            width: min(1340px, calc(100vw - 48px)) !important;
-            max-width: calc(100vw - 48px) !important;
+            width: min(1240px, calc(100vw - 104px));
+            max-width: calc(100vw - 96px);
+            min-width: 780px;
             height: auto !important;
             max-height: none !important;
             overflow: visible !important;
@@ -8586,7 +8587,7 @@
     <div id="float-win-dispatch"
          data-modal-id="float-win-dispatch"
          class="sceneryx-modal floating-window absolute hidden flex-col sx-flat-surface z-[1265] select-none font-sans box-border"
-         style="width: min(1340px, calc(100vw - 48px)); max-width: calc(100vw - 48px); height: auto; overflow: visible !important;">
+         style="width: min(1240px, calc(100vw - 96px)); max-width: calc(100vw - 96px); height: auto; overflow: visible !important;">
 
         <!-- LITE PREVIEW CONVERSION BANNER (Shown only when window.IS_LITE === true) -->
         <div id="dispatch-lite-preview-banner" class="hidden w-full bg-[#181E2B] border-b border-[#253046] px-5 py-2.5 flex items-center justify-between gap-3 box-border">
@@ -11732,7 +11733,8 @@
     <!-- UNIFIED ICON LIBRARY -->
     <script src="icons.js?v=1.0.6"></script>
     <!-- LOCALES DICTIONARY SCRIPT -->
-    <script src="locales.js?v=1.0.13"></script>
+    <script src="locales.js?v=1.0.14"></script>
+    <script src="fr_dom_translator.js?v=2.0.0"></script>
     <!-- WORLD CAPITALS DATABASE SCRIPT -->
     <script src="capitals_data.js?v=1.0.5"></script>
     <!-- MAIN APP JS SCRIPT -->
