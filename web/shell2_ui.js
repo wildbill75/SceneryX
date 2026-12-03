@@ -814,16 +814,19 @@
         insp.dataset.icao = ap.icao || '';
         window.sxShell2RefreshAirportInspectorHeader(ap);
 
-        // Position top-right cleanly if user hasn't dragged it manually
+        // Position top-right cleanly below #fun-stats-banner (if visible) when not manually dragged
         const bounds = (window.windowManager && typeof window.windowManager.getViewportBounds === 'function')
             ? window.windowManager.getViewportBounds()
-            : { topBound: 52, leftBound: 68, rightBound: window.innerWidth, bottomBound: window.innerHeight };
+            : { topBound: 62, leftBound: 80, rightBound: window.innerWidth, bottomBound: window.innerHeight - 16 };
+        const funBanner = document.getElementById('fun-stats-banner');
+        const funVisible = !!(funBanner && !funBanner.classList.contains('hidden') && funBanner.style.display !== 'none' && funBanner.offsetHeight > 0);
+        const topOffset = funVisible ? 54 : 14;
 
         const targetW = parseInt(insp.style.width, 10) || 420;
-        const maxH = Math.max(260, bounds.bottomBound - bounds.topBound - 28);
+        const topPos = bounds.topBound + topOffset;
+        const maxH = Math.max(260, bounds.bottomBound - topPos - 14);
         if (!insp._hasBeenDragged) {
             const leftPos = Math.max(bounds.leftBound + 14, bounds.rightBound - targetW - 14);
-            const topPos = bounds.topBound + 14;
             insp.style.left = `${leftPos}px`;
             insp.style.top = `${topPos}px`;
             insp.style.right = 'auto';

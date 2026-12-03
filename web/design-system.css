@@ -1644,8 +1644,31 @@ body.sx-shell-2 .sx-top-stat-pill {
   padding: 0 10px !important;
 }
 
-body.sx-shell-2 #sx-topbar #fun-stats-banner {
+/* Top-Right Floating Insights & Fun Stats Pill (aligned with #sx-map-filter-bar) */
+body.sx-shell-2 #fun-stats-banner {
+  max-width: calc(100% - 620px);
+}
+
+body.sx-shell-2 #fun-stats-banner.hidden {
   display: none !important;
+}
+
+body.sx-shell-2 #fun-stats-content {
+  font-size: 11.5px !important;
+  line-height: 1.2 !important;
+  letter-spacing: 0.02em;
+}
+
+body.sx-shell-2 #fun-stats-content span {
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+}
+
+@media (max-width: 1180px) {
+  body.sx-shell-2 #fun-stats-banner {
+    top: 58px !important;
+    max-width: calc(100% - 28px);
+  }
 }
 
 /* 2-Column Settings Body Horizontal Fill + Vertical Overflow Scroll */
