@@ -169,18 +169,18 @@ def build(repo_only: bool = False):
         "title": "SCENERY X",
         "manufacturer": "SceneryX",
         "creator": "SceneryX",
-        "package_version": "2.0.0",
+        "package_version": "2.0.1",
         "minimum_game_version": "1.0.0",
         "release_notes": {
             "neutral": {
-                "LastUpdate": "SceneryX In-Game Panel V2.0.0 - Auto-fit window height & EN/FR Localization",
+                "LastUpdate": "SceneryX In-Game Panel V2.0.1 - Blackbox Toggle Fix & Debounced Telemetry Sync",
                 "OlderHistory": ""
             }
         }
     }
     with open(os.path.join(PANEL_PKG_DIR, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
-    print("  -> manifest.json written (v2.0.0, creator: SceneryX, title: SCENERY X)")
+    print("  -> manifest.json written (v2.0.1, creator: SceneryX, title: SCENERY X)")
 
     # 2. LOCPAKS
     locpak_strings = {

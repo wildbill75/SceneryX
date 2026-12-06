@@ -4974,10 +4974,14 @@ if (typeof checkAutoload === "function") {
             e.preventDefault();
             e.stopPropagation();
         }
+        if (isBlackboxToggling) return;
         isBlackboxToggling = true;
+        abortActiveTelemetryXhr();
+        telemetryPollSeq++;
         let btnRec = document.getElementById("blackbox-toggle-btn");
         let lblRec = document.getElementById("rec-btn-label");
         let willStart = !wasRecording;
+        wasRecording = willStart;
         if (willStart) {
             if (btnRec) btnRec.className = "msfs-btn btn-rec-stop";
             if (lblRec) lblRec.textContent = pt("stop_mon");
@@ -4993,13 +4997,19 @@ if (typeof checkAutoload === "function") {
         let url = getApiBase() + "/blackbox/toggle";
         let xhr = new XMLHttpRequest();
         xhr.open("POST", url, true);
-        xhr.timeout = 6000;
+        xhr.timeout = 45000;
         xhr.onload = function () {
+            try {
+                let resp = JSON.parse(xhr.responseText || "{}");
+                if (typeof resp.recording === "boolean") {
+                    wasRecording = resp.recording;
+                }
+            } catch (_) {}
             isBlackboxToggling = false;
-            pollTelemetry();
+            pollTelemetry(true);
         };
-        xhr.onerror = function () { isBlackboxToggling = false; };
-        xhr.ontimeout = function () { isBlackboxToggling = false; };
+        xhr.onerror = function () { isBlackboxToggling = false; pollTelemetry(true); };
+        xhr.ontimeout = function () { isBlackboxToggling = false; pollTelemetry(true); };
         xhr.send();
     }
     window.onBlackboxClick = onBlackboxClick;
@@ -5305,10 +5315,6 @@ if (typeof checkAutoload === "function") {
                 }
                 if (el.id === "cloud-recovery-toggle-btn") {
                     onCloudRecoveryClick(e);
-                    return;
-                }
-                if (el.id === "blackbox-toggle-btn") {
-                    onBlackboxClick(e);
                     return;
                 }
                 el = el.parentElement;

@@ -96,6 +96,105 @@ def classify_aircraft_family(aircraft_icao: str = "", aircraft_title: str = "") 
     return "DEFAULT"
 
 
+def get_aircraft_clearance_limits(aircraft_icao: str = "", aircraft_title: str = "") -> Dict[str, Any]:
+    """
+    Returns realistic airframe-specific pitch & bank ground-clearance limits (degrees):
+      - tail_compressed_deg: aft fuselage contact pitch with main gear compressed (on_ground=True)
+      - tail_extended_deg:   aft fuselage contact pitch with oleos extended at liftoff (wheel AGL < 3 ft)
+      - wingtip_bank_deg:    wingtip / engine nacelle scrape bank angle at touchdown
+      - profile_key:         canonical matched aircraft profile identifier
+    Based on published FCTM / airport-planning geometry for common MSFS airliners.
+    """
+    code = str(aircraft_icao or "").strip().upper()
+    title = str(aircraft_title or "").strip().upper()
+
+    def _mk(key: str, comp: float, ext: float, bank: float) -> Dict[str, Any]:
+        return {
+            "profile_key": key,
+            "tail_compressed_deg": float(comp),
+            "tail_extended_deg": float(ext),
+            "wingtip_bank_deg": float(bank),
+        }
+
+    # --- Airbus A320 family (check stretched A321 first, then A318/A319, then A320) ---
+    if code.startswith(("A321", "A21N")) or "A321" in title or "321NEO" in title:
+        return _mk("A321", 9.7, 11.3, 10.0)
+    if code.startswith(("A318", "A319", "A19N")) or "A318" in title or "A319" in title:
+        return _mk("A319", 13.8, 15.5, 11.5)
+    if code.startswith(("A320", "A20N")) or "A320" in title or "320NEO" in title:
+        return _mk("A320", 11.7, 13.4, 10.0)
+
+    # --- Boeing 737 family (check stretched -900/MAX9/10 first, then -800/MAX8, then -600/-700) ---
+    if code.startswith(("B739", "B39M", "B3XM")) or any(k in title for k in ("737-900", "737-9", "739", "MAX 9", "MAX9", "MAX 10", "MAX10")):
+        return _mk("B739", 10.0, 11.5, 9.5)
+    if code.startswith(("B738", "B38M")) or any(k in title for k in ("737-800", "737-8", "738", "MAX 8", "MAX8")):
+        return _mk("B738", 11.0, 12.5, 9.5)
+    if code.startswith(("B736", "B737", "B37M")) or any(k in title for k in ("737-600", "737-700", "737-7", "736", "737-500", "MAX 7", "MAX7")):
+        return _mk("B737", 14.5, 16.2, 10.0)
+    if code.startswith(("B73", "B37", "B38", "B39")) or "737" in title:
+        return _mk("B737_GEN", 11.5, 13.0, 9.5)
+
+    # --- Airbus Widebodies ---
+    if code.startswith("A35K") or "A350-1000" in title or "350-1000" in title:
+        return _mk("A35K", 10.3, 11.8, 10.5)
+    if code.startswith(("A35", "A359")) or "A350" in title:
+        return _mk("A359", 12.0, 13.5, 10.5)
+    if code.startswith(("A333", "A339")) or any(k in title for k in ("A330-300", "A330-900", "330-300", "330-900")):
+        return _mk("A333", 11.4, 12.9, 10.0)
+    if code.startswith(("A33", "A332", "A338")) or "A330" in title:
+        return _mk("A332", 12.8, 14.3, 10.0)
+    if code.startswith("A346") or "A340-600" in title or "340-600" in title:
+        return _mk("A346", 10.2, 11.6, 10.0)
+    if code.startswith("A34") or "A340" in title:
+        return _mk("A340", 11.5, 13.0, 10.0)
+    if code.startswith("A38") or "A380" in title:
+        return _mk("A388", 11.8, 13.3, 10.0)
+    if code.startswith(("A30", "A310")) or "A300" in title or "A310" in title:
+        return _mk("A300", 12.5, 14.0, 10.5)
+
+    # --- Boeing Widebodies & 757 ---
+    if code.startswith(("B77W", "B773", "B779")) or any(k in title for k in ("777-300", "777W", "777-9")):
+        return _mk("B77W", 10.2, 11.6, 10.0)
+    if code.startswith("B77") or "777" in title:
+        return _mk("B772", 12.2, 13.7, 10.0)
+    if code.startswith("B78X") or "787-10" in title:
+        return _mk("B78X", 9.8, 11.2, 10.0)
+    if code.startswith("B789") or "787-9" in title:
+        return _mk("B789", 10.6, 12.1, 10.0)
+    if code.startswith("B78") or "787" in title:
+        return _mk("B788", 12.0, 13.5, 10.0)
+    if code.startswith("B748") or "747-8" in title:
+        return _mk("B748", 10.8, 12.2, 9.5)
+    if code.startswith("B74") or "747" in title:
+        return _mk("B744", 11.5, 13.0, 9.5)
+    if code.startswith("B753") or "757-300" in title:
+        return _mk("B753", 10.0, 11.5, 10.5)
+    if code.startswith("B75") or "757" in title:
+        return _mk("B752", 12.5, 14.0, 10.5)
+    if code.startswith(("B763", "B764")) or "767-300" in title or "767-400" in title:
+        return _mk("B763", 11.2, 12.7, 10.0)
+    if code.startswith("B76") or "767" in title:
+        return _mk("B762", 12.8, 14.3, 10.0)
+
+    # --- McDonnell Douglas ---
+    if code.startswith(("MD11", "MD8", "MD9", "B712")) or any(k in title for k in ("MD-11", "MD11", "MD-8", "MD8", "717")):
+        return _mk("MD", 10.8, 12.3, 11.0)
+
+    # --- Regional Jets ---
+    if code.startswith(("CRJ9", "CRJX")) or "CRJ900" in title or "CRJ-900" in title or "CRJ1000" in title:
+        return _mk("CRJ9", 10.5, 12.0, 11.5)
+    fam = classify_aircraft_family(code, title)
+    if fam == "REGIONAL":
+        return _mk("REGIONAL", 12.2, 13.8, 11.5)
+    if fam == "TURBOPROP":
+        return _mk("TURBOPROP", 13.0, 14.8, 12.0)
+    if fam == "A320":
+        return _mk("A320", 11.7, 13.4, 10.0)
+    if fam == "WIDEBODY":
+        return _mk("WIDEBODY", 11.5, 13.0, 10.0)
+    return _mk("DEFAULT", 11.5, 13.2, 10.5)
+
+
 def normalize_pct_0_100(raw_val: Optional[float]) -> Optional[float]:
     """Normalizes SimConnect percent values that may arrive as 0..1 or 0..100."""
     if raw_val is None:
@@ -525,6 +624,7 @@ class FoqaFlightMonitor:
             self.aircraft_title = str(aircraft_title or "").strip()
             self.is_widebody = is_widebody_aircraft(self.aircraft_icao, self.aircraft_title)
             self.family = classify_aircraft_family(self.aircraft_icao, self.aircraft_title)
+            self.clearance_limits = get_aircraft_clearance_limits(self.aircraft_icao, self.aircraft_title)
             self.is_steep_airport = self.arr_icao in STEEP_APPROACH_ICAOS
             self.dest_lat = float(dest_lat) if dest_lat is not None else None
             self.dest_lon = float(dest_lon) if dest_lon is not None else None
@@ -556,10 +656,18 @@ class FoqaFlightMonitor:
             self.touchdown_heading_true: Optional[float] = None
             self.touchdown_bank_deg: Optional[float] = None
             self.touchdown_pitch_deg: Optional[float] = None
-            # Mini-Batch 15V: Simulated structural incident telemetry (takeoff/touchdown/rollout)
+            # Mini-Batch 15V + v2.0.1: Calibrated simulated structural incident telemetry
+            self._ground_ra_offset_ft: Optional[float] = None
+            self._to_ts_accum_sec: float = 0.0
+            self._to_ts_ticks: int = 0
             self.takeoff_max_pitch_low_agl_deg: Optional[float] = None
+            self.takeoff_max_pitch_on_ground_deg: Optional[float] = None
             self.tail_strike_detected: bool = False
+            self.tail_strike_phase: str = ""
+            self.tail_strike_pitch_deg: Optional[float] = None
+            self.tail_strike_limit_deg: Optional[float] = None
             self.wingtip_scrape_detected: bool = False
+            self.wingtip_limit_deg: Optional[float] = None
             self.rollout_max_centerline_m: Optional[float] = None
             self.rollout_max_cl_gs_kt: Optional[float] = None
             self.runway_excursion_detected: bool = False
@@ -669,6 +777,7 @@ class FoqaFlightMonitor:
                 self.aircraft_title = str(aircraft_title).strip()
             self.is_widebody = is_widebody_aircraft(self.aircraft_icao, self.aircraft_title)
             self.family = classify_aircraft_family(self.aircraft_icao, self.aircraft_title)
+            self.clearance_limits = get_aircraft_clearance_limits(self.aircraft_icao, self.aircraft_title)
             if dest_lat is not None:
                 self.dest_lat = float(dest_lat)
             if dest_lon is not None:
@@ -692,6 +801,8 @@ class FoqaFlightMonitor:
         ra = float(radio_alt_ft) if radio_alt_ft is not None else 99999.0
         gs = float(gs_kt) if gs_kt is not None else 0.0
         if on_ground is False and ra <= 1100.0:
+            return True
+        if on_ground is True and gs >= 60.0:
             return True
         if on_ground is True and self.has_been_airborne and gs >= 40.0:
             return True
@@ -862,6 +973,24 @@ class FoqaFlightMonitor:
             accel_z_fps2 = float(sample.get("accel_body_z_fps2")) if sample.get("accel_body_z_fps2") is not None else None
             lat = float(sample.get("lat")) if sample.get("lat") is not None else None
             lon = float(sample.get("lon")) if sample.get("lon") is not None else None
+
+            # Calibrate static ground RA / CG height offset during taxi so wheel AGL is accurate
+            if (
+                on_ground is True
+                and gs_kt < 40.0
+                and 0.0 <= ra <= 25.0
+                and lat is not None
+                and lon is not None
+                and (abs(lat) >= 1e-4 or abs(lon) >= 1e-4)
+            ):
+                if self._ground_ra_offset_ft is None:
+                    self._ground_ra_offset_ft = ra
+                else:
+                    self._ground_ra_offset_ft = 0.85 * self._ground_ra_offset_ft + 0.15 * ra
+            wheel_agl_ft = 0.0 if (on_ground is True) else max(0.0, ra - float(self._ground_ra_offset_ft or 0.0))
+            lim_comp = float(self.clearance_limits.get("tail_compressed_deg", 11.5))
+            lim_ext = float(self.clearance_limits.get("tail_extended_deg", 13.2))
+            lim_bank = float(self.clearance_limits.get("wingtip_bank_deg", 10.5))
             hdg_true = float(sample.get("heading_true_deg")) if sample.get("heading_true_deg") is not None else None
             # Normalized pitch (+ = nose up, - = nose down)
             pitch_up = float(sample.get("pitch_deg")) if sample.get("pitch_deg") is not None else None
@@ -986,10 +1115,15 @@ class FoqaFlightMonitor:
                 self.touchdown_heading_true = round(td_hdg, 1) if td_hdg is not None else None
                 self.touchdown_bank_deg = round(bank_deg, 1) if bank_deg is not None else None
                 self.touchdown_pitch_deg = round(pitch_up, 1) if pitch_up is not None else None
-                if pitch_up is not None and pitch_up >= 9.5:
+                if pitch_up is not None and pitch_up >= lim_comp:
                     self.tail_strike_detected = True
-                if bank_deg is not None and abs(bank_deg) >= 8.0:
+                    if self.tail_strike_pitch_deg is None or pitch_up >= self.tail_strike_pitch_deg:
+                        self.tail_strike_phase = "LANDING"
+                        self.tail_strike_pitch_deg = round(pitch_up, 1)
+                        self.tail_strike_limit_deg = lim_comp
+                if bank_deg is not None and abs(bank_deg) >= lim_bank:
                     self.wingtip_scrape_detected = True
+                    self.wingtip_limit_deg = lim_bank
                 rwy_geom = project_touchdown_onto_runway(td_lat, td_lon, td_hdg, self.runways)
                 # Diversion / unsynced arr_icao fallback: lookup nearest airport within 5 NM of touchdown coords
                 if not rwy_geom.get("runway_geometry_available") and td_lat is not None and td_lon is not None:
@@ -1013,28 +1147,57 @@ class FoqaFlightMonitor:
                 # Finalize final-weather summary at touchdown
                 self._update_final_weather_summary()
 
-            # Mini-Batch 15V: Takeoff rotation tail-strike detector (nose-up >= 9.5 deg while AGL < 15 ft & GS >= 60 kt)
-            if not self.touchdown_captured and pitch_up is not None and gs_kt >= 60.0 and (on_ground is True or ra < 15.0):
+            # v2.0.1: Calibrated takeoff rotation tail-strike detector (strictly on_ground or wheel_agl < 3 ft, airframe limits, debounced)
+            in_to_rot_window = (
+                not self.touchdown_captured
+                and not self.has_been_airborne
+                and pitch_up is not None
+                and gs_kt >= 60.0
+                and (on_ground is True or wheel_agl_ft < 3.0)
+            )
+            if in_to_rot_window:
                 if self.takeoff_max_pitch_low_agl_deg is None or pitch_up > self.takeoff_max_pitch_low_agl_deg:
                     self.takeoff_max_pitch_low_agl_deg = round(pitch_up, 1)
-                if pitch_up >= 9.5:
-                    self.tail_strike_detected = True
+                if on_ground is True and (self.takeoff_max_pitch_on_ground_deg is None or pitch_up > self.takeoff_max_pitch_on_ground_deg):
+                    self.takeoff_max_pitch_on_ground_deg = round(pitch_up, 1)
+                eff_to_lim = lim_comp if (on_ground is True) else lim_ext
+                if pitch_up >= eff_to_lim:
+                    self._to_ts_accum_sec += dt
+                    self._to_ts_ticks += 1
+                    if self._to_ts_accum_sec >= 0.08 and (self._to_ts_ticks >= 2 or dt >= 0.5):
+                        self.tail_strike_detected = True
+                        if self.tail_strike_pitch_deg is None or pitch_up >= self.tail_strike_pitch_deg:
+                            self.tail_strike_phase = "TAKEOFF"
+                            self.tail_strike_pitch_deg = round(pitch_up, 1)
+                            self.tail_strike_limit_deg = eff_to_lim
+                else:
+                    self._to_ts_accum_sec = 0.0
+                    self._to_ts_ticks = 0
+            else:
+                self._to_ts_accum_sec = 0.0
+                self._to_ts_ticks = 0
 
             # Continue updating peak G-load, pitch & bank for +250ms after wheel contact
             if self.touchdown_captured and self._td_impact_sim_t is not None:
                 if (self.sim_time_sec - self._td_impact_sim_t) <= 0.25:
                     if g_force is not None and (self.touchdown_g is None or g_force > self.touchdown_g):
                         self.touchdown_g = round(float(g_force), 2)
-                    if pitch_up is not None and (on_ground is True or ra < 5.0):
+                    if pitch_up is not None and (on_ground is True or wheel_agl_ft < 3.0):
                         if self.touchdown_pitch_deg is None or pitch_up > self.touchdown_pitch_deg:
                             self.touchdown_pitch_deg = round(pitch_up, 1)
-                        if pitch_up >= 9.5:
+                        eff_td_lim = lim_comp if (on_ground is True) else lim_ext
+                        if pitch_up >= eff_td_lim:
                             self.tail_strike_detected = True
-                    if bank_deg is not None and (on_ground is True or ra < 5.0):
+                            if self.tail_strike_pitch_deg is None or pitch_up >= self.tail_strike_pitch_deg:
+                                self.tail_strike_phase = "LANDING"
+                                self.tail_strike_pitch_deg = round(pitch_up, 1)
+                                self.tail_strike_limit_deg = eff_td_lim
+                    if bank_deg is not None and (on_ground is True or wheel_agl_ft < 3.0):
                         if self.touchdown_bank_deg is None or abs(bank_deg) > abs(self.touchdown_bank_deg):
                             self.touchdown_bank_deg = round(bank_deg, 1)
-                        if abs(bank_deg) >= 8.0:
+                        if abs(bank_deg) >= lim_bank:
                             self.wingtip_scrape_detected = True
+                            self.wingtip_limit_deg = lim_bank
 
             # Track settled full-stop rollout (< 35 kt taxi speed) + high-speed lateral excursion (> 22 m at > 40 kt)
             if self.touchdown_captured and on_ground is True:
@@ -1372,8 +1535,10 @@ class FoqaFlightMonitor:
                 "phase": self.phase,
                 "arr_icao": self.arr_icao,
                 "aircraft_icao": self.aircraft_icao,
+                "aircraft_title": self.aircraft_title,
                 "aircraft_family": self.family,
                 "is_widebody": self.is_widebody,
+                "clearance_limits": dict(self.clearance_limits),
                 # Step A: Touchdown & Runway Geometry
                 "touchdown_captured": self.touchdown_captured,
                 "touchdown_fpm": self.touchdown_fpm,
@@ -1385,8 +1550,14 @@ class FoqaFlightMonitor:
                 "touchdown_bank_deg": self.touchdown_bank_deg,
                 "touchdown_pitch_deg": self.touchdown_pitch_deg,
                 "takeoff_max_pitch_low_agl_deg": self.takeoff_max_pitch_low_agl_deg,
+                "takeoff_max_pitch_on_ground_deg": self.takeoff_max_pitch_on_ground_deg,
                 "tail_strike_detected": self.tail_strike_detected,
+                "tail_strike_phase": self.tail_strike_phase,
+                "tail_strike_pitch_deg": self.tail_strike_pitch_deg,
+                "tail_strike_limit_deg": self.tail_strike_limit_deg,
                 "wingtip_scrape_detected": self.wingtip_scrape_detected,
+                "wingtip_limit_deg": self.wingtip_limit_deg,
+                "tail_strike_calibration_v2": True,
                 "rollout_max_centerline_m": self.rollout_max_centerline_m,
                 "rollout_max_cl_gs_kt": self.rollout_max_cl_gs_kt,
                 "runway_excursion_detected": self.runway_excursion_detected,

@@ -1620,6 +1620,7 @@ class SimConnectTelemetryClient:
         self._lock = threading.RLock()
         self.connected = False
         self.in_flight = False
+        self._sim_session_id = 0
         self.sc = None
         self.simdata_dd = None
         self.frame_rate = None
@@ -1702,7 +1703,9 @@ class SimConnectTelemetryClient:
         self._cleanup()
 
     def _cleanup(self):
+        was_connected = False
         with self._lock:
+            was_connected = bool(self.connected)
             self.connected = False
             self.in_flight = False
             self.is_paused = False
@@ -1770,6 +1773,20 @@ class SimConnectTelemetryClient:
         self.simdata_dd = None
         self.foqa_dd = None
         self._foqa_req_id = None
+        # Mini-Batch 17B: Clear stale unlanded FOQA monitor & notify dispatch state machine on abrupt disconnect/crash
+        if was_connected:
+            try:
+                import sys as _sys
+                frs = _sys.modules.get("flight_remote_server")
+                if frs and hasattr(frs, "handle_sim_disconnect_or_crash"):
+                    frs.handle_sim_disconnect_or_crash()
+            except Exception:
+                pass
+            try:
+                if self.foqa_monitor is not None and not getattr(self.foqa_monitor, "touchdown_captured", False):
+                    self.foqa_monitor.reset()
+            except Exception:
+                pass
 
     def _on_frame(self, recv):
         try:
@@ -1794,7 +1811,9 @@ class SimConnectTelemetryClient:
         try:
             import sys as _sys
             frs = _sys.modules.get("flight_remote_server")
-            if frs and hasattr(frs, "finalize_landed_leg_on_sim_exit"):
+            if frs and hasattr(frs, "handle_sim_disconnect_or_crash"):
+                frs.handle_sim_disconnect_or_crash()
+            elif frs and hasattr(frs, "finalize_landed_leg_on_sim_exit"):
                 frs.finalize_landed_leg_on_sim_exit()
         except Exception:
             pass
@@ -2145,6 +2164,7 @@ class SimConnectTelemetryClient:
                     self._foqa_high_rate = False
                     with self._lock:
                         self.connected = True
+                        self._sim_session_id = int(getattr(self, "_sim_session_id", 0)) + 1
                         self._accum_fps = 0.0
                         self._frame_count = 0
                 except Exception:
@@ -2445,11 +2465,25 @@ class SimConnectTelemetryClient:
                                 if self.in_flight and not self.is_paused and self.lat is not None and self.lon is not None and (abs(self.lat) > 0.001 or abs(self.lon) > 0.001):
                                     if self.first_valid_gps is None:
                                         self.first_valid_gps = (self.lat, self.lon)
-                                    if (self.on_ground or (self.agl_ft is not None and self.agl_ft < 200)) and self.first_ground_gps is None:
-                                        # Guard against MSFS 2024 pre-spawn/world-map phantom coords: latch ground GPS only near a real airport!
-                                        _near_g_ic, _, _ = find_nearest_airport(self.lat, self.lon, max_dist_nm=18.0)
-                                        if _near_g_ic:
-                                            self.first_ground_gps = (self.lat, self.lon)
+                                    if (self.on_ground or (self.agl_ft is not None and self.agl_ft < 200)):
+                                        # Guard against MSFS 2024 pre-spawn/world-map phantom coords (e.g. KBFI Seattle init):
+                                        # latch ground GPS near a real airport, AND refresh it if aircraft teleported > 25 NM on ground!
+                                        _need_g_latch = (self.first_ground_gps is None)
+                                        if not _need_g_latch:
+                                            try:
+                                                _dlat_r = math.radians(float(self.lat) - float(self.first_ground_gps[0]))
+                                                _dlon_r = math.radians(float(self.lon) - float(self.first_ground_gps[1]))
+                                                _a_h = (math.sin(_dlat_r / 2.0) ** 2) + math.cos(math.radians(float(self.first_ground_gps[0]))) * math.cos(math.radians(float(self.lat))) * (math.sin(_dlon_r / 2.0) ** 2)
+                                                _dg_nm = 2.0 * 3440.065 * math.asin(min(1.0, math.sqrt(max(0.0, _a_h))))
+                                                if _dg_nm > 25.0 and not (self.foqa_monitor and getattr(self.foqa_monitor, "has_lifted_off", False)):
+                                                    _need_g_latch = True
+                                            except Exception:
+                                                pass
+                                        if _need_g_latch:
+                                            _near_g_ic, _, _ = find_nearest_airport(self.lat, self.lon, max_dist_nm=18.0)
+                                            if _near_g_ic:
+                                                self.first_ground_gps = (self.lat, self.lon)
+                                                self.first_valid_gps = (self.lat, self.lon)
 
                             # Passive MSFS ESC / Native Pause accumulator (> 5s intervals only, never touches MSFS clock)
                             cur_sim_paused = bool(self.is_paused or self.zulu_clock_frozen)
@@ -2526,6 +2560,9 @@ class SimConnectTelemetryClient:
                 "gross_weight_kg": self.gross_weight_kg,
                 "foqa_high_rate": self._foqa_high_rate,
                 "live_foqa_phase": self.foqa_monitor.phase if self.foqa_monitor is not None else "GROUND",
+                "sim_session_id": int(getattr(self, "_sim_session_id", 0)),
+                "foqa_touchdown_captured": bool(self.foqa_monitor.touchdown_captured) if self.foqa_monitor is not None else False,
+                "foqa_touchdown_fpm": self.foqa_monitor.touchdown_fpm if self.foqa_monitor is not None else None,
             }
 
     def set_sim_zulu_time(self, hour: int, minute: int) -> bool:
@@ -6951,7 +6988,9 @@ class BlackboxSession:
             init_ground_gps = sc_init.get("first_ground_gps")
             init_valid_gps = sc_init.get("first_valid_gps")
             has_init_gps = (init_lat is not None and init_lon is not None and (abs(init_lat) > 0.01 or abs(init_lon) > 0.01))
-            ground_check_pt = init_ground_gps or ((init_lat, init_lon) if (has_init_gps and (init_on_ground or (init_agl is not None and init_agl < 200))) else None)
+            # v2.0.1: Prefer live ground GPS when currently on ground (never let stale KBFI pre-spawn GPS override current airport!)
+            live_ground_pt = (init_lat, init_lon) if (has_init_gps and (init_on_ground or (init_agl is not None and init_agl < 200))) else None
+            ground_check_pt = live_ground_pt or init_ground_gps
 
             if sb_init:
                 if ground_check_pt:

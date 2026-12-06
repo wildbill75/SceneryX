@@ -3739,10 +3739,15 @@ class Api:
         and file-lock settle grace delay has elapsed.
         """
         try:
-            # Post-landing Logbook safety net: finalize any landed leg pending IN before MSFS closed
+            # Post-landing Logbook safety net & crash/disconnect rollback (Mini-Batch 17B):
+            # Finalizes ONLY if a verified real touchdown + low-speed ground rollout occurred;
+            # otherwise rolls back any unfinished mid-flight OOOI cleanly to RESUMABLE.
             try:
                 import flight_remote_server
-                fin = flight_remote_server.finalize_landed_leg_on_sim_exit()
+                if hasattr(flight_remote_server, "handle_sim_disconnect_or_crash"):
+                    fin = flight_remote_server.handle_sim_disconnect_or_crash()
+                else:
+                    fin = flight_remote_server.finalize_landed_leg_on_sim_exit()
                 if fin.get("finalized") and not getattr(self, "_force_closing", False):
                     m_win_lb = self._get_main_pywebview_window()
                     if m_win_lb is not None:
@@ -8078,6 +8083,28 @@ class Api:
         "- **Sauvegarde Atomique du Cache Matériel :** Remplacement des écritures brutes de `settings.json` par des lectures/écritures sécurisées et suppression de la boucle de redétection RAM au démarrage."
     )
 
+    _PATCH_2_0_1_CHANGELOG_BODY = (
+        "## BUG FIXES & FOQA CALIBRATION (v2.0.1)\n\n"
+        "- **Cancel Active Rotation While MSFS Is Running:** You can now cancel or switch an active rotation from both the main Dispatch panel and the floating mini-pill even while Flight Simulator is running; active scenery isolation safely arms auto-restore on MSFS exit.\n"
+        "- **Automatic MSFS Sim Clock Sync & Stale Overnight Schedule Self-Heal:** Pre-departure Dispatch clocks automatically synchronize to the live MSFS cockpit Zulu time (unless manually pinned to Real UTC) and discard stale overnight schedules.\n"
+        "- **Clear Scheduled STD/STA vs. Actual Block Times (`OUT` / `OFF` / `EST`):** Dispatch now preserves the original SimBrief scheduled departure (`STD`) and arrival (`STA`) while displaying live actual pushback (`OUT`), airborne (`OFF`), and estimated arrival (`EST`) deltas separately.\n"
+        "- **Zero-Flicker French Localization:** Eliminated the periodic 3–5 second visual layout jump on live panels in French mode by synchronizing DOM translation ahead of browser paint and diff-guarding live HUD updates.\n"
+        "- **Blackbox Performance Telemetry Start/Stop Fix:** Fixed the start-then-immediate-stop race condition in the Shell 2.0 Performance Hub and MSFS In-Game Panel, and eliminated phantom pre-spawn Seattle (`KBFI`) departure GPS captures.\n"
+        "- **Airframe-Calibrated FOQA Tail Strike & Wingtip Detection + Retroactive Cleanup:** Replaced the fixed `9.5°` / `<15 ft RA` rule with FCTM airframe-specific limits (A319/A320/A321, B737, Widebodies, Regional, Turboprops), wheel-AGL calibration, debounce, accurate phase debriefs, real structural penalties (`-30 pts` Airmanship + `C / x0.75` cap) for genuine strikes, and automatic retroactive cleanup of legacy false positives in `logbook.db`.\n"
+        "- **Crash / SimConnect Disconnect Recovery & Zero-Telemetry Guards (17B):** Mid-flight crashes or disconnects can no longer falsely finalize an unfinished leg, log a bogus `DIVERTED` flight, or award landing challenges without real touchdown telemetry; rotations now stay cleanly resumable via `RESUME ROTATION`, and completed rotations hide dead resume controls."
+    )
+
+    _PATCH_2_0_1_CHANGELOG_BODY_FR = (
+        "## CORRECTIONS DE BUGS & CALIBRATION FOQA (v2.0.1)\n\n"
+        "- **Annulation d'une Rotation avec MSFS Lancé :** Il est désormais possible d'annuler une rotation active depuis le panneau Dispatch ou la mini-pilule même si Flight Simulator tourne ; l'isolation active arme automatiquement la restauration propre à la fermeture de MSFS.\n"
+        "- **Synchronisation Automatique de l'Heure Simulateur & Correction 00:00Z :** L'horloge Dispatch se cale automatiquement sur l'heure Zulu du simulateur avant le départ (sauf verrouillage manuel sur Real UTC) et purge les horaires résiduels de la veille.\n"
+        "- **Séparation Horaires Prévus (SimBrief `STD`/`STA`) vs. Horaires Réels (`OUT`/`OFF`/`EST`) :** Le départ et l'arrivée prévus issus de SimBrief restent visibles en permanence, avec les horaires réels de repoussage (`OUT`), décollage (`OFF`) et l'estimé (`EST`) affichés en dessous.\n"
+        "- **Interface Française Sans Saut Visuel :** Suppression du tic/saut toutes les 3–5 secondes en mode français sur le Dispatch et les autres panneaux grâce à une traduction DOM synchrone avant affichage.\n"
+        "- **Correction Enregistrement Analytique (Blackbox) :** Correction du bug qui stoppait immédiatement l'enregistrement télémétrique après le démarrage (Shell 2.0 & panneau en jeu VR/2D) et filtrage des coordonnées fantômes `KBFI` au chargement.\n"
+        "- **Calibration Tail Strike / Wingtip par Avion + Nettoyage Rétroactif :** Remplacement du seuil fixe `9.5°` / `<15 ft RA` par des limites FCTM par variante d'appareil (A319/A320/A321, B737, gros-porteurs, régionaux...), hauteur roues calibrée, anti-rebond, débrief précis par phase, pénalité réelle (`-30 pts` Airmanship + plafond `C / ×0.75`) sur les vrais incidents, et nettoyage automatique des faux positifs passés dans `logbook.db`.\n"
+        "- **Protection Crash / Déconnexion SimConnect & Garde-Fous Télémétrie (17B) :** Un crash ou une déconnexion en vol ne finalise plus jamais l'étape à tort en `DIVERTED` et n'accorde plus aucun défi d'atterrissage sans télémétrie réelle ; la rotation reste proprement reprenable via `RESUME ROTATION`, et le bouton est masqué une fois la rotation terminée."
+    )
+
     DEFAULT_PATCH_CHANGELOGS = {
         "PRO_1.1.1": "# SceneryX — Patch PRO_1.1.1 (Day-One Update)\n\n" + _PATCH_1_1_1_CHANGELOG_BODY,
         "PRO_1.1.2": "# SceneryX — Patch PRO_1.1.2\n\n" + _PATCH_1_1_2_CHANGELOG_BODY,
@@ -8089,8 +8116,10 @@ class Api:
         "PRO_1.1.8": "# SceneryX — Patch PRO_1.1.8\n\n" + _PATCH_1_1_8_CHANGELOG_BODY,
         "PRO_1.2.0": "# SceneryX — Release PRO_1.2.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
         "PRO_2.0.0": "# SceneryX — Release PRO_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
+        "PRO_2.0.1": "# SceneryX — Patch PRO_2.0.1\n\n" + _PATCH_2_0_1_CHANGELOG_BODY,
         "LITE_1.1.5": "# SceneryX — Patch LITE_1.1.5\n\n" + _PATCH_1_1_8_CHANGELOG_BODY,
         "LITE_2.0.0": "# SceneryX — Release LITE_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY,
+        "LITE_2.0.1": "# SceneryX — Patch LITE_2.0.1\n\n" + _PATCH_2_0_1_CHANGELOG_BODY,
     }
 
     DEFAULT_PATCH_CHANGELOGS_FR = {
@@ -8104,8 +8133,10 @@ class Api:
         "PRO_1.1.8": "# SceneryX — Patch PRO_1.1.8\n\n" + _PATCH_1_1_8_CHANGELOG_BODY_FR,
         "PRO_1.2.0": "# SceneryX — Version PRO_1.2.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
         "PRO_2.0.0": "# SceneryX — Version PRO_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
+        "PRO_2.0.1": "# SceneryX — Correctif PRO_2.0.1\n\n" + _PATCH_2_0_1_CHANGELOG_BODY_FR,
         "LITE_1.1.5": "# SceneryX — Patch LITE_1.1.5\n\n" + _PATCH_1_1_8_CHANGELOG_BODY_FR,
         "LITE_2.0.0": "# SceneryX — Version LITE_2.0.0\n\n" + _PATCH_1_2_0_CHANGELOG_BODY_FR,
+        "LITE_2.0.1": "# SceneryX — Correctif LITE_2.0.1\n\n" + _PATCH_2_0_1_CHANGELOG_BODY_FR,
     }
 
     def _fetch_remote_text(self, url, timeout=3.5):
@@ -10001,6 +10032,17 @@ class Api:
             import flight_remote_server
             res = flight_remote_server.discard_active_rotation()
             Api._invalidate_logbook_caches()
+            deferred_auto_restore = False
+            try:
+                if self._is_sim_running_guard():
+                    iso_info = self._get_active_isolation_info()
+                    if iso_info.get("has_any_isolation"):
+                        self._set_pending_auto_restore(True)
+                        deferred_auto_restore = True
+            except Exception as ar_err:
+                print(f"[DispatchCancel] Deferred auto-restore arm notice: {ar_err}")
+            if isinstance(res, dict):
+                res["deferred_auto_restore"] = deferred_auto_restore
             return json.dumps(res, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)

@@ -225,6 +225,12 @@
         'resume saved rotation': 'Reprendre rotation sauvée',
         'back to active leg': 'Retour étape active',
         'real utc': 'UTC réel',
+        'sim zulu': 'Zulu simu',
+        'live on time': 'En direct · À l\'heure',
+        'msfs running:': 'MSFS en cours :',
+        'this rotation will be cancelled now. active scenery isolation stays safe while msfs runs and will automatically restore as soon as msfs closes.': 'Cette rotation sera annulée immédiatement. L\'isolation de scènes reste protégée tant que MSFS tourne et sera restaurée automatiquement dès la fermeture de MSFS.',
+        'cancel current rotation (isolated sceneries will auto-restore when msfs closes)': 'Annuler la rotation actuelle (les scènes isolées seront restaurées à la fermeture de MSFS)',
+        'rotation cancelled | isolated sceneries will auto-restore when msfs closes.': 'Rotation annulée | les scènes isolées seront restaurées à la fermeture de MSFS.',
         'real': 'Réel',
         'sim': 'Sim',
         'sim +30m': 'Sim +30m',
@@ -451,6 +457,8 @@
         'revert your msfs graphics configuration safely': 'Revenez en sécurité sur votre configuration graphique MSFS',
         '↻ reload usercfg.opt': '↻ Recharger UserCfg.opt',
         'performance monitoring': 'Suivi des performances',
+        'start monitoring': 'Démarrer le suivi',
+        'stop monitoring': 'Arrêter le suivi',
         'recorded flight reports': 'Rapports de vol enregistrés',
         'select a recorded report...': 'Sélectionner un rapport...',
         'select a report to view details...': 'Sélectionner un rapport pour voir les détails...',
@@ -905,7 +913,17 @@
         [/^Not Installed:/i, 'Non installé :'],
         [/^Results for\s+"(.+)"$/i, 'Résultats pour « $1 »'],
         [/^\+\s*ADD AIRCRAFT FROM MSFS LIBRARY\s*\((\d+)\)$/i, '+ AJOUTER UN AVION DE LA BIBLIOTHÈQUE MSFS ($1)'],
-        [/^Synced\s+(\d+)\s+SimBrief Saved Airframe\(s\)\s*\|\s*registrations matched automatically!$/i, '$1 cellule(s) SimBrief synchronisée(s) | immatriculations associées automatiquement !']
+        [/^Synced\s+(\d+)\s+SimBrief Saved Airframe\(s\)\s*\|\s*registrations matched automatically!$/i, '$1 cellule(s) SimBrief synchronisée(s) | immatriculations associées automatiquement !'],
+        // v2.0.1 live Dispatch operational strings
+        [/^Target Pushback\s+([0-9:]+Z?)\s*\(in\s+(\d+)m\)$/i, 'Repoussage cible $1 (dans $2 min)'],
+        [/^Target Pushback\s+([0-9:]+Z?)\s*\(OVERDUE\s*\+(\d+)m\)$/i, 'Repoussage cible $1 (RETARD +$2 min)'],
+        [/^Target Pushback\s+([0-9:]+Z?)(.*)$/i, 'Repoussage cible $1$2'],
+        [/^Est\.\s*Gate\s+([0-9:]+Z?)\s*\(([\d.,]+)\s*NM\)$/i, 'Porte est. $1 ($2 NM)'],
+        [/^Est\.\s*Gate\s+([0-9:]+Z?)(.*)$/i, 'Porte est. $1$2'],
+        [/^Isolation active\s*\|\s*(\d+)\s+kept,\s*(\d+)\s+isolated$/i, 'Isolation active | $1 gardées, $2 isolées'],
+        [/^SIMBRIEF\s*\((\d+)\/(\d+)\s*-\s*L(\d+)\s+ACTIVE\)$/i, 'SIMBRIEF ($1/$2 - É$3 ACTIF)'],
+        [/^Clock synced to MSFS simulator time\s*\(([^)]+)\)$/i, 'Horloge synchronisée sur l\'heure du simulateur ($1)'],
+        [/^Scheduled STD\s+([0-9:]+Z?)\s*·\s*Actual OUT\s+([0-9:]+Z?)\s*\(clock locked\)$/i, 'STD prévu $1 · OUT réel $2 (horloge verrouillée)']
     ];
 
     // -------------------------------------------------------------------------
@@ -1179,40 +1197,46 @@
 
     function ensureObserver() {
         if (_observer || typeof MutationObserver === 'undefined' || !document.body) return;
-        const pendingNodes = new Set();
 
-        function flushPending() {
-            _sweepTimer = null;
-            if (!_active) {
-                pendingNodes.clear();
-                return;
-            }
-            const batch = Array.from(pendingNodes);
-            pendingNodes.clear();
+        function flushNodesImmediate(nodes) {
+            if (!_active || !nodes || nodes.size === 0) return;
+            const batch = Array.from(nodes);
             for (let i = 0; i < batch.length; i++) {
                 const n = batch[i];
-                if (n && n.isConnected) {
+                if (!n || !n.isConnected) continue;
+                // Skip if an ancestor is already queued in this exact batch (avoids redundant walks)
+                let covered = false;
+                let p = n.parentNode;
+                while (p) {
+                    if (nodes.has(p)) { covered = true; break; }
+                    p = p.parentNode;
+                }
+                if (!covered) {
                     applyToRoot(n);
                 }
             }
         }
 
+        // v2.0.1: Translate mutated DOM nodes IMMEDIATELY inside the MutationObserver microtask
+        // (strictly BEFORE browser layout & paint) — eliminates the 25ms English->French layout jump ("tic")
+        // on Smart Dispatch, Mini-Widget, MSFS Graphics, Smart LOD, and Telemetry periodic ticks!
         _observer = new MutationObserver(function (mutations) {
             if (!_active || _mutating) return;
+            const immediateNodes = new Set();
             for (let i = 0; i < mutations.length; i++) {
                 const m = mutations[i];
                 if (m.type === 'childList') {
                     for (let j = 0; j < m.addedNodes.length; j++) {
-                        pendingNodes.add(m.addedNodes[j]);
+                        immediateNodes.add(m.addedNodes[j]);
                     }
                 } else if (m.type === 'characterData') {
-                    pendingNodes.add(m.target);
+                    immediateNodes.add(m.target);
                 } else if (m.type === 'attributes') {
-                    pendingNodes.add(m.target);
+                    immediateNodes.add(m.target);
                 }
             }
-            if (pendingNodes.size > 0 && !_sweepTimer) {
-                _sweepTimer = setTimeout(flushPending, 25);
+            if (immediateNodes.size > 0) {
+                flushNodesImmediate(immediateNodes);
             }
         });
 

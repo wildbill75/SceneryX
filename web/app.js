@@ -32313,119 +32313,133 @@ async function toggleBlackboxRecording() {
         return;
     }
     if (!window.pywebview || !window.pywebview.api) return;
+    if (window._blackboxToggleBusy) return;
+    window._blackboxToggleBusy = true;
+    window._blackboxPollEpoch = (window._blackboxPollEpoch || 0) + 1;
     const btn = document.getElementById('opt-btn-record');
     const btnText = document.getElementById('opt-rec-btn-text');
 
-    if (!isBlackboxRunning) {
-        let dep = '';
-        let arr = '';
-        const activeRotDisp = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
-        if (activeRotDisp && Array.isArray(activeRotDisp.legs) && activeRotDisp.legs.length > 0) {
-            const actIdxDisp = (typeof resolveActiveRotationLegIndexJS === 'function')
-                ? resolveActiveRotationLegIndexJS(activeRotDisp.legs)
-                : Math.max(0, Math.min(activeRotDisp.legs.length - 1, Number(window.dispatchFocusedLegIdx || 0)));
-            const dispLg = activeRotDisp.legs[actIdxDisp] || activeRotDisp.legs[0] || null;
-            if (dispLg && dispLg.dep_icao) dep = String(dispLg.dep_icao).trim().toUpperCase();
-            if (dispLg && dispLg.arr_icao) arr = String(dispLg.arr_icao).trim().toUpperCase();
-        }
-        const isCorridorActive = (typeof isCorridorOptimizationActive !== 'undefined' && isCorridorOptimizationActive);
+    try {
+        if (!isBlackboxRunning) {
+            let dep = '';
+            let arr = '';
+            const activeRotDisp = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
+            if (activeRotDisp && Array.isArray(activeRotDisp.legs) && activeRotDisp.legs.length > 0) {
+                const actIdxDisp = (typeof resolveActiveRotationLegIndexJS === 'function')
+                    ? resolveActiveRotationLegIndexJS(activeRotDisp.legs)
+                    : Math.max(0, Math.min(activeRotDisp.legs.length - 1, Number(window.dispatchFocusedLegIdx || 0)));
+                const dispLg = activeRotDisp.legs[actIdxDisp] || activeRotDisp.legs[0] || null;
+                if (dispLg && dispLg.dep_icao) dep = String(dispLg.dep_icao).trim().toUpperCase();
+                if (dispLg && dispLg.arr_icao) arr = String(dispLg.arr_icao).trim().toUpperCase();
+            }
+            const isCorridorActive = (typeof isCorridorOptimizationActive !== 'undefined' && isCorridorOptimizationActive);
 
-        if ((!dep || !arr) && isCorridorActive && optimizerOrigin && optimizerOrigin.icao && optimizerDest && optimizerDest.icao) {
-            dep = dep || optimizerOrigin.icao;
-            arr = arr || optimizerDest.icao;
-        } else if ((!dep || !arr) && typeof currentSimBriefFlight !== 'undefined' && currentSimBriefFlight && currentSimBriefFlight.origin && currentSimBriefFlight.origin.icao) {
-            dep = dep || currentSimBriefFlight.origin.icao;
-            arr = arr || ((currentSimBriefFlight.destination && currentSimBriefFlight.destination.icao) ? currentSimBriefFlight.destination.icao : '');
+            if ((!dep || !arr) && isCorridorActive && optimizerOrigin && optimizerOrigin.icao && optimizerDest && optimizerDest.icao) {
+                dep = dep || optimizerOrigin.icao;
+                arr = arr || optimizerDest.icao;
+            } else if ((!dep || !arr) && typeof currentSimBriefFlight !== 'undefined' && currentSimBriefFlight && currentSimBriefFlight.origin && currentSimBriefFlight.origin.icao) {
+                dep = dep || currentSimBriefFlight.origin.icao;
+                arr = arr || ((currentSimBriefFlight.destination && currentSimBriefFlight.destination.icao) ? currentSimBriefFlight.destination.icao : '');
+            } else {
+                if (!dep && optimizerOrigin && optimizerOrigin.icao) dep = optimizerOrigin.icao;
+                if (!arr && optimizerDest && optimizerDest.icao) arr = optimizerDest.icao;
+                if (!dep && typeof flightPlanningDeparture !== 'undefined' && flightPlanningDeparture && flightPlanningDeparture.icao) {
+                    dep = flightPlanningDeparture.icao;
+                }
+                if (!arr && typeof flightPlanningDestination !== 'undefined' && flightPlanningDestination && flightPlanningDestination.icao) {
+                    arr = flightPlanningDestination.icao;
+                }
+            }
+            dep = dep || 'DEP';
+            arr = arr || 'ARR';
+            const studio = document.getElementById('opt-studio-select')?.value || 'Aircraft';
+            const flightName = `${dep}_${arr}_${studio}`;
+
+            try {
+                const resStr = await window.pywebview.api.start_flight_blackbox(flightName, dep, arr, studio);
+                const startRes = typeof resStr === 'string' ? JSON.parse(resStr) : resStr;
+                if (startRes && startRes.status === 'error') {
+                    if (typeof showToast === 'function') showToast('Error starting recording: ' + (startRes.message || 'Unknown error'), 'error');
+                    return;
+                }
+                window._blackboxPollEpoch = (window._blackboxPollEpoch || 0) + 1;
+                isBlackboxRunning = true;
+                window.currentBlackboxElapsedStr = "00:00";
+                window._telemetryFpsHistory = [];
+                if (btnText) btnText.textContent = "STOP MONITORING";
+                if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#EF4444] hover:bg-rose-500 text-white font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
+                const sideBadge = document.getElementById('classic-badge-telemetry');
+                if (sideBadge) {
+                    sideBadge.textContent = "00:00";
+                    sideBadge.className = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#10B981] text-white shadow-sm';
+                }
+                if (typeof startBlackboxTelemetryPolling === 'function') {
+                    startBlackboxTelemetryPolling();
+                }
+                if (typeof showToast === 'function') showToast("Flight telemetry monitoring started!", "success");
+            } catch (e) {
+                if (typeof showToast === 'function') showToast("Error starting recording: " + e, "error");
+            }
         } else {
-            if (!dep && optimizerOrigin && optimizerOrigin.icao) dep = optimizerOrigin.icao;
-            if (!arr && optimizerDest && optimizerDest.icao) arr = optimizerDest.icao;
-            if (!dep && typeof flightPlanningDeparture !== 'undefined' && flightPlanningDeparture && flightPlanningDeparture.icao) {
-                dep = flightPlanningDeparture.icao;
-            }
-            if (!arr && typeof flightPlanningDestination !== 'undefined' && flightPlanningDestination && flightPlanningDestination.icao) {
-                arr = flightPlanningDestination.icao;
+            try {
+                const resStr = await window.pywebview.api.stop_flight_blackbox();
+                const res = typeof resStr === 'string' ? JSON.parse(resStr) : resStr;
+                window._blackboxPollEpoch = (window._blackboxPollEpoch || 0) + 1;
+                isBlackboxRunning = false;
+                window.currentBlackboxElapsedStr = "00:00";
+                window._telemetryFpsHistory = [];
+                drawTelemetrySparkline('opt-sparkline-canvas', []);
+                const trendEl = document.getElementById('opt-trend-delta');
+                if (trendEl) {
+                    trendEl.textContent = 'STANDBY';
+                    trendEl.className = 'text-[10px] font-mono font-bold text-[#94A3B8]';
+                }
+                if (btnText) btnText.textContent = "START MONITORING";
+                if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#00A8FF] hover:bg-[#38BDF8] text-[#0F1115] font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
+                
+                const timerEl = document.getElementById('opt-blackbox-timer');
+                if (timerEl) timerEl.textContent = "00:00";
+                const sideBadge = document.getElementById('classic-badge-telemetry');
+                if (sideBadge) {
+                    sideBadge.textContent = "00:00";
+                    sideBadge.className = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#161920] text-[#64748B] border border-[#2A3241]';
+                }
+
+                const acEl = document.getElementById('opt-live-aircraft');
+                if (acEl) { acEl.textContent = "Not detected"; acEl.title = "Not detected"; }
+                const depEl = document.getElementById('opt-live-dep');
+                if (depEl) { depEl.textContent = "Waiting for flight"; depEl.title = "Waiting for flight"; }
+                const arrEl = document.getElementById('opt-live-arr');
+                if (arrEl) { arrEl.textContent = "UNKNOWN"; arrEl.title = "UNKNOWN"; }
+                const rLbl = document.getElementById('opt-live-route-lbl');
+                if (rLbl) rLbl.textContent = "ACTUAL POSITION:";
+                const rEl = document.getElementById('opt-live-route');
+                if (rEl) { rEl.textContent = "Waiting for flight"; rEl.title = "Waiting for flight"; }
+                const flTag = document.getElementById('opt-mode-flight-tag');
+                if (flTag) flTag.textContent = "FREE FLIGHT";
+                const opTag = document.getElementById('opt-mode-opt-tag');
+                if (opTag) opTag.textContent = "NO SCENERY OPTIMIZATION";
+
+                let reportName = null;
+                if (res && res.report_filename) {
+                    reportName = res.report_filename;
+                } else if (res && res.report_path) {
+                    const parts = res.report_path.replace(/\\/g, '/').split('/');
+                    reportName = parts[parts.length - 1];
+                }
+                if (res && res.last_report_saved_ts) {
+                    window._lastSeenBenchmarkSavedTs = Number(res.last_report_saved_ts);
+                }
+                await refreshBenchmarksList(reportName, true);
+                if (reportName) {
+                    openSelectedReportModal(reportName);
+                }
+            } catch (e) {
+                if (typeof showToast === 'function') showToast("Error stopping recording: " + e, "error");
             }
         }
-        dep = dep || 'DEP';
-        arr = arr || 'ARR';
-        const studio = document.getElementById('opt-studio-select')?.value || 'Aircraft';
-        const flightName = `${dep}_${arr}_${studio}`;
-
-        try {
-            const resStr = await window.pywebview.api.start_flight_blackbox(flightName, dep, arr, studio);
-            isBlackboxRunning = true;
-            window.currentBlackboxElapsedStr = "00:00";
-            window._telemetryFpsHistory = [];
-            if (btnText) btnText.textContent = "STOP MONITORING";
-            if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#EF4444] hover:bg-rose-500 text-white font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
-            const sideBadge = document.getElementById('classic-badge-telemetry');
-            if (sideBadge) {
-                sideBadge.textContent = "00:00";
-                sideBadge.className = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#10B981] text-white shadow-sm';
-            }
-            if (typeof startBlackboxTelemetryPolling === 'function') {
-                startBlackboxTelemetryPolling();
-            }
-            if (typeof showToast === 'function') showToast("Flight telemetry monitoring started!", "success");
-        } catch (e) {
-            if (typeof showToast === 'function') showToast("Error starting recording: " + e, "error");
-        }
-    } else {
-        try {
-            const resStr = await window.pywebview.api.stop_flight_blackbox();
-            const res = typeof resStr === 'string' ? JSON.parse(resStr) : resStr;
-            isBlackboxRunning = false;
-            window.currentBlackboxElapsedStr = "00:00";
-            window._telemetryFpsHistory = [];
-            drawTelemetrySparkline('opt-sparkline-canvas', []);
-            const trendEl = document.getElementById('opt-trend-delta');
-            if (trendEl) {
-                trendEl.textContent = 'STANDBY';
-                trendEl.className = 'text-[10px] font-mono font-bold text-[#94A3B8]';
-            }
-            if (btnText) btnText.textContent = "START MONITORING";
-            if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#00A8FF] hover:bg-[#38BDF8] text-[#0F1115] font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
-            
-            const timerEl = document.getElementById('opt-blackbox-timer');
-            if (timerEl) timerEl.textContent = "00:00";
-            const sideBadge = document.getElementById('classic-badge-telemetry');
-            if (sideBadge) {
-                sideBadge.textContent = "00:00";
-                sideBadge.className = 'text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#161920] text-[#64748B] border border-[#2A3241]';
-            }
-
-            const acEl = document.getElementById('opt-live-aircraft');
-            if (acEl) { acEl.textContent = "Not detected"; acEl.title = "Not detected"; }
-            const depEl = document.getElementById('opt-live-dep');
-            if (depEl) { depEl.textContent = "Waiting for flight"; depEl.title = "Waiting for flight"; }
-            const arrEl = document.getElementById('opt-live-arr');
-            if (arrEl) { arrEl.textContent = "UNKNOWN"; arrEl.title = "UNKNOWN"; }
-            const rLbl = document.getElementById('opt-live-route-lbl');
-            if (rLbl) rLbl.textContent = "ACTUAL POSITION:";
-            const rEl = document.getElementById('opt-live-route');
-            if (rEl) { rEl.textContent = "Waiting for flight"; rEl.title = "Waiting for flight"; }
-            const flTag = document.getElementById('opt-mode-flight-tag');
-            if (flTag) flTag.textContent = "FREE FLIGHT";
-            const opTag = document.getElementById('opt-mode-opt-tag');
-            if (opTag) opTag.textContent = "NO SCENERY OPTIMIZATION";
-
-            let reportName = null;
-            if (res && res.report_filename) {
-                reportName = res.report_filename;
-            } else if (res && res.report_path) {
-                const parts = res.report_path.replace(/\\/g, '/').split('/');
-                reportName = parts[parts.length - 1];
-            }
-            if (res && res.last_report_saved_ts) {
-                window._lastSeenBenchmarkSavedTs = Number(res.last_report_saved_ts);
-            }
-            await refreshBenchmarksList(reportName, true);
-            if (reportName) {
-                openSelectedReportModal(reportName);
-            }
-        } catch (e) {
-            if (typeof showToast === 'function') showToast("Error stopping recording: " + e, "error");
-        }
+    } finally {
+        window._blackboxToggleBusy = false;
     }
 }
 
@@ -32492,10 +32506,19 @@ function startBlackboxTelemetryPolling() {
     if (window.IS_LITE) return;
     if (blackboxTelemetryInterval) clearInterval(blackboxTelemetryInterval);
     let idleTickCounter = 0;
-    blackboxTelemetryInterval = setInterval(async () => {
+    let pollInFlight = false;
+    const pollOnce = async () => {
+        if (pollInFlight || window._blackboxToggleBusy) return;
         const modal = document.getElementById('flight-optimizer-modal');
         const floatTelem = document.getElementById('float-win-telemetry');
-        const isTelemOpen = (modal && !modal.classList.contains('hidden') && currentOptimizerTab === 'blackbox') ||
+        const perfHub = document.getElementById('sx-perf-hub-modal');
+        const perfTelemPane = document.getElementById('sx-perf-pane-telemetry');
+        const isShell2TelemOpen = Boolean(
+            perfHub && !perfHub.classList.contains('hidden')
+            && perfTelemPane && !perfTelemPane.classList.contains('hidden')
+        );
+        const isTelemOpen = isShell2TelemOpen ||
+                            (modal && !modal.classList.contains('hidden') && currentOptimizerTab === 'blackbox') ||
                             (floatTelem && !floatTelem.classList.contains('hidden'));
         if (!isTelemOpen && !isBlackboxRunning) {
             idleTickCounter = (idleTickCounter + 1) % 2;
@@ -32503,8 +32526,12 @@ function startBlackboxTelemetryPolling() {
         }
         if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.get_live_blackbox_telemetry) return;
 
+        pollInFlight = true;
+        const reqEpoch = window._blackboxPollEpoch || 0;
         try {
             const resStr = await window.pywebview.api.get_live_blackbox_telemetry();
+            // Discard stale poll responses if a start/stop toggle happened while RPC was in-flight!
+            if (window._blackboxToggleBusy || reqEpoch !== (window._blackboxPollEpoch || 0)) return;
             const telem = JSON.parse(resStr);
             if (!telem || telem.error) return;
 
@@ -32545,6 +32572,13 @@ function startBlackboxTelemetryPolling() {
                 const btnText = document.getElementById('opt-rec-btn-text');
                 if (btnText) btnText.textContent = "STOP MONITORING";
                 if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#EF4444] hover:bg-rose-500 text-white font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
+            } else if (isBlackboxRunning && telem.is_tracking) {
+                // Keep button label synced even if applyLanguage() reset data-i18n="telemetry.start_btn"
+                const btnText = document.getElementById('opt-rec-btn-text');
+                const curTxtUp = btnText ? String(btnText.textContent || '').trim().toUpperCase() : '';
+                if (btnText && (curTxtUp === 'START MONITORING' || curTxtUp.includes('DÉMARRER') || curTxtUp.includes('DEMARRER'))) {
+                    btnText.textContent = "STOP MONITORING";
+                }
             } else if (isBlackboxRunning && !telem.is_tracking) {
                 isBlackboxRunning = false;
                 window._telemetryFpsHistory = [];
@@ -32556,7 +32590,10 @@ function startBlackboxTelemetryPolling() {
                 }
                 const btn = document.getElementById('opt-btn-record');
                 const btnText = document.getElementById('opt-rec-btn-text');
-                if (btnText) btnText.textContent = "START MONITORING";
+                if (btnText) {
+                    btnText.dataset.sxBtnState = 'start';
+                    btnText.textContent = "START MONITORING";
+                }
                 if (btn) btn.className = "h-8 sm:h-9 px-3 sm:px-3.5 rounded-md bg-[#00A8FF] hover:bg-[#38BDF8] text-[#0F1115] font-sans font-bold tracking-wider text-xs transition-all cursor-pointer active:scale-95 inline-flex items-center justify-center shadow-md uppercase leading-none select-none whitespace-nowrap shrink-0";
                 if (typeof showToast === 'function') {
                     showToast("Flight monitoring stopped. Report saved to Benchmarks.", "info");
@@ -32779,8 +32816,12 @@ function startBlackboxTelemetryPolling() {
             }
         } catch (e) {
             // silent polling catch
+        } finally {
+            pollInFlight = false;
         }
-    }, 1000);
+    };
+    pollOnce();
+    blackboxTelemetryInterval = setInterval(pollOnce, 1000);
 }
 
 // -------------------------------------------------------------------------
@@ -48642,6 +48683,15 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
             const rot = window.dispatchActiveRotation;
             if (rot && Array.isArray(rot.legs) && Array.isArray(res.legs) && res.legs.length === rot.legs.length && res.schedule_anchored) {
                 const modeNow = String(res.time_mode || st.mode || 'REAL').toUpperCase();
+                if (st && modeNow && ['REAL', 'SIM', 'CUSTOM'].includes(modeNow) && st.mode !== modeNow) {
+                    st.mode = modeNow;
+                    if (modeNow === 'SIM' && res.auto_synced_to_sim_hhmm && window._lastAutoSyncedSimToastKey !== `${rot._rotationId || ''}:${res.auto_synced_to_sim_hhmm}`) {
+                        window._lastAutoSyncedSimToastKey = `${rot._rotationId || ''}:${res.auto_synced_to_sim_hhmm}`;
+                        if (typeof showToast === 'function') {
+                            showToast(`Clock synced to MSFS simulator time (${res.auto_synced_to_sim_hhmm}Z)`, 'info', 3600);
+                        }
+                    }
+                }
                 const srvRev = Number(res.schedule_revision || 0);
                 const locRev = Number((rot._anchoredSchedule && rot._anchoredSchedule.scheduleRevision) || -1);
                 if (!rot._anchoredSchedule || rot._anchoredSchedule.simClockPending || (srvRev > 0 && srvRev !== locRev)) {
@@ -48649,12 +48699,27 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                     const lockedLegs = res.legs.map((blg, idx) => {
                         const depMin = Number(blg.effective_std_min != null ? blg.effective_std_min : (blg.scheduled_std_min || 0));
                         const arrMin = Number(blg.effective_sta_min != null ? blg.effective_sta_min : (blg.scheduled_sta_min || 0));
+                        const origDepMin = (blg.simbrief_std_min != null)
+                            ? Number(blg.simbrief_std_min)
+                            : ((blg.original_scheduled_std_min != null) ? Number(blg.original_scheduled_std_min) : depMin);
+                        const srvBlkMin = Number(blg.planned_block_min || blg.duration_min || (rot.legs[idx] && rot.legs[idx].duration_min) || 60);
+                        const origArrMin = (blg.original_scheduled_sta_min != null)
+                            ? Number(blg.original_scheduled_sta_min)
+                            : ((origDepMin + srvBlkMin) % 1440);
                         const depHhStr = String(blg.sched_dep_hh || String(Math.floor(depMin / 60)).padStart(2, '0')).padStart(2, '0');
                         const depMmStr = String(blg.sched_dep_mm || String(depMin % 60).padStart(2, '0')).padStart(2, '0');
                         const arrHhStr = String(Math.floor(arrMin / 60)).padStart(2, '0');
                         const arrMmStr = String(arrMin % 60).padStart(2, '0');
+                        const origDepHhmm = String(
+                            blg.simbrief_std_hhmm
+                            || blg.original_scheduled_std_hhmm
+                            || `${String(Math.floor(origDepMin / 60)).padStart(2, '0')}:${String(origDepMin % 60).padStart(2, '0')}`
+                        );
+                        const origArrHhmm = String(
+                            blg.original_scheduled_sta_hhmm
+                            || `${String(Math.floor(origArrMin / 60)).padStart(2, '0')}:${String(origArrMin % 60).padStart(2, '0')}`
+                        );
                         const rLg = rot.legs[idx] || {};
-                        const srvBlkMin = Number(blg.planned_block_min || blg.duration_min || rLg.duration_min || 60);
                         const srvBlkStr = String(blg.planned_block_formatted || blg.duration_str || rLg.duration_str || `${Math.floor(srvBlkMin / 60)}h${String(srvBlkMin % 60).padStart(2, '0')}`);
                         if (rLg) {
                             rLg.duration_min = srvBlkMin;
@@ -48663,10 +48728,13 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                             rLg.planned_block_formatted = srvBlkStr;
                             rLg.effective_std_hhmm = String(blg.effective_std_hhmm || `${depHhStr}:${depMmStr}`);
                             rLg.effective_sta_hhmm = String(blg.effective_sta_hhmm || `${arrHhStr}:${arrMmStr}`);
+                            rLg.original_scheduled_std_hhmm = origDepHhmm;
+                            rLg.original_scheduled_sta_hhmm = origArrHhmm;
+                            if (blg.simbrief_std_hhmm) rLg.simbrief_std_hhmm = String(blg.simbrief_std_hhmm);
                         }
                         let solar = null;
                         if (rLg.arr_lat !== undefined && rLg.arr_lon !== undefined && Number.isFinite(parseFloat(rLg.arr_lat)) && Number.isFinite(parseFloat(rLg.arr_lon))) {
-                            solar = computeLocalSolarArrivalJS(parseFloat(rLg.arr_lat), parseFloat(rLg.arr_lon), srvBlkMin, depMin);
+                            solar = computeLocalSolarArrivalJS(parseFloat(rLg.arr_lat), parseFloat(rLg.arr_lon), srvBlkMin, origDepMin);
                         }
                         return {
                             legIdx: idx,
@@ -48676,10 +48744,15 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                             simbriefDateStr: String(blg.sched_date_str || _formatSimBriefDateUTC(0)),
                             depUtcMin: depMin,
                             arrUtcMin: arrMin,
+                            origDepUtcMin: origDepMin,
+                            origArrUtcMin: origArrMin,
                             depHhStr,
                             depMmStr,
                             depHhmm: `${depHhStr}:${depMmStr}`,
                             arrHhmm: `${arrHhStr}:${arrMmStr}`,
+                            origDepHhmm,
+                            origArrHhmm,
+                            simbriefStdHhmm: String(blg.simbrief_std_hhmm || ''),
                             simClockPending: false,
                             anchored: true,
                             solar
@@ -49626,6 +49699,11 @@ async function hydrateDispatchFromPersistenceJS(selData) {
         ...rotSrc,
         _rotationId: String(rotSrc._rotationId || `rot_${Date.now()}`),
         _restoredFromDisk: true,
+        _anchoredSchedule: null,
+        _forceReanchorBridge: Boolean(
+            String(selData.timeMode || 'REAL').toUpperCase() === 'REAL'
+            && (!selData.savedAt || (Date.now() - Number(selData.savedAt)) > 90 * 60 * 1000)
+        ),
         _ofpBriefingByLeg: ofpMap,
         simbriefDispatchedLegs: Array.isArray(rotSrc.simbriefDispatchedLegs) ? [...rotSrc.simbriefDispatchedLegs] : [],
         activeSimBriefLegIdx: (typeof rotSrc.activeSimBriefLegIdx === 'number') ? rotSrc.activeSimBriefLegIdx : -1,
@@ -49833,6 +49911,7 @@ async function setDispatchDepartureTimeMode(mode) {
     const norm = ['REAL', 'SIM', 'CUSTOM'].includes(mode) ? mode : 'REAL';
     const st = window.dispatchDepartureTimeState;
     st.mode = norm;
+    st.user_pinned_real_clock = (norm === 'REAL');
 
     if (norm === 'CUSTOM' && (!st.custom_hhmm || !/^\d{1,2}:\d{2}$/.test(st.custom_hhmm))) {
         const now = new Date();
@@ -52652,12 +52731,20 @@ function renderDispatchState3TimePopover() {
     );
     const mismatch = (canSyncNowPop && liveClock && liveClock.clock_mismatch && liveClock.clock_mismatch.has_mismatch) ? liveClock.clock_mismatch : null;
     const isSimPending = Boolean(depTime.mode === 'SIM' && (!depTime.simOnline && (!legSched || legSched.simClockPending)));
+    const popLeg0Srv = (liveClock && Array.isArray(liveClock.legs) && liveClock.legs[0]) ? liveClock.legs[0] : null;
+    const popLeg0Oooi = (popLeg0Srv && popLeg0Srv.oooi) ? popLeg0Srv.oooi : null;
+    const popLeg0Ofp = (rot && rot._ofpBriefingByLeg && rot._ofpBriefingByLeg['0']) ? rot._ofpBriefingByLeg['0'] : null;
+    const popLeg0OfpStd = (popLeg0Ofp && popLeg0Ofp.sched_out_utc) ? String(popLeg0Ofp.sched_out_utc).trim().replace(/Z$/i, '') : '';
+    const popSchedStd0 = popLeg0OfpStd || (popLeg0Srv && (popLeg0Srv.simbrief_std_hhmm || popLeg0Srv.original_scheduled_std_hhmm)) || (schedule[0] && (schedule[0].origDepHhmm || schedule[0].depHhmm)) || depTime.hhmm;
+    const popActualOut0 = (popLeg0Oooi && popLeg0Oooi.out_hhmm) ? String(popLeg0Oooi.out_hhmm).trim() : '';
 
-    const modeHint = depTime.mode === 'REAL'
-        ? `Real UTC (${depTime.rawRealHhmm || ''}Z) + 30 min EOBT buffer`
-        : (depTime.mode === 'SIM'
-            ? (depTime.simOnline ? 'Live MSFS SimConnect UTC + 30 min EOBT buffer' : 'Waiting for MSFS cockpit spawn | auto-anchors on Leg 1')
-            : 'Manual custom UTC STD for Leg 1');
+    const modeHint = !canSyncNowPop && popActualOut0
+        ? `Scheduled STD ${popSchedStd0}Z · Actual OUT ${popActualOut0}Z (clock locked)`
+        : (depTime.mode === 'REAL'
+            ? `Real UTC (${depTime.rawRealHhmm || ''}Z) + 30 min EOBT buffer`
+            : (depTime.mode === 'SIM'
+                ? (depTime.simOnline ? 'Live MSFS SimConnect UTC + 30 min EOBT buffer' : 'Waiting for MSFS cockpit spawn | auto-anchors on Leg 1')
+                : 'Manual custom UTC STD for Leg 1'));
 
     const customInputRow = depTime.mode === 'CUSTOM'
         ? `<div class="flex items-center justify-between gap-2 pt-1">
@@ -52673,7 +52760,7 @@ function renderDispatchState3TimePopover() {
            </div>`
         : `<div class="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono">
                <span class="text-[#94A3B8] truncate" title="${escapeHtml(modeHint)}">${escapeHtml(modeHint)}</span>
-               <span class="font-extrabold ${isSimPending ? 'text-amber-400' : 'text-[#F1F5F9]'} shrink-0">${escapeHtml(isSimPending ? 'SIM CLOCK (+30M)' : `${(schedule[0] && schedule[0].depHhmm) || depTime.hhmm}Z`)}</span>
+               <span class="font-extrabold ${isSimPending ? 'text-amber-400' : 'text-[#F1F5F9]'} shrink-0">${escapeHtml(isSimPending ? 'SIM CLOCK (+30M)' : `${popSchedStd0}Z`)}</span>
            </div>`;
 
     const mismatchHtml = mismatch
@@ -60327,8 +60414,8 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 ? `<span class="text-emerald-400 font-black text-[12px] leading-none shrink-0" title="Dispatched to SimBrief">&#10003;</span>`
                 : '';
 
-            const schedStdTxt = (srvLg && (srvLg.effective_std_hhmm || srvLg.scheduled_std_hhmm)) || sEntry.depHhmm || '--:--';
-            const schedStaTxt = (srvLg && (srvLg.effective_sta_hhmm || srvLg.scheduled_sta_hhmm)) || sEntry.arrHhmm || '--:--';
+            const schedStdTxt = (srvLg && (srvLg.simbrief_std_hhmm || srvLg.original_scheduled_std_hhmm || srvLg.effective_std_hhmm || srvLg.scheduled_std_hhmm)) || sEntry.origDepHhmm || sEntry.depHhmm || '--:--';
+            const schedStaTxt = (srvLg && (srvLg.original_scheduled_sta_hhmm || srvLg.effective_sta_hhmm || srvLg.scheduled_sta_hhmm)) || sEntry.origArrHhmm || sEntry.arrHhmm || '--:--';
             let actualSummary = 'Scheduled';
             if (isCompleted && oooi) {
                 actualSummary = `Actual ${oooi.out_hhmm || '--'}Z → ${oooi.in_hhmm || '--'}Z (${lPunct ? lPunct.label : 'DONE'})`;
@@ -60376,7 +60463,11 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 </div>
             `);
         });
-        pillsEl.innerHTML = pillParts.join('');
+        const nextPillsHtml = pillParts.join('');
+        if (pillsEl.dataset.sxHtmlSig !== nextPillsHtml) {
+            pillsEl.dataset.sxHtmlSig = nextPillsHtml;
+            pillsEl.innerHTML = nextPillsHtml;
+        }
     }
 
     const dispAlName = activeLeg.airline_name || rot.airline_name || 'Charter';
@@ -60428,17 +60519,55 @@ function renderDispatchBoardingTray(renderOpts = null) {
         ? `<span class="px-1.5 py-[1px] rounded-[3px] bg-[#1E293B] text-[#10B981] border border-[#334155] text-[10px] font-mono font-extrabold uppercase tracking-wide shrink-0" title="Matching airline livery installed on this aircraft in My Hangar">LIV</span>`
         : '';
 
-    // 3. Departure & Arrival Clock Helpers (Embedded cleanly underneath DEP & DEST | Frozen Scheduled STD/STA + Live Punctuality)
+    // 3. Departure & Arrival Clock Helpers (Embedded cleanly underneath DEP & DEST | Scheduled STD/STA + Actual OUT/EST)
     const depTime = getEffectiveDispatchDepTimeJS();
     const isSimPending = Boolean(legSched && legSched.simClockPending);
-    const depDisplayHhmm = (legSched && legSched.depHhmm) ? legSched.depHhmm : (depTime.hhmm || '');
+    const liveClockState = window.dispatchLiveClockState;
+    const liveLegsForTime = (liveClockState && Array.isArray(liveClockState.legs)) ? liveClockState.legs : [];
+    const srvLegForTime = liveLegsForTime[focusedIdx] || null;
+    const srvOooiForTime = (srvLegForTime && srvLegForTime.oooi) ? srvLegForTime.oooi : null;
+    const focusedOfpForTime = (rot && rot._ofpBriefingByLeg && rot._ofpBriefingByLeg[String(focusedIdx)]) ? rot._ofpBriefingByLeg[String(focusedIdx)] : null;
+    const ofpSchedOutClean = (focusedOfpForTime && focusedOfpForTime.sched_out_utc)
+        ? String(focusedOfpForTime.sched_out_utc).trim().toUpperCase().replace(/Z$/, '').slice(0, 5)
+        : '';
+    const _parseHhmmMinLocal = (s) => {
+        const m = String(s || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+        if (!m) return null;
+        return (parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) % 1440;
+    };
+    const _circMinDiffLocal = (a, b) => {
+        if (a == null || b == null) return null;
+        return ((a - b + 720) % 1440 + 1440) % 1440 - 720;
+    };
+    const _fmtMinHhmmLocal = (m) => {
+        const n = ((Math.round(m) % 1440) + 1440) % 1440;
+        return `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+    };
+
+    // Scheduled STD always preserves SimBrief OFP STD (if dispatched) or original scheduled STD (never overwritten by early/late pushback!)
+    const schedDepDisplayHhmm = ofpSchedOutClean
+        || (srvLegForTime && (srvLegForTime.simbrief_std_hhmm || srvLegForTime.original_scheduled_std_hhmm))
+        || (legSched && (legSched.simbriefStdHhmm || legSched.origDepHhmm || legSched.depHhmm))
+        || (depTime.hhmm || '');
+    const depDisplayHhmm = schedDepDisplayHhmm;
+    const schedDepMinVal = _parseHhmmMinLocal(schedDepDisplayHhmm);
+    const legBlockMinForSched = Number((srvLegForTime && (srvLegForTime.planned_block_min || srvLegForTime.duration_min)) || (legSched && legSched.durMin) || activeLeg.duration_min || 60);
+    const schedArrDisplayHhmm = (ofpSchedOutClean && schedDepMinVal != null)
+        ? _fmtMinHhmmLocal(schedDepMinVal + legBlockMinForSched)
+        : ((srvLegForTime && srvLegForTime.original_scheduled_sta_hhmm)
+            || (legSched && (legSched.origArrHhmm || legSched.arrHhmm))
+            || '');
+    const actualOutHhmm = (srvOooiForTime && srvOooiForTime.out_hhmm) ? String(srvOooiForTime.out_hhmm).trim() : '';
+    const actualOffHhmm = (srvOooiForTime && srvOooiForTime.off_hhmm) ? String(srvOooiForTime.off_hhmm).trim() : '';
+    const actualInHhmm = (srvOooiForTime && srvOooiForTime.in_hhmm) ? String(srvOooiForTime.in_hhmm).trim() : '';
+    const hasSimbriefStdSource = Boolean(ofpSchedOutClean || (srvLegForTime && srvLegForTime.simbrief_std_hhmm));
+
     const depDisplayLabel = isSimPending ? 'SIM CLOCK (+30M)' : `DEP ${depDisplayHhmm}Z`;
     const arrDisplayStr = isSimPending
         ? 'AUTO'
         : ((legSched && legSched.solar && legSched.solar.arrival_local_time)
             ? `${legSched.solar.arrival_local_time}L`
-            : ((legSched && legSched.arrHhmm) ? `${legSched.arrHhmm}Z` : ''));
-    const liveClockState = window.dispatchLiveClockState;
+            : (schedArrDisplayHhmm ? `${schedArrDisplayHhmm}Z` : ''));
     const livePunctRaw = (liveClockState && liveClockState.live_punctuality) ? liveClockState.live_punctuality : null;
     const livePhaseNow = String((livePunctRaw && livePunctRaw.phase) || '').toUpperCase();
     const liveSimRateNow = Number((livePunctRaw && livePunctRaw.sim_rate) || 1.0);
@@ -60452,18 +60581,23 @@ function renderDispatchBoardingTray(renderOpts = null) {
         ? livePunctRaw
         : null;
     const rotTurnMin = getDispatchTurnaroundMinJS(rot);
+    const actualDepTipSuffix = actualOutHhmm
+        ? ` | Actual OUT ${actualOutHhmm}Z${actualOffHhmm ? ` / OFF ${actualOffHhmm}Z` : ''}`
+        : '';
     const depClockTooltip = isSimPending
         ? 'SIM mode: schedule automatically locks to MSFS SimConnect Zulu + 30 min on cockpit spawn (click to change clock mode)'
-        : (focusedIdx === 0
-            ? (depTime.mode === 'REAL'
-                ? `Scheduled Leg 1 STD ${depDisplayHhmm}Z (Real UTC + 30 min buffer) - click to change clock mode`
-                : (depTime.mode === 'SIM'
-                    ? `Scheduled Leg 1 STD ${depDisplayHhmm}Z (Anchored to MSFS SimConnect UTC + 30 min) - click to change clock mode`
-                    : `Custom Leg 1 STD ${depDisplayHhmm}Z - click to edit`))
-            : `Scheduled Leg ${focusedIdx + 1} STD ${depDisplayHhmm}Z (Leg ${focusedIdx} STA + ${rotTurnMin} min turnaround) - click to inspect clock`);
+        : (hasSimbriefStdSource
+            ? `Scheduled Leg ${focusedIdx + 1} STD ${depDisplayHhmm}Z (SimBrief OFP)${actualDepTipSuffix} - click to inspect clock`
+            : (focusedIdx === 0
+                ? (depTime.mode === 'REAL'
+                    ? `Scheduled Leg 1 STD ${depDisplayHhmm}Z (Real UTC + 30 min buffer)${actualDepTipSuffix} - click to change clock mode`
+                    : (depTime.mode === 'SIM'
+                        ? `Scheduled Leg 1 STD ${depDisplayHhmm}Z (Anchored to MSFS SimConnect UTC + 30 min)${actualDepTipSuffix} - click to change clock mode`
+                        : `Custom Leg 1 STD ${depDisplayHhmm}Z${actualDepTipSuffix} - click to edit`))
+                : `Scheduled Leg ${focusedIdx + 1} STD ${depDisplayHhmm}Z (Leg ${focusedIdx} STA + ${rotTurnMin} min turnaround)${actualDepTipSuffix} - click to inspect clock`));
     const arrClockTooltip = isSimPending
         ? 'Arrival time locks automatically once MSFS SimConnect connects in cockpit - click to change clock mode'
-        : `Scheduled arrival ${arrDisplayStr || '--'}${focusedIdx > 0 ? ` (includes +${rotTurnMin}m turnaround)` : ''} | Clock mode: ${depTime.mode}${liveMismatch ? ' | WARNING: ' + liveMismatch.message : ''} - click to change departure clock`;
+        : `Scheduled arrival ${schedArrDisplayHhmm ? `${schedArrDisplayHhmm}Z` : (arrDisplayStr || '--')}${focusedIdx > 0 ? ` (includes +${rotTurnMin}m turnaround)` : ''}${actualInHhmm ? ` | Actual IN ${actualInHhmm}Z` : (livePunct && livePunct.est_gate_hhmm ? ` | Est. Gate ${livePunct.est_gate_hhmm}Z` : '')} | Clock mode: ${depTime.mode}${liveMismatch ? ' | WARNING: ' + liveMismatch.message : ''} - click to change departure clock`;
     const isS3TimeOpen = (window.dispatchActivePopover === 'state3-time');
 
     // 4. Open, Borderless Hero Airport Blocks (NO box-in-box borders around DEP / DEST!)
@@ -60516,10 +60650,71 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const depTimePair = !isSimPending
         ? formatAirportZuluLocalPairJS(depDisplayHhmm, activeLeg.dep_icao, activeLeg.dep_lon)
         : null;
-    const arrUtcHhmm = (legSched && legSched.arrHhmm) ? legSched.arrHhmm : '';
+    const arrUtcHhmm = schedArrDisplayHhmm || ((legSched && legSched.arrHhmm) ? legSched.arrHhmm : '');
     const arrTimePair = !isSimPending
         ? formatAirportZuluLocalPairJS(arrUtcHhmm, activeLeg.arr_icao, activeLeg.arr_lon)
         : null;
+
+    // v2.0.1: Actual Block-to-Block sub-line under Scheduled DEP (OUT / OFF) & Scheduled ARR (EST / IN)
+    let actualOutSubHtml = '';
+    if (!isSimPending && actualOutHhmm) {
+        const outMinVal = _parseHhmmMinLocal(actualOutHhmm);
+        const outDelta = _circMinDiffLocal(outMinVal, schedDepMinVal);
+        const outToneCls = (outDelta != null && outDelta > 10)
+            ? 'text-[#F59E0B]'
+            : ((outDelta != null && outDelta < -2) ? 'text-[#38BDF8]' : 'text-[#10B981]');
+        const outDeltaTxt = (outDelta == null)
+            ? ''
+            : (outDelta === 0 ? 'ON TIME' : `${outDelta > 0 ? '+' : ''}${outDelta}m`);
+        const offSuffix = actualOffHhmm ? `<span class="text-[#64748B] font-semibold">· OFF ${escapeHtml(actualOffHhmm)}Z</span>` : '';
+        actualOutSubHtml = `
+            <div id="dispatch-boarding-actual-out-line"
+                 data-sx-tip="Actual block-off (pushback) ${escapeHtml(actualOutHhmm)}Z vs Scheduled STD ${escapeHtml(depDisplayHhmm)}Z${actualOffHhmm ? ` · Takeoff ${escapeHtml(actualOffHhmm)}Z` : ''}"
+                 class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold tabular-nums leading-none mt-0.5 select-none">
+                <span class="uppercase tracking-wider text-[#64748B]">OUT</span>
+                <span class="${outToneCls}">${escapeHtml(actualOutHhmm)}Z</span>
+                ${outDeltaTxt ? `<span class="${outToneCls} text-[10px]">(${escapeHtml(outDeltaTxt)})</span>` : ''}
+                ${offSuffix}
+            </div>`;
+    }
+
+    let actualArrSubHtml = '';
+    const activeFltIdxForArr = (liveClockState && typeof liveClockState.active_flight_leg_index === 'number')
+        ? liveClockState.active_flight_leg_index
+        : 0;
+    const schedArrMinVal = _parseHhmmMinLocal(arrUtcHhmm);
+    if (!isSimPending && actualInHhmm) {
+        const inMinVal = _parseHhmmMinLocal(actualInHhmm);
+        const inDelta = _circMinDiffLocal(inMinVal, schedArrMinVal);
+        const inToneCls = (inDelta != null && inDelta > 15)
+            ? 'text-[#F59E0B]'
+            : ((inDelta != null && inDelta < -2) ? 'text-[#38BDF8]' : 'text-[#10B981]');
+        const inDeltaTxt = (inDelta == null) ? '' : (inDelta === 0 ? 'ON TIME' : `${inDelta > 0 ? '+' : ''}${inDelta}m`);
+        actualArrSubHtml = `
+            <div id="dispatch-boarding-actual-arr-line"
+                 data-sx-tip="Actual gate arrival (IN) ${escapeHtml(actualInHhmm)}Z vs Scheduled STA ${escapeHtml(arrUtcHhmm)}Z"
+                 class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold tabular-nums leading-none mt-0.5 select-none">
+                <span class="uppercase tracking-wider text-[#64748B]">IN</span>
+                <span class="${inToneCls}">${escapeHtml(actualInHhmm)}Z</span>
+                ${inDeltaTxt ? `<span class="${inToneCls} text-[10px]">(${escapeHtml(inDeltaTxt)})</span>` : ''}
+            </div>`;
+    } else if (!isSimPending && focusedIdx === activeFltIdxForArr && actualOutHhmm && livePunct && livePunct.est_gate_hhmm) {
+        const estHhmm = String(livePunct.est_gate_hhmm).trim();
+        const estMinVal = _parseHhmmMinLocal(estHhmm);
+        const estDelta = _circMinDiffLocal(estMinVal, schedArrMinVal);
+        const estToneCls = (estDelta != null && estDelta > 15)
+            ? 'text-[#F59E0B]'
+            : ((estDelta != null && estDelta < -2) ? 'text-[#38BDF8]' : 'text-[#10B981]');
+        const estDeltaTxt = (estDelta == null) ? '' : (estDelta === 0 ? 'ON TIME' : `${estDelta > 0 ? '+' : ''}${estDelta}m`);
+        actualArrSubHtml = `
+            <div id="dispatch-boarding-actual-arr-line"
+                 data-sx-tip="Live estimated gate arrival ${escapeHtml(estHhmm)}Z vs Scheduled STA ${escapeHtml(arrUtcHhmm)}Z"
+                 class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold tabular-nums leading-none mt-0.5 select-none">
+                <span class="uppercase tracking-wider text-[#64748B]">EST</span>
+                <span class="${estToneCls}">${escapeHtml(estHhmm)}Z</span>
+                ${estDeltaTxt ? `<span class="${estToneCls} text-[10px]">(${escapeHtml(estDeltaTxt)})</span>` : ''}
+            </div>`;
+    }
 
     const depTimeUnderHtml = `
         <button type="button"
@@ -60532,6 +60727,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 ? `<span class="text-[15px] font-mono font-bold tabular-nums tracking-tight text-amber-400">SIM +30M</span>`
                 : buildUnifiedZuluLocalTimeSpanHtmlJS(depTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
         </button>
+        ${actualOutSubHtml}
     `;
     const mismatchMiniBadgeHtml = liveMismatch
         ? `<span id="dispatch-boarding-clock-mismatch-badge" class="ml-1.5 px-1.5 py-[1px] rounded-[3px] bg-[#D97706] border-0 text-[#FFFFFF] text-[9.5px] font-mono font-extrabold uppercase shrink-0" title="${escapeHtml(liveMismatch.message || 'Sim clock mismatch')}">SYNC</span>`
@@ -60548,6 +60744,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 : buildUnifiedZuluLocalTimeSpanHtmlJS(arrTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
             ${mismatchMiniBadgeHtml}
         </button>
+        ${actualArrSubHtml}
     `;
 
     // 5. DEP & ARR Condition Pills (METAR + Solar NIGHT/SUNSET/SUNRISE + Cat B/C Challenging | zero center weather pill!)
@@ -60710,7 +60907,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
 
     const itineraryMetaEl = document.getElementById('dispatch-itinerary-summary-meta');
     if (itineraryMetaEl) {
-        itineraryMetaEl.innerHTML = `
+        const nextMetaHtml = `
             ${rotSummaryHtml}
             <button type="button"
                     id="dispatch-itinerary-clock-btn"
@@ -60720,6 +60917,10 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 ${escapeHtml(clockModeLabel)}
             </button>
         `;
+        if (itineraryMetaEl.dataset.sxHtmlSig !== nextMetaHtml) {
+            itineraryMetaEl.dataset.sxHtmlSig = nextMetaHtml;
+            itineraryMetaEl.innerHTML = nextMetaHtml;
+        }
     }
 
     const isFocusedLegCompleted = isDispatchRotationLegCompletedJS(focusedIdx, liveClockState, rot);
@@ -60841,11 +61042,18 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 contextText = 'Active';
             }
 
-            const showSyncBtn = Boolean(isFocusedLegActive && canSyncClockNow && liveMismatch && liveMismatch.can_sync_to_sim !== false);
-            const canReadyNow = Boolean(isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_ready_now !== false));
-            const canPause = Boolean(isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_pause !== false));
-            const showPauseOrResume = Boolean(isFocusedLegActive && (isOnBreak || canPause));
-            const showBack = Boolean(isFocusedLegReadOnly && actFlightIdx >= 0 && actFlightIdx < legs.length && !isDispatchRotationLegCompletedJS(actFlightIdx, liveClockState, rot));
+            const allLegsCompleted = Boolean(
+                legs.length > 0 && (
+                    (liveClockState && Number(liveClockState.total_legs || 0) > 0 && Number(liveClockState.completed_legs_count || 0) >= Number(liveClockState.total_legs))
+                    || legs.every((_, i) => isDispatchRotationLegCompletedJS(i, liveClockState, rot))
+                )
+            );
+            const showSyncBtn = Boolean(!allLegsCompleted && isFocusedLegActive && canSyncClockNow && liveMismatch && liveMismatch.can_sync_to_sim !== false);
+            const canReadyNow = Boolean(!allLegsCompleted && isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_ready_now !== false));
+            const canPause = Boolean(!allLegsCompleted && isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_pause !== false));
+            const canResumeNow = Boolean(!allLegsCompleted && isFocusedLegActive && isOnBreak && (!liveClockState || liveClockState.can_resume !== false));
+            const showPauseOrResume = Boolean(!allLegsCompleted && (canResumeNow || canPause));
+            const showBack = Boolean(!allLegsCompleted && isFocusedLegReadOnly && actFlightIdx >= 0 && actFlightIdx < legs.length && !isDispatchRotationLegCompletedJS(actFlightIdx, liveClockState, rot));
             const hasPrimaryOpsBtn = Boolean(showSyncBtn || canReadyNow || showPauseOrResume || showBack);
             // 15S: Show matching CANCEL button right next to PAUSE ROTATION whenever ops controls (or read-only leg view) are active
             const showDiscard = Boolean(legs.length > 0 && (hasPrimaryOpsBtn || isFocusedLegReadOnly));
@@ -60864,12 +61072,15 @@ function renderDispatchBoardingTray(renderOpts = null) {
             const pauseBtn = document.getElementById('dispatch-strip-pause-btn');
             if (pauseBtn) {
                 pauseBtn.classList.toggle('hidden', !showPauseOrResume);
+                const nextPauseTxt = isOnBreak ? 'RESUME ROTATION' : 'PAUSE ROTATION';
+                if (pauseBtn.dataset.sxRawText !== nextPauseTxt) {
+                    pauseBtn.dataset.sxRawText = nextPauseTxt;
+                    pauseBtn.textContent = nextPauseTxt;
+                }
                 if (isOnBreak) {
-                    pauseBtn.textContent = 'RESUME ROTATION';
                     pauseBtn.className = 'h-[26px] px-2.5 rounded-[4px] bg-[#D97706] hover:bg-[#B45309] text-[#FFFFFF] border border-[#D97706] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
                     pauseBtn.setAttribute('data-sx-tip', 'Resume rotation & compensate paused duration (zero delay penalty)');
                 } else {
-                    pauseBtn.textContent = 'PAUSE ROTATION';
                     pauseBtn.className = 'h-[26px] px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white border border-[#334155] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
                     pauseBtn.setAttribute('data-sx-tip', 'Pause rotation timers, freeze MSFS simulation, or save duty snapshot');
                 }
@@ -60879,13 +61090,16 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 const isRouteIsoOps = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
                 const restoreBusyOps = Boolean(window._dispatchIsolationBusy || (typeof _isSceneryMutationInProgress !== 'undefined' && _isSceneryMutationInProgress));
                 const simLockedOps = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
-                const cancelOpsDisabled = Boolean(restoreBusyOps || (isRouteIsoOps && simLockedOps));
+                const cancelOpsDisabled = Boolean(restoreBusyOps);
                 const cancelOpsTip = (isRouteIsoOps && simLockedOps)
-                    ? 'Close MSFS before cancelling an isolated rotation'
+                    ? 'Cancel current rotation (isolated sceneries will auto-restore when MSFS closes)'
                     : 'Cancel current rotation';
                 discBtn.classList.toggle('hidden', !showDiscard);
                 discBtn.disabled = cancelOpsDisabled;
-                discBtn.textContent = 'CANCEL';
+                if (discBtn.dataset.sxRawText !== 'CANCEL') {
+                    discBtn.dataset.sxRawText = 'CANCEL';
+                    discBtn.textContent = 'CANCEL';
+                }
                 discBtn.title = cancelOpsTip;
                 discBtn.setAttribute('data-sx-tip', cancelOpsTip);
             }
@@ -60903,25 +61117,38 @@ function renderDispatchBoardingTray(renderOpts = null) {
 
             const ctxEl = document.getElementById('dispatch-strip-context-text');
             if (ctxEl) {
-                ctxEl.textContent = contextText;
-                ctxEl.setAttribute('title', contextText);
+                if (ctxEl.dataset.sxRawText !== contextText) {
+                    ctxEl.dataset.sxRawText = contextText;
+                    ctxEl.textContent = contextText;
+                    ctxEl.setAttribute('title', contextText);
+                }
             }
             const simRateBadgeEl = document.getElementById('dispatch-live-simrate-badge');
             if (simRateBadgeEl) {
                 const liveSr = Number((livePunct && livePunct.active_sim_rate) || (liveClockState && liveClockState.active_sim_rate) || 1);
                 if (isFocusedLegActive && !isOnBreak && liveSr >= 2) {
                     const isX4 = liveSr >= 4;
-                    simRateBadgeEl.textContent = isX4 ? 'SIM x4' : 'SIM x2';
+                    const srTxt = isX4 ? 'SIM x4' : 'SIM x2';
+                    if (simRateBadgeEl.dataset.sxRawText !== srTxt) {
+                        simRateBadgeEl.dataset.sxRawText = srTxt;
+                        simRateBadgeEl.textContent = srTxt;
+                    }
                     simRateBadgeEl.className = `px-2 py-0.5 rounded-[4px] border border-[#334155] bg-[#1E293B] ${isX4 ? 'text-[#F59E0B]' : 'text-[#38BDF8]'} text-[10.5px] font-mono font-extrabold uppercase whitespace-nowrap shrink-0 cursor-default`;
                     simRateBadgeEl.setAttribute('data-sx-tip', `Active time compression (${isX4 ? '4x max ceiling' : '2x'}) | schedule auto-compensated with zero score penalty`);
                 } else {
-                    simRateBadgeEl.textContent = '';
+                    if (simRateBadgeEl.dataset.sxRawText !== '') {
+                        simRateBadgeEl.dataset.sxRawText = '';
+                        simRateBadgeEl.textContent = '';
+                    }
                     simRateBadgeEl.className = 'hidden';
                 }
             }
             const badgeEl = document.getElementById('dispatch-live-punctuality-badge');
             if (badgeEl) {
-                badgeEl.textContent = pLabel;
+                if (badgeEl.dataset.sxRawText !== pLabel) {
+                    badgeEl.dataset.sxRawText = pLabel;
+                    badgeEl.textContent = pLabel;
+                }
                 badgeEl.className = `px-2 py-0.5 rounded-[4px] ${pCls} text-[10.5px] font-mono font-extrabold uppercase whitespace-nowrap shrink-0 cursor-default`;
                 badgeEl.setAttribute('data-sx-tip', pTip);
             }
@@ -61466,10 +61693,16 @@ function renderDispatchBoardingTray(renderOpts = null) {
             if (prevFleetKey !== fleetIdentityKey) {
                 window._dispatchDeferredFleetIdentityRefresh = true;
             }
-            existingRouteRow.innerHTML = routeScheduleInnerHtml;
+            if (existingRouteRow.dataset.sxHtmlSig !== routeScheduleInnerHtml) {
+                existingRouteRow.dataset.sxHtmlSig = routeScheduleInnerHtml;
+                existingRouteRow.innerHTML = routeScheduleInnerHtml;
+            }
         } else if (prevFleetKey === fleetIdentityKey) {
             // Preserve Row 1 (#dispatch-row-fleet-identity & #dispatch-registration-select) completely untouched!
-            existingRouteRow.innerHTML = routeScheduleInnerHtml;
+            if (existingRouteRow.dataset.sxHtmlSig !== routeScheduleInnerHtml) {
+                existingRouteRow.dataset.sxHtmlSig = routeScheduleInnerHtml;
+                existingRouteRow.innerHTML = routeScheduleInnerHtml;
+            }
         } else {
             // Fleet identity genuinely changed and dropdown is not actively open: swap Row 1 cleanly
             const tmpWrap = document.createElement('div');
@@ -61477,7 +61710,10 @@ function renderDispatchBoardingTray(renderOpts = null) {
             const newFleetRow = tmpWrap.firstElementChild;
             if (newFleetRow && typeof existingFleetRow.replaceWith === 'function') {
                 existingFleetRow.replaceWith(newFleetRow);
-                existingRouteRow.innerHTML = routeScheduleInnerHtml;
+                if (existingRouteRow.dataset.sxHtmlSig !== routeScheduleInnerHtml) {
+                    existingRouteRow.dataset.sxHtmlSig = routeScheduleInnerHtml;
+                    existingRouteRow.innerHTML = routeScheduleInnerHtml;
+                }
             } else {
                 trayEl.innerHTML = `
                     ${fleetIdentityRowHtml}
@@ -61486,6 +61722,8 @@ function renderDispatchBoardingTray(renderOpts = null) {
                         ${routeScheduleInnerHtml}
                     </div>
                 `;
+                const newRR = trayEl.querySelector('#dispatch-row-route-schedule');
+                if (newRR) newRR.dataset.sxHtmlSig = routeScheduleInnerHtml;
             }
             if (trayEl.dataset) trayEl.dataset.fleetIdentityKey = fleetIdentityKey;
             window._dispatchDeferredFleetIdentityRefresh = false;
@@ -61499,6 +61737,8 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 ${routeScheduleInnerHtml}
             </div>
         `;
+        const initRR = trayEl.querySelector('#dispatch-row-route-schedule');
+        if (initRR) initRR.dataset.sxHtmlSig = routeScheduleInnerHtml;
         if (trayEl.dataset) trayEl.dataset.fleetIdentityKey = fleetIdentityKey;
         window._dispatchDeferredFleetIdentityRefresh = false;
     }
@@ -61517,17 +61757,23 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const state3StatusSlot = document.getElementById('dispatch-state3-footer-status');
     const state3ActionsSlot = document.getElementById('dispatch-state3-footer-actions');
     if (state3StatusSlot) {
-        state3StatusSlot.innerHTML = isolationLeftStatusHtml;
+        if (state3StatusSlot.dataset.sxHtmlSig !== isolationLeftStatusHtml) {
+            state3StatusSlot.dataset.sxHtmlSig = isolationLeftStatusHtml;
+            state3StatusSlot.innerHTML = isolationLeftStatusHtml;
+        }
         state3StatusSlot.classList.remove('hidden');
         state3StatusSlot.classList.add('flex');
     }
     if (state3ActionsSlot) {
         if (isFocusedLegReadOnly) {
-            state3ActionsSlot.innerHTML = '';
+            if (state3ActionsSlot.dataset.sxHtmlSig !== '') {
+                state3ActionsSlot.dataset.sxHtmlSig = '';
+                state3ActionsSlot.innerHTML = '';
+            }
             state3ActionsSlot.classList.add('hidden');
             state3ActionsSlot.classList.remove('flex');
         } else {
-            state3ActionsSlot.innerHTML = `
+            const nextFooterActionsHtml = `
                 ${(window._gateFinderBridgeState && window._gateFinderBridgeState.detected) ? `
                 <button type="button"
                         id="dispatch-btn-launch-gatefinder"
@@ -61541,6 +61787,10 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 ${simbriefActionsHtml}
                 ${optimizeActionsHtml}
             `;
+            if (state3ActionsSlot.dataset.sxHtmlSig !== nextFooterActionsHtml) {
+                state3ActionsSlot.dataset.sxHtmlSig = nextFooterActionsHtml;
+                state3ActionsSlot.innerHTML = nextFooterActionsHtml;
+            }
             state3ActionsSlot.classList.remove('hidden');
             state3ActionsSlot.classList.add('flex');
         }
@@ -65399,12 +65649,6 @@ function openCancelRotationConfirmModal(event = null) {
     const restoreBusy = Boolean(window._dispatchIsolationBusy || (typeof _isSceneryMutationInProgress !== 'undefined' && _isSceneryMutationInProgress));
     const simLocked = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
     if (restoreBusy) return;
-    if (isRouteIso && simLocked) {
-        if (typeof showToast === 'function') {
-            showToast('MSFS is running | close MSFS before cancelling an isolated rotation.', 'warning');
-        }
-        return;
-    }
 
     const rot = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
     if (!rot || !Array.isArray(rot.legs) || rot.legs.length === 0) {
@@ -65462,6 +65706,13 @@ function openCancelRotationConfirmModal(event = null) {
     }
     if (isoEl) {
         isoEl.classList.toggle('hidden', !isRouteIso);
+        if (isRouteIso) {
+            if (simLocked) {
+                isoEl.innerHTML = '<strong class="text-[#F59E0B] font-semibold">MSFS Running:</strong> This rotation will be cancelled now. Active scenery isolation stays safe while MSFS runs and will automatically restore as soon as MSFS closes.';
+            } else {
+                isoEl.innerHTML = '<strong class="text-[#F59E0B] font-semibold">Scenery Isolation:</strong> Active Route Scenery Isolation will also be restored to your full library.';
+            }
+        }
     }
 
     if (backdropEl && modalEl) {
@@ -65493,12 +65744,8 @@ async function confirmCancelRotationModalJS(event = null) {
 
     const isRouteIso = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
     const simLocked = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
-    if (isRouteIso && simLocked) {
-        if (typeof showToast === 'function') {
-            showToast('MSFS is running | close MSFS before cancelling an isolated rotation.', 'warning');
-        }
-        return false;
-    }
+    const restoreBusy = Boolean(window._dispatchIsolationBusy || (typeof _isSceneryMutationInProgress !== 'undefined' && _isSceneryMutationInProgress));
+    if (restoreBusy) return false;
 
     const rotBefore = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
     const liveBefore = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
@@ -65517,8 +65764,8 @@ async function confirmCancelRotationModalJS(event = null) {
         clearDispatchSelectionPersistenceJS();
     }
 
-    // 2. Restore Route Scenery Isolation if active (via unified 16F auto-restore helper)
-    if (isRouteIso) {
+    // 2. Restore Route Scenery Isolation if active & MSFS is NOT running (when MSFS runs, backend armed pending_auto_restore)
+    if (isRouteIso && !simLocked) {
         try {
             if (typeof ensureCleanUnisolatedStateIfNeeded === 'function') {
                 ensureCleanUnisolatedStateIfNeeded('cancel_rotation', { silentToast: true, skipTrayRender: true, skipMapRefresh: true });
@@ -65601,12 +65848,13 @@ async function confirmCancelRotationModalJS(event = null) {
     }
 
     if (typeof showToast === 'function') {
+        const deferredIsoSuffix = (isRouteIso && simLocked) ? ' Isolated sceneries will auto-restore when MSFS closes.' : '';
         if (completedBefore > 0 && totalBefore > 1 && completedBefore < totalBefore) {
-            showToast(`Rotation ended early (${completedBefore}/${totalBefore} legs preserved in Pilot Hub).`, 'info');
+            showToast(`Rotation ended early (${completedBefore}/${totalBefore} legs preserved in Pilot Hub).${deferredIsoSuffix}`, 'info');
         } else if (completedBefore > 0) {
-            showToast('Rotation closed | flown legs preserved in Pilot Hub.', 'info');
+            showToast(`Rotation closed | flown legs preserved in Pilot Hub.${deferredIsoSuffix}`, 'info');
         } else {
-            showToast('Rotation cancelled.', 'info');
+            showToast(deferredIsoSuffix ? 'Rotation cancelled | isolated sceneries will auto-restore when MSFS closes.' : 'Rotation cancelled.', 'info');
         }
     }
     return true;
@@ -65837,27 +66085,36 @@ function syncFloatingRotationWidgetUI() {
     }
 
     const stTextEl = document.getElementById('scx-float-rot-status-text');
-    if (stTextEl) stTextEl.textContent = statusText;
+    if (stTextEl && stTextEl.dataset.sxRawText !== statusText) {
+        stTextEl.dataset.sxRawText = statusText;
+        stTextEl.textContent = statusText;
+    }
     const pBadgeEl = document.getElementById('scx-float-rot-punct-badge');
     if (pBadgeEl) {
-        pBadgeEl.textContent = pLabel;
+        if (pBadgeEl.dataset.sxRawText !== pLabel) {
+            pBadgeEl.dataset.sxRawText = pLabel;
+            pBadgeEl.textContent = pLabel;
+        }
         pBadgeEl.className = `px-2 py-[3px] rounded-[4px] border-0 font-mono text-[11px] font-extrabold uppercase shrink-0 ${pCls}`;
     }
 
-    // Cancel button state (unified with DISPATCH Cancel modal + MSFS lock safety)
+    // Cancel button state (always enabled unless disk restore busy; MSFS running defers scenery auto-restore cleanly)
     const clearBtn = document.getElementById('scx-float-rot-clear-btn');
     if (clearBtn) {
         const isRouteIso = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
         const restoreBusy = Boolean(window._dispatchIsolationBusy || (typeof _isSceneryMutationInProgress !== 'undefined' && _isSceneryMutationInProgress));
         const simLocked = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
-        const disabled = Boolean(restoreBusy || (isRouteIso && simLocked));
-        const tipTxt = disabled
-            ? 'Close MSFS before cancelling an isolated rotation'
+        const disabled = Boolean(restoreBusy);
+        const tipTxt = (isRouteIso && simLocked)
+            ? 'Cancel current rotation (isolated sceneries will auto-restore when MSFS closes)'
             : 'Cancel current rotation';
 
         clearBtn.disabled = disabled;
         clearBtn.classList.remove('is-armed');
-        clearBtn.textContent = 'CANCEL';
+        if (clearBtn.dataset.sxRawText !== 'CANCEL') {
+            clearBtn.dataset.sxRawText = 'CANCEL';
+            clearBtn.textContent = 'CANCEL';
+        }
         clearBtn.title = tipTxt;
         clearBtn.setAttribute('data-sx-tip', tipTxt);
     }
@@ -67273,6 +67530,7 @@ function buildActiveRotationRemoteSnapshotJS() {
         livery_selcal: liverySelcal,
         time_mode: String(depTime.mode || 'REAL'),
         custom_hhmm: String((window.dispatchDepartureTimeState && window.dispatchDepartureTimeState.custom_hhmm) || ''),
+        user_pinned_real_clock: Boolean(window.dispatchDepartureTimeState && window.dispatchDepartureTimeState.user_pinned_real_clock),
         turnaround_min: rotTurnMinSnap,
         schedule_anchored: isSchedAnchored,
         sim_clock_pending: isSimClockPending,
@@ -71978,11 +72236,70 @@ function _frSafeNum(val) {
     return Number.isFinite(n) ? n : null;
 }
 
+function getAircraftClearanceLimitsJS(aircraftIcao = '', aircraftTitle = '') {
+    const code = String(aircraftIcao || '').trim().toUpperCase();
+    const title = String(aircraftTitle || '').trim().toUpperCase();
+    const mk = (profile_key, tail_compressed_deg, tail_extended_deg, wingtip_bank_deg) => ({
+        profile_key,
+        tail_compressed_deg,
+        tail_extended_deg,
+        wingtip_bank_deg,
+    });
+    const sw = (...pfxs) => pfxs.some(p => code.startsWith(p));
+    const has = (...kws) => kws.some(k => title.includes(k));
+
+    // Airbus A320 family (stretched A321 first, then A318/A319, then A320)
+    if (sw('A321', 'A21N') || has('A321', '321NEO')) return mk('A321', 9.7, 11.3, 10.0);
+    if (sw('A318', 'A319', 'A19N') || has('A318', 'A319')) return mk('A319', 13.8, 15.5, 11.5);
+    if (sw('A320', 'A20N') || has('A320', '320NEO')) return mk('A320', 11.7, 13.4, 10.0);
+
+    // Boeing 737 family
+    if (sw('B739', 'B39M', 'B3XM') || has('737-900', '737-9', '739', 'MAX 9', 'MAX9', 'MAX 10', 'MAX10')) return mk('B739', 10.0, 11.5, 9.5);
+    if (sw('B738', 'B38M') || has('737-800', '737-8', '738', 'MAX 8', 'MAX8')) return mk('B738', 11.0, 12.5, 9.5);
+    if (sw('B736', 'B737', 'B37M') || has('737-600', '737-700', '737-7', '736', '737-500', 'MAX 7', 'MAX7')) return mk('B737', 14.5, 16.2, 10.0);
+    if (sw('B73', 'B37', 'B38', 'B39') || has('737')) return mk('B737_GEN', 11.5, 13.0, 9.5);
+
+    // Airbus Widebodies
+    if (sw('A35K') || has('A350-1000', '350-1000')) return mk('A35K', 10.3, 11.8, 10.5);
+    if (sw('A35', 'A359') || has('A350')) return mk('A359', 12.0, 13.5, 10.5);
+    if (sw('A333', 'A339') || has('A330-300', 'A330-900', '330-300', '330-900')) return mk('A333', 11.4, 12.9, 10.0);
+    if (sw('A33', 'A332', 'A338') || has('A330')) return mk('A332', 12.8, 14.3, 10.0);
+    if (sw('A346') || has('A340-600', '340-600')) return mk('A346', 10.2, 11.6, 10.0);
+    if (sw('A34') || has('A340')) return mk('A340', 11.5, 13.0, 10.0);
+    if (sw('A38') || has('A380')) return mk('A388', 11.8, 13.3, 10.0);
+    if (sw('A30', 'A310') || has('A300', 'A310')) return mk('A300', 12.5, 14.0, 10.5);
+
+    // Boeing Widebodies & 757
+    if (sw('B77W', 'B773', 'B779') || has('777-300', '777W', '777-9')) return mk('B77W', 10.2, 11.6, 10.0);
+    if (sw('B77') || has('777')) return mk('B772', 12.2, 13.7, 10.0);
+    if (sw('B78X') || has('787-10')) return mk('B78X', 9.8, 11.2, 10.0);
+    if (sw('B789') || has('787-9')) return mk('B789', 10.6, 12.1, 10.0);
+    if (sw('B78') || has('787')) return mk('B788', 12.0, 13.5, 10.0);
+    if (sw('B748') || has('747-8')) return mk('B748', 10.8, 12.2, 9.5);
+    if (sw('B74') || has('747')) return mk('B744', 11.5, 13.0, 9.5);
+    if (sw('B753') || has('757-300')) return mk('B753', 10.0, 11.5, 10.5);
+    if (sw('B75') || has('757')) return mk('B752', 12.5, 14.0, 10.5);
+    if (sw('B763', 'B764') || has('767-300', '767-400')) return mk('B763', 11.2, 12.7, 10.0);
+    if (sw('B76') || has('767')) return mk('B762', 12.8, 14.3, 10.0);
+
+    // McDonnell Douglas & Regional / Turboprop
+    if (sw('MD11', 'MD8', 'MD9', 'B712') || has('MD-11', 'MD11', 'MD-8', 'MD8', '717')) return mk('MD', 10.8, 12.3, 11.0);
+    if (sw('CRJ9', 'CRJX') || has('CRJ900', 'CRJ-900', 'CRJ1000')) return mk('CRJ9', 10.5, 12.0, 11.5);
+    if (sw('AT4', 'AT7', 'DH8', 'DHC', 'SF3', 'JS4', 'B19', 'PC12', 'TBM', 'C208') || has('ATR', 'DASH', 'Q400', 'TBM', 'CARAVAN')) return mk('TURBOPROP', 13.0, 14.8, 12.0);
+    if (sw('CRJ', 'E17', 'E19', 'E75', 'E90', 'BCS', 'A22', 'F70', 'F10', 'RJ', 'B46')) return mk('REGIONAL', 12.2, 13.8, 11.5);
+    if (has('FENIX')) return mk('A320', 11.7, 13.4, 10.0);
+    return mk('DEFAULT', 11.5, 13.2, 10.5);
+}
+
 function detectFlightStructuralIncidentsJS(fl, details = null) {
     const f = (fl && typeof fl === 'object') ? fl : {};
     const d = (details && typeof details === 'object') ? details : {};
-    if (Array.isArray(d.incidents) && d.incidents.length > 0) {
-        return d.incidents;
+    const isV2Cal = Boolean(d.tail_strike_calibration_v2 || f.tail_strike_calibration_v2 || d.tail_strike_limit_deg != null);
+    if (Array.isArray(d.incidents)) {
+        const hasLegacyTsWs = !isV2Cal && d.incidents.some(i => i && (i.code === 'TAIL_STRIKE' || i.code === 'WINGTIP_POD_SCRAPE'));
+        if (!hasLegacyTsWs && (d.incidents.length > 0 || isV2Cal)) {
+            return d.incidents;
+        }
     }
     const pick = (...keys) => {
         for (const k of keys) {
@@ -71997,6 +72314,7 @@ function detectFlightStructuralIncidentsJS(fl, details = null) {
     const tdG = _frSafeNum(pick('touchdown_g'));
     const tdPitch = _frSafeNum(pick('touchdown_pitch_deg'));
     const toPitch = _frSafeNum(pick('takeoff_max_pitch_low_agl_deg'));
+    const toGroundPitch = _frSafeNum(pick('takeoff_max_pitch_on_ground_deg'));
     const tdBank = _frSafeNum(pick('touchdown_bank_deg'));
     const clM = _frSafeNum(pick('centerline_m', 'centerline_offset_m'));
     const rollClM = _frSafeNum(pick('rollout_max_centerline_m'));
@@ -72014,16 +72332,86 @@ function detectFlightStructuralIncidentsJS(fl, details = null) {
         incidents.push({ code: 'HARD_LANDING_INSPECTION', label: 'HARD LANDING INSPECTION', severity: 'warning', detail: `${mTxt} heavy impact (mandatory maintenance gear inspection)` });
     }
 
-    const lowPitches = [tdPitch, toPitch].filter(v => v !== null);
-    const maxLowPitch = lowPitches.length ? Math.max(...lowPitches) : null;
-    if (Boolean(pick('tail_strike_detected')) || (maxLowPitch !== null && maxLowPitch >= 9.5)) {
-        const pTxt = maxLowPitch !== null ? `${maxLowPitch.toFixed(1)}\u00b0 nose-up` : 'excessive nose-up attitude';
-        incidents.push({ code: 'TAIL_STRIKE', label: 'TAIL STRIKE', severity: 'critical', detail: `${pTxt} near surface exceeded tail clearance limit` });
+    // v2.0.1: Calibrated airframe-specific tail-strike & wingtip geometry
+    const acIcao = String(pick('aircraft_icao') || '').trim().toUpperCase();
+    const acTitle = String(pick('aircraft_title') || '').trim();
+    const limits = getAircraftClearanceLimitsJS(acIcao, acTitle);
+    const limComp = limits.tail_compressed_deg;
+    const limExt = limits.tail_extended_deg;
+    const limBank = limits.wingtip_bank_deg;
+    const profKey = limits.profile_key || 'DEFAULT';
+
+    const tailFlag = Boolean(pick('tail_strike_detected'));
+    const wingFlag = Boolean(pick('wingtip_scrape_detected'));
+    const storedTsPhase = String(pick('tail_strike_phase') || '').trim().toUpperCase();
+    const storedTsPitch = _frSafeNum(pick('tail_strike_pitch_deg'));
+    const storedTsLimit = _frSafeNum(pick('tail_strike_limit_deg'));
+
+    const tsCandidates = [];
+    if (tdPitch !== null && tdPitch >= limComp) tsCandidates.push({ margin: tdPitch - limComp, phase: 'LANDING', pitch: tdPitch, limit: limComp });
+    if (toGroundPitch !== null && toGroundPitch >= limComp) tsCandidates.push({ margin: toGroundPitch - limComp, phase: 'TAKEOFF', pitch: toGroundPitch, limit: limComp });
+    else if (toPitch !== null && toPitch >= limExt) tsCandidates.push({ margin: toPitch - limExt, phase: 'TAKEOFF', pitch: toPitch, limit: limExt });
+
+    let tsTriggered = false;
+    let tsPhase = '';
+    let tsPitch = null;
+    let tsLimit = null;
+
+    if (isV2Cal && tailFlag) {
+        tsTriggered = true;
+        if (storedTsPitch !== null && storedTsLimit !== null) {
+            tsPhase = storedTsPhase || ((tdPitch !== null && tdPitch >= limComp) ? 'LANDING' : 'TAKEOFF');
+            tsPitch = storedTsPitch;
+            tsLimit = storedTsLimit;
+        } else if (tsCandidates.length) {
+            tsCandidates.sort((a, b) => b.margin - a.margin);
+            tsPhase = tsCandidates[0].phase;
+            tsPitch = tsCandidates[0].pitch;
+            tsLimit = tsCandidates[0].limit;
+        } else {
+            tsPhase = storedTsPhase;
+            tsPitch = storedTsPitch !== null ? storedTsPitch : (tdPitch !== null ? tdPitch : toPitch);
+            tsLimit = storedTsLimit !== null ? storedTsLimit : limComp;
+        }
+    } else if (tsCandidates.length) {
+        tsTriggered = true;
+        tsCandidates.sort((a, b) => b.margin - a.margin);
+        tsPhase = tsCandidates[0].phase;
+        tsPitch = tsCandidates[0].pitch;
+        tsLimit = tsCandidates[0].limit;
+    } else if (tailFlag && !isV2Cal && tdPitch === null && toPitch === null && toGroundPitch === null) {
+        tsTriggered = true;
+        tsPhase = storedTsPhase;
+        tsLimit = limComp;
     }
 
-    if (Boolean(pick('wingtip_scrape_detected')) || (tdBank !== null && Math.abs(tdBank) >= 8.0)) {
+    if (tsTriggered) {
+        const pTxt = tsPitch !== null ? `${tsPitch.toFixed(1)}\u00b0 nose-up` : 'excessive nose-up attitude';
+        const phaseTxt = tsPhase === 'TAKEOFF' ? 'during takeoff rotation' : (tsPhase === 'LANDING' ? 'at touchdown' : 'near surface');
+        const limLbl = tsLimit !== null ? (profKey !== 'DEFAULT' ? ` (${profKey} limit ${tsLimit.toFixed(1)}\u00b0)` : ` (limit ${tsLimit.toFixed(1)}\u00b0)`) : '';
+        incidents.push({
+            code: 'TAIL_STRIKE',
+            label: 'TAIL STRIKE',
+            severity: 'critical',
+            phase: tsPhase,
+            pitch_deg: tsPitch !== null ? Number(tsPitch.toFixed(1)) : null,
+            limit_deg: tsLimit !== null ? Number(tsLimit.toFixed(1)) : null,
+            profile: profKey,
+            detail: `${pTxt} ${phaseTxt} exceeded tail clearance${limLbl}`,
+        });
+    }
+
+    const bankExceeds = (tdBank !== null && Math.abs(tdBank) >= limBank);
+    if (bankExceeds || (isV2Cal && wingFlag) || (wingFlag && !isV2Cal && tdBank === null)) {
         const bTxt = tdBank !== null ? `${Math.abs(tdBank).toFixed(1)}\u00b0 bank` : 'excessive bank';
-        incidents.push({ code: 'WINGTIP_POD_SCRAPE', label: 'WINGTIP / POD SCRAPE', severity: 'critical', detail: `${bTxt} at touchdown risked nacelle / wingtip contact` });
+        incidents.push({
+            code: 'WINGTIP_POD_SCRAPE',
+            label: 'WINGTIP / POD SCRAPE',
+            severity: 'critical',
+            bank_deg: tdBank !== null ? Number(Math.abs(tdBank).toFixed(1)) : null,
+            limit_deg: Number(limBank.toFixed(1)),
+            detail: `${bTxt} at touchdown risked nacelle / wingtip contact (limit ${limBank.toFixed(1)}\u00b0)`,
+        });
     }
 
     const clVals = [rollClM, clM].filter(v => v !== null);
@@ -72042,7 +72430,12 @@ window.detectFlightStructuralIncidentsJS = detectFlightStructuralIncidentsJS;
 function generateFoqaDebriefJS(fl, details = null) {
     const f = (fl && typeof fl === 'object') ? fl : {};
     const d = (details && typeof details === 'object') ? details : {};
-    if (d.foqa_debrief && typeof d.foqa_debrief === 'object' && d.foqa_debrief.narrative) {
+    const _isV2Cal = Boolean(d.tail_strike_calibration_v2 || f.tail_strike_calibration_v2 || d.tail_strike_limit_deg != null);
+    const _cachedIncs = (d.foqa_debrief && Array.isArray(d.foqa_debrief.incidents))
+        ? d.foqa_debrief.incidents
+        : (Array.isArray(d.incidents) ? d.incidents : []);
+    const _hasLegacyTsWs = !_isV2Cal && _cachedIncs.some(i => i && (i.code === 'TAIL_STRIKE' || i.code === 'WINGTIP_POD_SCRAPE'));
+    if (!_hasLegacyTsWs && d.foqa_debrief && typeof d.foqa_debrief === 'object' && d.foqa_debrief.narrative) {
         const _em = String.fromCharCode(8212);
         const _cleanNarr = String(d.foqa_debrief.narrative).split(` ${_em} `).join('; ').split(_em).join(', ');
         const _rawIncs = Array.isArray(d.foqa_debrief.incidents) ? d.foqa_debrief.incidents : detectFlightStructuralIncidentsJS(f, d);
@@ -72068,9 +72461,11 @@ function generateFoqaDebriefJS(fl, details = null) {
     const incMap = {};
     incidents.forEach(i => { incMap[i.code] = i; });
 
-    const arrIcao = String(pick('arr_icao') || 'destination').trim().toUpperCase();
+    const rawArrIcao = String(pick('arr_icao') || '').trim().toUpperCase();
+    const arrIcao = (rawArrIcao && rawArrIcao !== 'DESTINATION') ? rawArrIcao : 'the arrival airport';
     const tdFpm = _frSafeNum(pick('touchdown_fpm'));
-    const absFpm = tdFpm !== null ? Math.abs(tdFpm) : null;
+    const hasTdTelem = (tdFpm !== null && tdFpm < 0);
+    const absFpm = hasTdTelem ? Math.abs(tdFpm) : null;
     const tdG = _frSafeNum(pick('touchdown_g'));
     const clM = _frSafeNum(pick('centerline_m', 'centerline_offset_m'));
     const rollClM = _frSafeNum(pick('rollout_max_centerline_m'));
@@ -72099,8 +72494,20 @@ function generateFoqaDebriefJS(fl, details = null) {
         sentences.push(`Touchdown at ${vTxt} into ${arrIcao} pushed the main gear past hard-landing limits; maintenance will be pulling the bird off the line for a mandatory gear inspection.`);
     } else if (incMap.TAIL_STRIKE) {
         primaryCode = 'TAIL_STRIKE';
-        const pTxt = tdPitch !== null ? ` (${tdPitch.toFixed(1)}\u00b0 nose-up)` : '';
-        sentences.push(`Excessive pitch attitude${pTxt} near the runway triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service.`);
+        const tsInc = incMap.TAIL_STRIKE;
+        const tsPitch = _frSafeNum(tsInc.pitch_deg);
+        const tsLimit = _frSafeNum(tsInc.limit_deg);
+        const tsPhase = String(tsInc.phase || '').trim().toUpperCase();
+        const pTxt = (tsPitch !== null && tsLimit !== null)
+            ? ` (${tsPitch.toFixed(1)}\u00b0 nose-up vs ${tsLimit.toFixed(1)}\u00b0 limit)`
+            : (tsPitch !== null ? ` (${tsPitch.toFixed(1)}\u00b0 nose-up)` : '');
+        if (tsPhase === 'TAKEOFF') {
+            sentences.push(`Excessive pitch attitude during takeoff rotation${pTxt} triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service.`);
+        } else if (tsPhase === 'LANDING') {
+            sentences.push(`Excessive pitch attitude at touchdown into ${arrIcao}${pTxt} triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service.`);
+        } else {
+            sentences.push(`Excessive pitch attitude${pTxt} near the runway triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service.`);
+        }
     } else if (incMap.WINGTIP_POD_SCRAPE) {
         primaryCode = 'WINGTIP_POD_SCRAPE';
         const bTxt = tdBank !== null ? `${Math.abs(tdBank).toFixed(1)}\u00b0 of bank` : 'excessive bank';
@@ -72113,6 +72520,14 @@ function generateFoqaDebriefJS(fl, details = null) {
         } else {
             sentences.push(`Rollout at ${arrIcao} exceeded available runway boundaries in a simulated runway excursion; review braking and touchdown point planning.`);
         }
+    } else if (diverted) {
+        if (absFpm !== null) {
+            const clPart = clM !== null ? ` (${clM.toFixed(1)}m off centerline)` : '';
+            const tdAdj = absFpm >= 250 ? 'firm' : 'controlled';
+            sentences.push(`Diverted to alternate ${arrIcao} with a ${tdAdj} -${Math.round(absFpm)} fpm touchdown${clPart} and safe rollout.`);
+        } else {
+            sentences.push(`Diverted to alternate ${arrIcao}; touchdown telemetry was not captured for approach grading.`);
+        }
     } else if (absFpm !== null && absFpm < 180 && !isUnstab && ['S', 'A', ''].includes(legGrade)) {
         const clPart = (clM !== null && clM <= 3.5) ? ` right on centerline (${clM.toFixed(1)}m)` : '';
         sentences.push(`Textbook stabilized approach into ${arrIcao} with a smooth -${Math.round(absFpm)} fpm touchdown${clPart}; passengers barely felt the wheels kiss the tarmac.`);
@@ -72122,7 +72537,7 @@ function generateFoqaDebriefJS(fl, details = null) {
         const clPart = clM !== null ? ` (${clM.toFixed(1)}m off centerline)` : '';
         sentences.push(`Composed arrival into ${arrIcao} with a solid -${Math.round(absFpm)} fpm touchdown${clPart} and controlled rollout.`);
     } else {
-        sentences.push(`Completed flight into ${arrIcao} logged cleanly in Pilot Hub.`);
+        sentences.push(`Flight into ${arrIcao} recorded without touchdown telemetry; approach and landing grading unavailable.`);
     }
 
     const otherIncs = incidents.filter(i => i.code !== primaryCode).map(i => i.label);
@@ -72144,6 +72559,10 @@ function generateFoqaDebriefJS(fl, details = null) {
     if (sentences.length < 3) {
         if (diverted) {
             sentences.push('Diverting to the alternate kept flight safety first despite the schedule disruption.');
+        } else if (absFpm === null) {
+            if (sentences.length < 2) {
+                sentences.push('Partial flight telemetry archived in Pilot Hub without landing rate confirmation.');
+            }
         } else if (delayMin !== null && delayMin > 15) {
             sentences.push(`Gate arrival ran +${Math.round(delayMin)} min behind schedule, leaving margin to tighten cruise or turnaround pacing.`);
         } else if (delayMin !== null && delayMin <= -5) {
@@ -72159,7 +72578,7 @@ function generateFoqaDebriefJS(fl, details = null) {
 
     const hasCrit = incidents.some(i => i.severity === 'critical');
     const hasWarn = incidents.some(i => i.severity === 'warning') || balkedList.length > 0 || isUnstab;
-    const severity = hasCrit ? 'critical' : (hasWarn ? 'warning' : ((['S', 'A'].includes(legGrade) && (absFpm === null || absFpm < 200)) ? 'emerald' : 'blue'));
+    const severity = hasCrit ? 'critical' : (hasWarn ? 'warning' : ((!diverted && absFpm !== null && ['S', 'A'].includes(legGrade) && absFpm < 200) ? 'emerald' : 'blue'));
     return { incidents, severity, narrative: sentences.slice(0, 3).join(' ') };
 }
 window.generateFoqaDebriefJS = generateFoqaDebriefJS;

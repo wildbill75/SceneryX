@@ -172,7 +172,7 @@ def sync_ui_versions(version_tag):
             f'<span class="typo-metadata text-[11px] font-mono font-medium text-[#64748B] leading-none mb-1" title="SceneryX {version_tag}">{version_tag}</span>',
             content
         )
-        short_badge = f"LITE {semver[:3]}" if is_lite else f"PRO {semver[:3]}"
+        short_badge = f"LITE {semver}" if is_lite else f"PRO {semver}"
         content = re.sub(
             r'<span id="sx-topbar-edition-badge"([^>]*)title="[^"]*">[^<]*</span>',
             f'<span id="sx-topbar-edition-badge"\\1title="SceneryX {version_tag}">{short_badge}</span>',

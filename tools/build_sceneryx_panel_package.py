@@ -2020,6 +2020,7 @@ if (typeof checkAutoload === "function") {
             e.preventDefault();
             e.stopPropagation();
         }
+        if (isBlackboxToggling) return;
         isBlackboxToggling = true;
         let btnRec = document.getElementById("blackbox-toggle-btn");
         let lblRec = document.getElementById("rec-btn-label");
@@ -2038,7 +2039,7 @@ if (typeof checkAutoload === "function") {
         let url = getApiBase() + "/blackbox/toggle";
         let xhr = new XMLHttpRequest();
         xhr.open("POST", url, true);
-        xhr.timeout = 6000;
+        xhr.timeout = 45000;
         xhr.onload = function () {
             isBlackboxToggling = false;
             pollTelemetry();
@@ -2200,7 +2201,7 @@ if (typeof checkAutoload === "function") {
 
         let btnRec = document.getElementById("blackbox-toggle-btn");
         if (btnRec) {
-            btnRec.onclick = onBlackboxClick;
+            btnRec.onclick = null;
             btnRec.addEventListener("click", onBlackboxClick);
         }
 

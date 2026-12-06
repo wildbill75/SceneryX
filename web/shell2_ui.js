@@ -241,8 +241,12 @@
 
         const badge = document.getElementById('sx-topbar-edition-badge');
         if (badge) {
-            badge.textContent = isLite ? 'LITE 2.0' : 'PRO 2.0';
-            badge.title = isLite ? 'SceneryX LITE_2.0.0' : 'SceneryX PRO_2.0.0';
+            const rawVer = String(badge.getAttribute('data-version') || badge.title || badge.textContent || '');
+            const semverMatch = rawVer.match(/(\d+\.\d+\.\d+)/);
+            const semver = semverMatch ? semverMatch[1] : '2.0.1';
+            const edPrefix = isLite ? 'LITE' : 'PRO';
+            badge.textContent = `${edPrefix} ${semver}`;
+            badge.title = `SceneryX ${edPrefix}_${semver}`;
         }
 
         const upgBtn = document.getElementById('sx-topbar-lite-upgrade-btn');

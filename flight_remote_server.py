@@ -1660,6 +1660,7 @@ def load_saved_rotation_hold(
         return {"has_saved_hold": False, "saved_hold": None, "summary": None}
 
     _hydrate_completed_legs_from_logbook_unlocked(saved, db_path=db_path_override)
+    _sanitize_unfinished_oooi_after_crash_unlocked(saved, reason="load_saved_hold")
     total = len(saved["legs"])
     completed = _count_completed_legs_unlocked(saved)
     if completed >= total:
@@ -2201,6 +2202,8 @@ def _reset_rotation_state_unlocked():
         "livery_selcal": "",
         "time_mode": "REAL",
         "custom_hhmm": "",
+        "user_pinned_real_clock": False,
+        "auto_synced_to_sim_hhmm": "",
         "turnaround_min": DEFAULT_TURNAROUND_MIN,
         "schedule_anchored": False,
         "sim_clock_pending": False,
@@ -2284,6 +2287,8 @@ def load_persisted_active_rotation_if_any(
 
     # Cross-check logbook.db before evaluating completed legs (immutable source of truth!)
     _hydrate_completed_legs_from_logbook_unlocked(saved, db_path=db_path_override)
+    # Mini-Batch 17B: Purge any stale unfinished mid-flight OOOI left over from a crash/restart
+    _sanitize_unfinished_oooi_after_crash_unlocked(saved, reason="startup_restore")
 
     total = len(saved["legs"])
     completed = _count_completed_legs_unlocked(saved)
@@ -2350,6 +2355,8 @@ def cleanup_active_rotation_on_exit(path_override: Optional[str] = None) -> Dict
             _DISPATCH_ROTATION_STATE["break_started_ts"] = time.time()
         _DISPATCH_ROTATION_STATE["turnaround_started_zulu_min"] = None
         _DISPATCH_ROTATION_STATE["turnaround_for_leg_index"] = -1
+        # Mini-Batch 17B: Never persist an unfinished mid-flight off_min/on_min to active_rotation.json on exit
+        _sanitize_unfinished_oooi_after_crash_unlocked(_DISPATCH_ROTATION_STATE, reason="exit_cleanup")
         saved = _save_active_rotation_to_disk_unlocked(_DISPATCH_ROTATION_STATE, path_override=path_override)
         return {"action": "saved_on_break", "saved": saved, "completed_legs": completed, "total_legs": total}
 
@@ -3552,10 +3559,44 @@ def _apply_simbrief_ofp_block_time_unlocked(
     lg["taxi_in_min"] = int(comp["taxi_in_min"])
     lg["block_source"] = "SIMBRIEF_OFP"
 
+    # v2.0.1: Sync authoritative SimBrief scheduled departure (sched_out_utc) onto the leg so
+    # Smart Dispatch always preserves the true SimBrief Scheduled STD/STA separately from Actual OUT.
+    sb_std_min: Optional[int] = None
+    raw_sb_out = str(ofp_dict.get("sched_out_utc") or "").strip().upper().rstrip("Z").strip()
+    if ":" in raw_sb_out:
+        sb_std_min = _parse_hhmm_to_min_opt(raw_sb_out[:5])
+    if sb_std_min is not None:
+        sb_std_hhmm = _fmt_hhmm(sb_std_min)
+        sb_sta_min = (sb_std_min + new_blk) % 1440
+        sb_sta_hhmm = _fmt_hhmm(sb_sta_min)
+        lg["simbrief_std_min"] = sb_std_min
+        lg["simbrief_std_hhmm"] = sb_std_hhmm
+        lg["original_scheduled_std_min"] = sb_std_min
+        lg["original_scheduled_std_hhmm"] = sb_std_hhmm
+        lg["original_scheduled_sta_min"] = sb_sta_min
+        lg["original_scheduled_sta_hhmm"] = sb_sta_hhmm
+
+    oooi_map_sb = state.get("oooi_by_leg") or {}
+    leg_oooi_sb = oooi_map_sb.get(str(int(leg_idx))) if isinstance(oooi_map_sb, dict) else None
+    leg_has_pushed_back = bool(
+        isinstance(leg_oooi_sb, dict)
+        and (leg_oooi_sb.get("out_min") is not None or leg_oooi_sb.get("off_min") is not None)
+    )
+
     cur_std = lg.get("effective_std_min")
     if cur_std is None:
         cur_std = lg.get("scheduled_std_min")
-    if cur_std is not None and state.get("schedule_anchored"):
+    if not leg_has_pushed_back and sb_std_min is not None:
+        # Pre-departure OFP matched: anchor active schedule directly on SimBrief STD (+ cascade Leg k+1..N)
+        eff_ref = ref_dt or datetime.now(timezone.utc)
+        _reanchor_from_leg_unlocked(
+            state,
+            leg_idx,
+            int(sb_std_min),
+            eff_ref,
+            preserve_original_std=False,
+        )
+    elif cur_std is not None and state.get("schedule_anchored"):
         eff_ref = ref_dt or datetime.now(timezone.utc)
         _reanchor_from_leg_unlocked(
             state,
@@ -3564,7 +3605,7 @@ def _apply_simbrief_ofp_block_time_unlocked(
             eff_ref,
             preserve_original_std=True,
         )
-    elif new_blk != prev_blk:
+    elif new_blk != prev_blk or sb_std_min is not None:
         state["total_block_min"] = sum(_parse_duration_min(x) for x in legs)
         t_m = int(state.get("turnaround_min") or DEFAULT_TURNAROUND_MIN)
         tot_t = sum(t_m if i > 0 else 0 for i in range(len(legs)))
@@ -3608,6 +3649,13 @@ def _ensure_oooi_entry(oooi_map: Dict[str, Any], idx: int) -> Dict[str, Any]:
         "max_agl_ft": 0.0,
         "max_dist_from_off_nm": 0.0,
         "airborne_sec": 0.0,
+        "was_airborne": False,
+        "max_airborne_gs_kt": 0.0,
+        "last_airborne_vs_fpm": None,
+        "touchdown_captured": False,
+        "touchdown_fpm": None,
+        "slowed_on_ground": False,
+        "off_sim_session_id": None,
         "last_lat": None,
         "last_lon": None,
         "last_gs": 0.0,
@@ -3647,10 +3695,126 @@ def _ensure_oooi_entry(oooi_map: Dict[str, Any], idx: int) -> Dict[str, Any]:
     return ent
 
 
-def _validate_real_flight_for_logbook(oooi: Dict[str, Any], lg: Dict[str, Any]) -> Tuple[bool, str, float]:
+def _sanitize_unfinished_oooi_after_crash_unlocked(
+    state: Dict[str, Any],
+    reason: str = "crash_or_disconnect",
+) -> int:
     """
-    Strict anti-fake-flight physical validation before writing to SQLite logbook.db.
-    Rejects cockpit spawns, GateFinder/Slew repositionings, single-tick spikes, and aborted taxis.
+    Mini-Batch 17B Crash / SimConnect Disconnect Guard:
+    Resets any uncompleted leg's partial mid-flight OOOI (`out_min`/`off_min`/`on_min`)
+    cleanly back to STANDBY/RESUMABLE so a subsequent MSFS/SceneryX restart can NEVER
+    falsely synthesize ON/IN, mark DIVERTED, or log a bogus zero-telemetry flight.
+    Already-completed legs remain 100% immutable.
+    """
+    if not isinstance(state, dict):
+        return 0
+    legs = state.get("legs") or []
+    oooi_map = state.get("oooi_by_leg")
+    if not isinstance(oooi_map, dict) or not legs:
+        return 0
+    foqa_map = state.get("foqa_by_leg") if isinstance(state.get("foqa_by_leg"), dict) else None
+    reset_cnt = 0
+    for idx, lg in enumerate(legs):
+        if _is_leg_completed_unlocked(state, idx):
+            continue
+        k = str(idx)
+        o = oooi_map.get(k)
+        if not isinstance(o, dict):
+            continue
+        had_partial = bool(
+            o.get("out_min") is not None
+            or o.get("off_min") is not None
+            or o.get("on_min") is not None
+            or o.get("was_airborne")
+            or o.get("touchdown_captured")
+            or o.get("diverted")
+        )
+        if not had_partial:
+            continue
+        o["out_min"] = None
+        o["out_hhmm"] = ""
+        o["off_min"] = None
+        o["off_hhmm"] = ""
+        o["on_min"] = None
+        o["on_hhmm"] = ""
+        o["in_min"] = None
+        o["in_hhmm"] = ""
+        o["actual_in_zulu"] = ""
+        o["in_triggered"] = False
+        o["out_synthesized_from_off"] = False
+        o["out_reanchored"] = False
+        o["out_anchor_mode"] = ""
+        o["raw_out_delta_min"] = None
+        o["final_delta_min"] = None
+        o["airborne_tick_streak"] = 0
+        o["airborne_ticks_total"] = 0
+        o["pending_off_min"] = None
+        o["pending_off_lat"] = None
+        o["pending_off_lon"] = None
+        o["pending_off_ts"] = None
+        o["off_ts"] = None
+        o["off_lat"] = None
+        o["off_lon"] = None
+        o["on_ts"] = None
+        o["on_lat"] = None
+        o["on_lon"] = None
+        o["max_agl_ft"] = 0.0
+        o["max_dist_from_off_nm"] = 0.0
+        o["airborne_sec"] = 0.0
+        o["was_airborne"] = False
+        o["max_airborne_gs_kt"] = 0.0
+        o["last_airborne_vs_fpm"] = None
+        o["touchdown_captured"] = False
+        o["touchdown_fpm"] = None
+        o["slowed_on_ground"] = False
+        o["off_sim_session_id"] = None
+        o["pbrake_stop_since_ts"] = None
+        o["pbrake_stop_sim_sec"] = 0.0
+        o["diverted"] = False
+        o["actual_arr_icao"] = ""
+        o["phase"] = "TURNAROUND" if idx > 0 else "PREFLIGHT"
+        if isinstance(lg, dict):
+            if str(lg.get("status") or "").upper() != "COMPLETED":
+                lg["status"] = "SCHEDULED"
+            lg.pop("foqa_telemetry", None)
+        if foqa_map is not None:
+            foqa_map.pop(k, None)
+        reset_cnt += 1
+    if reset_cnt > 0:
+        print(f"[OOOI-17B] Sanitized {reset_cnt} unfinished leg(s) after {reason} (kept RESUMABLE, zero bogus completion)")
+    return reset_cnt
+
+
+def _extract_valid_negative_td_fpm(oooi: Dict[str, Any], foqa_telem: Optional[Dict[str, Any]] = None) -> Optional[float]:
+    """Returns a verified finite negative touchdown vertical speed (fpm < 0.0) or None."""
+    candidates = []
+    if isinstance(foqa_telem, dict):
+        candidates.append(foqa_telem.get("touchdown_fpm"))
+    if isinstance(oooi, dict):
+        candidates.append(oooi.get("touchdown_fpm"))
+    for raw in candidates:
+        if raw is None:
+            continue
+        try:
+            val = float(raw)
+            if math.isfinite(val) and val < 0.0:
+                return round(val, 1)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def _validate_real_flight_for_logbook(
+    oooi: Dict[str, Any],
+    lg: Dict[str, Any],
+    foqa_telem: Optional[Dict[str, Any]] = None,
+    require_touchdown_fpm: bool = True,
+    require_slowed_on_ground: bool = False,
+) -> Tuple[bool, str, float]:
+    """
+    Mini-Batch 17B Strict Anti-Fake-Flight & Anti-Crash-Completion Physical Validation:
+    Rejects cockpit spawns, GateFinder/Slew repositionings, single-tick spikes, aborted taxis,
+    AND mid-flight MSFS/SceneryX crashes/disconnects lacking a real touchdown + ground slowdown.
     Returns (is_valid, reason, flown_distance_nm).
     """
     if oooi.get("off_min") is None or oooi.get("on_min") is None:
@@ -3658,14 +3822,28 @@ def _validate_real_flight_for_logbook(oooi: Dict[str, Any], lg: Dict[str, Any]) 
     if int(oooi.get("airborne_ticks_total") or 0) < 3:
         return False, "insufficient_airborne_ticks", 0.0
     max_agl = float(oooi.get("max_agl_ft") or 0.0)
-    if max_agl < 200.0:
-        return False, f"max_agl_too_low({max_agl:.0f}ft)", 0.0
+    max_air_gs = float(oooi.get("max_airborne_gs_kt") or 0.0)
+    was_airborne = bool(oooi.get("was_airborne")) or (max_agl > 300.0 and max_air_gs > 60.0)
+    if not was_airborne or max_agl <= 300.0:
+        return False, f"not_genuinely_airborne(agl={max_agl:.0f}ft,gs={max_air_gs:.0f}kt)", 0.0
 
     air_sec = float(oooi.get("airborne_sec") or 0.0)
     planned_dist = float(lg.get("distance_nm") or 0.0)
-    min_air_sec = 180.0 if (0.0 < planned_dist < 25.0 and max_agl >= 300.0) else 300.0
+    min_air_sec = 180.0 if (0.0 < planned_dist < 25.0 and max_agl > 300.0) else 300.0
     if air_sec < min_air_sec:
         return False, f"airborne_too_short({air_sec:.0f}s<{min_air_sec:.0f}s)", 0.0
+
+    if require_touchdown_fpm:
+        valid_td_fpm = _extract_valid_negative_td_fpm(oooi, foqa_telem)
+        if valid_td_fpm is None:
+            return False, "missing_valid_touchdown_fpm", 0.0
+
+    if require_slowed_on_ground:
+        slowed = bool(oooi.get("slowed_on_ground")) or (
+            oooi.get("last_on_ground") is True and float(oooi.get("last_gs") or 0.0) < 25.0
+        )
+        if not slowed:
+            return False, "not_slowed_on_ground", 0.0
 
     direct_nm = 0.0
     if (
@@ -3695,13 +3873,24 @@ def _finalize_completed_leg_to_logbook_unlocked(
     sync_visits: bool = True,
 ) -> Dict[str, Any]:
     """
-    Validates physical flight criteria, checks nominal arrival vs diversion (>18 NM -> nearest airport <=10 NM),
+    Validates strict physical flight + touchdown telemetry criteria, verifies nominal arrival vs
+    true diversion (>15 NM from planned arr_icao AND >15 NM from dep_icao -> nearest airport <=10 NM),
     and idempotently writes the completed SceneryX Dispatched leg into SQLite logbook.db.
     """
     if oooi.get("logbook_recorded"):
         return {"recorded": False, "reason": "already_recorded"}
 
-    is_valid, reason, flown_nm = _validate_real_flight_for_logbook(oooi, lg)
+    foqa_telem_pre = (state.get("foqa_by_leg") or {}).get(str(leg_idx))
+    if not isinstance(foqa_telem_pre, dict):
+        foqa_telem_pre = lg.get("foqa_telemetry") if isinstance(lg.get("foqa_telemetry"), dict) else {}
+
+    is_valid, reason, flown_nm = _validate_real_flight_for_logbook(
+        oooi,
+        lg,
+        foqa_telem=foqa_telem_pre,
+        require_touchdown_fpm=True,
+        require_slowed_on_ground=True,
+    )
     if not is_valid:
         return {"recorded": False, "reason": reason}
 
@@ -3716,7 +3905,9 @@ def _finalize_completed_leg_to_logbook_unlocked(
     actual_arr = planned_arr
     diverted = False
 
-    # Geographic arrival verification (Nominal <= 18 NM vs Diversion > 18 NM)
+    # Mini-Batch 17B True DIVERTED Rule:
+    # Only flag DIVERTED after verified touchdown + Gate IN when landing coords are
+    # > 15 NM from planned arrival ICAO AND > 15 NM from departure ICAO.
     on_lat = oooi.get("on_lat") if oooi.get("on_lat") is not None else oooi.get("last_lat")
     on_lon = oooi.get("on_lon") if oooi.get("on_lon") is not None else oooi.get("last_lon")
     p_arr_lat = lg.get("arr_lat")
@@ -3724,11 +3915,21 @@ def _finalize_completed_leg_to_logbook_unlocked(
     if (p_arr_lat is None or p_arr_lon is None) and planned_arr:
         pm = logbook_db.enrich_airport_meta(planned_arr)
         p_arr_lat, p_arr_lon = pm.get("lat"), pm.get("lon")
+    p_dep_lat = lg.get("dep_lat")
+    p_dep_lon = lg.get("dep_lon")
+    if (p_dep_lat is None or p_dep_lon is None) and dep_icao:
+        dm = logbook_db.enrich_airport_meta(dep_icao)
+        p_dep_lat, p_dep_lon = dm.get("lat"), dm.get("lon")
 
     if on_lat is not None and on_lon is not None and p_arr_lat is not None and p_arr_lon is not None:
         try:
             dist_to_planned = _haversine_nm(float(on_lat), float(on_lon), float(p_arr_lat), float(p_arr_lon))
-            if dist_to_planned > 18.0:
+            dist_to_dep = (
+                _haversine_nm(float(on_lat), float(on_lon), float(p_dep_lat), float(p_dep_lon))
+                if (p_dep_lat is not None and p_dep_lon is not None)
+                else None
+            )
+            if dist_to_planned > 15.0 and (dist_to_dep is None or dist_to_dep > 15.0):
                 diverted = True
                 nearest = logbook_db.find_nearest_airport(float(on_lat), float(on_lon), max_nm=10.0)
                 if nearest and nearest.get("icao"):
@@ -3772,9 +3973,11 @@ def _finalize_completed_leg_to_logbook_unlocked(
     duty_summary = None
     try:
         import foqa_scoring
-        foqa_telem = (state.get("foqa_by_leg") or {}).get(str(leg_idx))
-        if not isinstance(foqa_telem, dict):
-            foqa_telem = lg.get("foqa_telemetry") if isinstance(lg.get("foqa_telemetry"), dict) else {}
+        foqa_telem = dict(foqa_telem_pre) if isinstance(foqa_telem_pre, dict) else {}
+        if foqa_telem.get("touchdown_fpm") is None:
+            _v_td = _extract_valid_negative_td_fpm(oooi, foqa_telem)
+            if _v_td is not None:
+                foqa_telem["touchdown_fpm"] = _v_td
         prev_delay = 0.0
         if int(leg_idx) >= 1:
             prev_o = (state.get("oooi_by_leg") or {}).get(str(int(leg_idx) - 1)) or {}
@@ -3797,6 +4000,10 @@ def _finalize_completed_leg_to_logbook_unlocked(
             diverted=diverted,
             ofp_min_reserve_kg=ofp_min_res,
             is_widebody=is_wb,
+            aircraft_icao=ac_icao_str,
+            aircraft_title=ac_title_str,
+            arr_icao=actual_arr,
+            planned_arr_icao=planned_arr,
         )
         foqa_result["leg_index"] = int(leg_idx)
         foqa_result["dep_icao"] = dep_icao
@@ -4051,8 +4258,11 @@ def _finalize_completed_leg_to_logbook_unlocked(
 def finalize_landed_leg_on_sim_exit(db_path: Optional[str] = None, sync_visits: bool = True) -> Dict[str, Any]:
     """
     Safety net invoked on MSFS SimStop / RECV_QUIT / RUNNING->STOPPED:
-    If the active Dispatched leg already validated a real flight + ON touchdown and is on the ground
-    at low speed (< 15 kt) when MSFS closes before IN triggers, finalize IN cleanly and write to logbook.db.
+    ONLY finalizes IN to logbook.db if ALL strict physical milestones already occurred while connected:
+      1. Genuinely airborne (was_airborne == True, AGL > 300 ft, GS > 60 kt)
+      2. Real touchdown captured (touchdown_captured == True, valid negative touchdown_fpm)
+      3. Slowed on the ground (last_on_ground == True and GS < 25 kt)
+    NEVER finalizes a crashed or disconnected mid-flight leg!
     """
     with _DISPATCH_ROTATION_LOCK:
         legs = _DISPATCH_ROTATION_STATE.get("legs") or []
@@ -4066,11 +4276,23 @@ def finalize_landed_leg_on_sim_exit(db_path: Optional[str] = None, sync_visits: 
             return {"finalized": False, "reason": "already_recorded"}
         if cur_oooi.get("on_min") is None or cur_oooi.get("in_min") is not None:
             return {"finalized": False, "reason": "not_post_landing_pending_in"}
-        if cur_oooi.get("last_on_ground") is not True or float(cur_oooi.get("last_gs") or 0.0) >= 15.0:
+        if not cur_oooi.get("touchdown_captured"):
+            return {"finalized": False, "reason": "no_verified_touchdown"}
+        if cur_oooi.get("last_on_ground") is not True or float(cur_oooi.get("last_gs") or 0.0) >= 25.0:
             return {"finalized": False, "reason": "not_slow_on_ground"}
 
-        # Strict real-flight invariant: NEVER finalize IN or advance active_flight_leg_index without verified airborne leg!
-        is_valid_exit, reject_exit_reason, _ = _validate_real_flight_for_logbook(cur_oooi, cur_lg)
+        foqa_t = (_DISPATCH_ROTATION_STATE.get("foqa_by_leg") or {}).get(str(act_idx))
+        if not isinstance(foqa_t, dict):
+            foqa_t = cur_lg.get("foqa_telemetry") if isinstance(cur_lg.get("foqa_telemetry"), dict) else {}
+
+        # Strict real-flight invariant: NEVER finalize IN or advance active_flight_leg_index without verified airborne leg + touchdown!
+        is_valid_exit, reject_exit_reason, _ = _validate_real_flight_for_logbook(
+            cur_oooi,
+            cur_lg,
+            foqa_telem=foqa_t,
+            require_touchdown_fpm=True,
+            require_slowed_on_ground=True,
+        )
         if not is_valid_exit:
             return {"finalized": False, "reason": f"invalid_flight:{reject_exit_reason}"}
 
@@ -4079,13 +4301,25 @@ def finalize_landed_leg_on_sim_exit(db_path: Optional[str] = None, sync_visits: 
             in_zulu = cur_oooi.get("on_min")
         cur_oooi["in_min"] = int(in_zulu)
         cur_oooi["in_hhmm"] = _fmt_hhmm(int(in_zulu))
+        cur_oooi["in_triggered"] = True
+        cur_oooi["actual_in_zulu"] = cur_oooi["in_hhmm"]
         cur_oooi["phase"] = "COMPLETED"
+        cur_lg["status"] = "COMPLETED"
         leg_sta = cur_lg.get("effective_sta_min") if cur_lg.get("effective_sta_min") is not None else cur_lg.get("scheduled_sta_min")
         if leg_sta is not None:
             cur_oooi["final_delta_min"] = _circular_min_diff(int(in_zulu), int(leg_sta))
         res = _finalize_completed_leg_to_logbook_unlocked(
             _DISPATCH_ROTATION_STATE, act_idx, cur_oooi, cur_lg, db_path=db_path, sync_visits=sync_visits
         )
+        if not res.get("recorded"):
+            # Roll back in_min if logbook write rejected it
+            cur_oooi["in_min"] = None
+            cur_oooi["in_hhmm"] = ""
+            cur_oooi["in_triggered"] = False
+            cur_oooi["actual_in_zulu"] = ""
+            cur_oooi["phase"] = "TAXI_IN"
+            cur_lg["status"] = "SCHEDULED"
+            return {"finalized": False, **res}
         completed_now = _count_completed_legs_unlocked(_DISPATCH_ROTATION_STATE)
         if completed_now >= len(legs):
             _delete_active_rotation_file(state=_DISPATCH_ROTATION_STATE)
@@ -4100,6 +4334,55 @@ def finalize_landed_leg_on_sim_exit(db_path: Optional[str] = None, sync_visits: 
             _DISPATCH_ROTATION_STATE["turnaround_for_leg_index"] = -1
             _save_active_rotation_to_disk_unlocked(_DISPATCH_ROTATION_STATE)
         return {"finalized": bool(res.get("recorded")), **res}
+
+
+def handle_sim_disconnect_or_crash(db_path: Optional[str] = None, sync_visits: bool = True) -> Dict[str, Any]:
+    """
+    Mini-Batch 17B Unified SimConnect Disconnect / MSFS Crash Recovery Handler:
+      1. If the active leg already completed a verified real touchdown + ground slowdown (< 25 kt),
+         cleanly finalize IN into logbook.db via finalize_landed_leg_on_sim_exit().
+      2. Otherwise (mid-flight crash / disconnect before valid touchdown + rollout):
+         - NEVER mark the leg COMPLETED or DIVERTED!
+         - NEVER write a bogus zero-telemetry flight to logbook.db or award points!
+         - Reset the unfinished leg's OOOI cleanly to STANDBY/RESUMABLE and keep the rotation
+           resumable (`on_break = True` when prior legs are completed) so the pilot can click RESUME ROTATION.
+    """
+    fin_res = finalize_landed_leg_on_sim_exit(db_path=db_path, sync_visits=sync_visits)
+    if fin_res.get("finalized"):
+        return fin_res
+
+    with _DISPATCH_ROTATION_LOCK:
+        legs = _DISPATCH_ROTATION_STATE.get("legs") or []
+        if not _DISPATCH_ROTATION_STATE.get("has_rotation") or not legs:
+            return {"finalized": False, "sanitized": 0, "resumable": False, "reason": "no_rotation"}
+        sanitized = _sanitize_unfinished_oooi_after_crash_unlocked(
+            _DISPATCH_ROTATION_STATE,
+            reason="sim_disconnect_or_crash",
+        )
+        completed = _count_completed_legs_unlocked(_DISPATCH_ROTATION_STATE)
+        total = len(legs)
+        resumable = False
+        if 0 <= completed < total:
+            first_un = _first_uncompleted_leg_index_unlocked(_DISPATCH_ROTATION_STATE)
+            _DISPATCH_ROTATION_STATE["active_flight_leg_index"] = first_un
+            _DISPATCH_ROTATION_STATE["focused_leg_index"] = first_un
+            if sanitized > 0 or completed > 0:
+                _DISPATCH_ROTATION_STATE["on_break"] = True
+                if not _DISPATCH_ROTATION_STATE.get("break_started_ts"):
+                    _DISPATCH_ROTATION_STATE["break_started_ts"] = time.time()
+                _DISPATCH_ROTATION_STATE["turnaround_started_zulu_min"] = None
+                _DISPATCH_ROTATION_STATE["turnaround_for_leg_index"] = -1
+                if completed > 0:
+                    _save_active_rotation_to_disk_unlocked(_DISPATCH_ROTATION_STATE)
+                resumable = True
+        return {
+            "finalized": False,
+            "sanitized": sanitized,
+            "completed_legs": completed,
+            "total_legs": total,
+            "resumable": resumable,
+            "reason": fin_res.get("reason", "midflight_disconnect_rollback"),
+        }
 
 
 def compute_next_leg_simbrief_eobt(
@@ -4299,6 +4582,32 @@ def _refresh_rotation_clock_and_oooi_unlocked(
     for i in range(len(legs)):
         _ensure_oooi_entry(oooi_map, i)
 
+    # v2.0.1: Self-heal overnight/stale unflown REAL schedules (> 6h stale before any leg starts)
+    if (
+        time_mode == "REAL"
+        and state.get("schedule_anchored")
+        and not state.get("on_break")
+        and _count_completed_legs_unlocked(state) == 0
+        and legs[0].get("simbrief_std_min") is None
+        and oooi_map.get("0", {}).get("out_min") is None
+        and oooi_map.get("0", {}).get("off_min") is None
+    ):
+        _l0_ep = legs[0].get("sched_std_epoch")
+        if _l0_ep is not None:
+            try:
+                if abs(float(_l0_ep) - float(sys_now.timestamp())) > 6.0 * 3600.0:
+                    _anchor_rotation_legs_unlocked(
+                        state,
+                        (sys_utc_min + DEFAULT_EOBT_BUFFER_MIN) % 1440,
+                        sys_now,
+                        "REAL",
+                        turn_min,
+                        anchored=True,
+                        sim_clock_pending=False,
+                    )
+            except Exception:
+                pass
+
     # 2. Hardened OOOI Flight Phase Tracking (OUT / OFF / ON / IN) + Pause / SimRate (2x-16x) + Anti-Fake-Flight & Logbook Write
     # (Evaluated BEFORE clock-mismatch detection so OUT/OFF/SimRate immediately locks SYNC TO SIM on the very same tick!)
     # Monotonic leg-index lock: active_flight_leg_index must NEVER stay on an already-completed leg if unflown legs remain!
@@ -4382,6 +4691,24 @@ def _refresh_rotation_clock_and_oooi_unlocked(
     delta_sim_sec = 0.0
     dz_zulu_tick = 0.0
     active_sim_rate_now = 1
+
+    # Mini-Batch 17B: If SimConnect disconnected mid-flight before a verified real touchdown + slowdown,
+    # roll back the unfinished leg cleanly so a future reconnect at a gate NEVER falsely logs DIVERTED!
+    if (
+        not bool(telem.get("connected"))
+        and cur_oooi.get("off_min") is not None
+        and cur_oooi.get("in_min") is None
+        and not (
+            cur_oooi.get("touchdown_captured")
+            and _extract_valid_negative_td_fpm(cur_oooi) is not None
+            and cur_oooi.get("slowed_on_ground")
+        )
+    ):
+        _sanitize_unfinished_oooi_after_crash_unlocked(state, reason="live_disconnect_guard")
+        if _count_completed_legs_unlocked(state) > 0:
+            state["on_break"] = True
+            if not state.get("break_started_ts"):
+                state["break_started_ts"] = time.time()
 
     if is_sim_clock and sim_zulu_min is not None and in_cockpit:
         now_mono = float(telem["_test_mono_ts"]) if telem.get("_test_mono_ts") is not None else time.time()
@@ -4512,6 +4839,34 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     is_teleport = False
 
             # Track latest physical telemetry on entry (used by sim-exit post-landing safety net)
+            prev_on_ground_tick = cur_oooi.get("last_on_ground")
+            cur_sess_id = telem.get("sim_session_id")
+            if (
+                cur_oooi.get("off_min") is not None
+                and cur_oooi.get("in_min") is None
+                and not cur_oooi.get("touchdown_captured")
+            ):
+                sess_changed = bool(
+                    cur_sess_id is not None
+                    and cur_oooi.get("off_sim_session_id") is not None
+                    and cur_sess_id != cur_oooi.get("off_sim_session_id")
+                )
+                cold_restart_gap = bool(
+                    dt_real > 300.0
+                    and on_ground is True
+                    and gs < 5.0
+                    and eng_run is False
+                )
+                if sess_changed or cold_restart_gap:
+                    _sanitize_unfinished_oooi_after_crash_unlocked(
+                        state,
+                        reason="sim_session_restart" if sess_changed else "cold_restart_gap",
+                    )
+                    if _count_completed_legs_unlocked(state) > 0:
+                        state["on_break"] = True
+                        if not state.get("break_started_ts"):
+                            state["break_started_ts"] = time.time()
+
             if cur_lat is not None and cur_lon is not None:
                 cur_oooi["last_lat"] = float(cur_lat)
                 cur_oooi["last_lon"] = float(cur_lon)
@@ -4532,6 +4887,16 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                 and gs >= 35.0
                 and not (eng_run is False and gs < 55.0)
             )
+            if is_airborne_tick and not is_teleport:
+                if gs > float(cur_oooi.get("max_airborne_gs_kt") or 0.0):
+                    cur_oooi["max_airborne_gs_kt"] = gs
+                if telem.get("fpm") is not None:
+                    try:
+                        cur_oooi["last_airborne_vs_fpm"] = float(telem["fpm"])
+                    except Exception:
+                        pass
+                if on_ground is False and agl > 300.0 and gs > 60.0:
+                    cur_oooi["was_airborne"] = True
 
             # OUT: off-block taxi/pushback detection (never triggers while parked Cold & Dark at gate)
             if cur_oooi["out_min"] is None and cur_oooi["in_min"] is None and not is_teleport:
@@ -4574,6 +4939,7 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         cur_oooi["off_min"] = off_m
                         cur_oooi["off_hhmm"] = _fmt_hhmm(off_m)
                         cur_oooi["off_ts"] = cur_oooi.get("pending_off_ts") if cur_oooi.get("pending_off_ts") is not None else now_mono
+                        cur_oooi["off_sim_session_id"] = telem.get("sim_session_id")
                         cur_oooi["off_lat"] = cur_oooi.get("pending_off_lat") if cur_oooi.get("pending_off_lat") is not None else (float(cur_lat) if cur_lat is not None else None)
                         cur_oooi["off_lon"] = cur_oooi.get("pending_off_lon") if cur_oooi.get("pending_off_lon") is not None else (float(cur_lon) if cur_lon is not None else None)
                         cur_oooi["airborne_ticks_total"] = max(int(cur_oooi.get("airborne_ticks_total") or 0), cur_oooi["airborne_tick_streak"])
@@ -4609,11 +4975,41 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     except Exception:
                         pass
 
-            # ON: touchdown detection gated by strict physical real-flight validation
-            # (sim_airborne_sec >= 300s [or 180s for <25 NM hop], max_agl >= 200 ft, flown_nm >= 10 NM, >= 3 airborne ticks).
-            # Aborted takeoffs / bounces / spawn glitches roll back OFF cleanly instead of ever entering TAXI_IN / COMPLETED!
+            # ON: touchdown detection gated by strict physical real-flight + real touchdown_fpm validation (Mini-Batch 17B)
+            # Requires live airborne->ground transition (or live FOQA touchdown capture) with valid negative touchdown_fpm,
+            # genuinely airborne (AGL > 300 ft, GS > 60 kt), sim_airborne_sec >= 300s (180s <25 NM), flown_nm >= 10 NM.
+            # Crash/restart ground spawns (no live airborne->ground transition, cold & dark, or touchdown_fpm=None) are REJECTED!
             if cur_oooi["off_min"] is not None and cur_oooi["on_min"] is None:
-                if on_ground is True and agl < 50.0:
+                if on_ground is True and agl < 50.0 and not is_teleport:
+                    foqa_on_snap = _capture_live_foqa_snapshot(mark_gate_in=False)
+                    foqa_td_cap = bool(
+                        (isinstance(foqa_on_snap, dict) and foqa_on_snap.get("touchdown_captured"))
+                        or telem.get("foqa_touchdown_captured")
+                    )
+                    live_air_to_ground_edge = bool(prev_on_ground_tick is False or foqa_td_cap)
+
+                    cand_td_fpm = _extract_valid_negative_td_fpm({}, foqa_on_snap)
+                    if cand_td_fpm is None:
+                        for _raw_td in (telem.get("foqa_touchdown_fpm"), telem.get("touchdown_fpm")):
+                            if _raw_td is not None:
+                                try:
+                                    _v = float(_raw_td)
+                                    if math.isfinite(_v) and _v < 0.0:
+                                        cand_td_fpm = round(_v, 1)
+                                        break
+                                except (TypeError, ValueError):
+                                    pass
+                    if cand_td_fpm is None and live_air_to_ground_edge and gs >= 20.0:
+                        for _raw_vs in (telem.get("fpm"), cur_oooi.get("last_airborne_vs_fpm")):
+                            if _raw_vs is not None:
+                                try:
+                                    _v = float(_raw_vs)
+                                    if math.isfinite(_v) and _v < -5.0:
+                                        cand_td_fpm = round(_v, 1)
+                                        break
+                                except (TypeError, ValueError):
+                                    pass
+
                     cand_on_lat = float(cur_lat) if cur_lat is not None else cur_oooi.get("last_lat")
                     cand_on_lon = float(cur_lon) if cur_lon is not None else cur_oooi.get("last_lon")
                     sim_air_acc = float(cur_oooi.get("airborne_sec") or 0.0) + max(0.0, delta_sim_sec)
@@ -4622,7 +5018,16 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     cand_oooi["on_lat"] = cand_on_lat
                     cand_oooi["on_lon"] = cand_on_lon
                     cand_oooi["airborne_sec"] = sim_air_acc
-                    is_real_touchdown, _, _ = _validate_real_flight_for_logbook(cand_oooi, cur_lg)
+                    cand_oooi["touchdown_fpm"] = cand_td_fpm
+                    is_real_touchdown = False
+                    if live_air_to_ground_edge and cand_td_fpm is not None:
+                        is_real_touchdown, _, _ = _validate_real_flight_for_logbook(
+                            cand_oooi,
+                            cur_lg,
+                            foqa_telem=foqa_on_snap,
+                            require_touchdown_fpm=True,
+                            require_slowed_on_ground=False,
+                        )
                     if is_real_touchdown:
                         cur_oooi["on_min"] = sim_zulu_min
                         cur_oooi["on_hhmm"] = _fmt_hhmm(sim_zulu_min)
@@ -4630,20 +5035,29 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         cur_oooi["on_lat"] = cand_on_lat
                         cur_oooi["on_lon"] = cand_on_lon
                         cur_oooi["airborne_sec"] = sim_air_acc
+                        cur_oooi["touchdown_captured"] = True
+                        cur_oooi["touchdown_fpm"] = cand_td_fpm
+                        cur_oooi["slowed_on_ground"] = bool(gs < 25.0)
                         cur_oooi["phase"] = "TAXI_IN"
                         cur_oooi["pbrake_stop_since_ts"] = None
                         cur_oooi["pbrake_stop_sim_sec"] = 0.0
-                        foqa_on_snap = _capture_live_foqa_snapshot(mark_gate_in=False)
                         if isinstance(foqa_on_snap, dict):
+                            if foqa_on_snap.get("touchdown_fpm") is None:
+                                foqa_on_snap["touchdown_fpm"] = cand_td_fpm
                             state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_on_snap
                             cur_lg["foqa_telemetry"] = foqa_on_snap
+                        else:
+                            _min_ft = {"touchdown_fpm": cand_td_fpm, "touchdown_captured": True}
+                            state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = _min_ft
+                            cur_lg["foqa_telemetry"] = _min_ft
                     else:
-                        # Roll back non-flight / RTO / runway bounce / spawn oscillation cleanly
+                        # Roll back non-flight / RTO / runway bounce / crash-restart ground spawn cleanly
                         cur_oooi["off_min"] = None
                         cur_oooi["off_hhmm"] = ""
                         cur_oooi["off_ts"] = None
                         cur_oooi["off_lat"] = None
                         cur_oooi["off_lon"] = None
+                        cur_oooi["off_sim_session_id"] = None
                         cur_oooi["pending_off_min"] = None
                         cur_oooi["pending_off_lat"] = None
                         cur_oooi["pending_off_lon"] = None
@@ -4653,6 +5067,12 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         cur_oooi["airborne_sec"] = 0.0
                         cur_oooi["max_agl_ft"] = 0.0
                         cur_oooi["max_dist_from_off_nm"] = 0.0
+                        cur_oooi["was_airborne"] = False
+                        cur_oooi["max_airborne_gs_kt"] = 0.0
+                        cur_oooi["last_airborne_vs_fpm"] = None
+                        cur_oooi["touchdown_captured"] = False
+                        cur_oooi["touchdown_fpm"] = None
+                        cur_oooi["slowed_on_ground"] = False
                         cur_oooi["pbrake_stop_sim_sec"] = 0.0
                         if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
                             if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
@@ -4670,9 +5090,12 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                             cur_oooi["phase"] = "TAXI_OUT"
 
             # IN: gate arrival / blocks-on detection (eng_run=False immediate, OR pbrake=True held >=20 SIMULATED sec at gs<0.5)
+            # Strictly requires active SimConnect connection + real touchdown + ground slowdown (< 25 kt)!
             if cur_oooi["on_min"] is not None and cur_oooi["in_min"] is None:
+                if on_ground is True and gs < 25.0:
+                    cur_oooi["slowed_on_ground"] = True
                 trigger_in = False
-                if on_ground is True and gs < 1.0:
+                if bool(telem.get("connected")) and on_ground is True and gs < 1.0 and cur_oooi.get("slowed_on_ground"):
                     if eng_run is False:
                         trigger_in = True
                     elif pbrake is True and gs < 0.5:
@@ -4685,8 +5108,15 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     cur_oooi["pbrake_stop_sim_sec"] = 0.0
 
                 if trigger_in:
-                    # Defense-in-depth invariant: NEVER mark COMPLETED or advance active_flight_leg_index without a verified real flight!
-                    is_real_in, _, _ = _validate_real_flight_for_logbook(cur_oooi, cur_lg)
+                    # Defense-in-depth invariant: NEVER mark COMPLETED or advance active_flight_leg_index without a verified real flight + touchdown!
+                    foqa_in_check = (state.get("foqa_by_leg") or {}).get(str(act_flt_idx))
+                    is_real_in, _, _ = _validate_real_flight_for_logbook(
+                        cur_oooi,
+                        cur_lg,
+                        foqa_telem=foqa_in_check,
+                        require_touchdown_fpm=True,
+                        require_slowed_on_ground=True,
+                    )
                     if not is_real_in:
                         cur_oooi["on_min"] = None
                         cur_oooi["on_hhmm"] = ""
@@ -4698,11 +5128,18 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         cur_oooi["off_ts"] = None
                         cur_oooi["off_lat"] = None
                         cur_oooi["off_lon"] = None
+                        cur_oooi["off_sim_session_id"] = None
                         cur_oooi["airborne_tick_streak"] = 0
                         cur_oooi["airborne_ticks_total"] = 0
                         cur_oooi["airborne_sec"] = 0.0
                         cur_oooi["max_agl_ft"] = 0.0
                         cur_oooi["max_dist_from_off_nm"] = 0.0
+                        cur_oooi["was_airborne"] = False
+                        cur_oooi["max_airborne_gs_kt"] = 0.0
+                        cur_oooi["last_airborne_vs_fpm"] = None
+                        cur_oooi["touchdown_captured"] = False
+                        cur_oooi["touchdown_fpm"] = None
+                        cur_oooi["slowed_on_ground"] = False
                         cur_oooi["pbrake_stop_sim_sec"] = 0.0
                         if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
                             if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
@@ -4727,6 +5164,8 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         cur_lg["status"] = "COMPLETED"
                         foqa_in_snap = _capture_live_foqa_snapshot(mark_gate_in=True)
                         if isinstance(foqa_in_snap, dict):
+                            if foqa_in_snap.get("touchdown_fpm") is None and cur_oooi.get("touchdown_fpm") is not None:
+                                foqa_in_snap["touchdown_fpm"] = cur_oooi["touchdown_fpm"]
                             state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_in_snap
                             cur_lg["foqa_telemetry"] = foqa_in_snap
                             state["last_completed_foqa"] = dict(foqa_in_snap)
@@ -4803,15 +5242,40 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         if time_mode == "REAL":
             diff_real = _circular_min_diff(sim_zulu_min, sys_utc_min)
             if abs(diff_real) > 10:
-                mismatch = {
-                    "has_mismatch": True,
-                    "severity": "warning",
-                    "code": "SIM_DIFFERS_FROM_REAL",
-                    "diff_min": diff_real,
-                    "message": "Sim clock differs from Real UTC",
-                    "can_sync_to_sim": True,
-                    "can_set_sim_clock": False,
-                }
+                if not state.get("user_pinned_real_clock"):
+                    # v2.0.1 Option 1: Auto-sync to MSFS simulator time pre-departure when MSFS loads a non-real clock
+                    state["time_mode"] = "SIM"
+                    time_mode = "SIM"
+                    state["auto_synced_to_sim_hhmm"] = _fmt_hhmm(sim_zulu_min)
+                    l0_sb = legs[0].get("simbrief_std_min")
+                    sb_already_matches_sim = (
+                        l0_sb is not None
+                        and -45 <= _circular_min_diff(int(l0_sb), int(sim_zulu_min)) <= 90
+                    )
+                    anchor_min_sim = int(l0_sb) if sb_already_matches_sim else ((sim_zulu_min + DEFAULT_EOBT_BUFFER_MIN) % 1440)
+                    _anchor_rotation_legs_unlocked(
+                        state,
+                        base_utc_min=anchor_min_sim,
+                        ref_dt=ref_dt,
+                        source_mode="SIM",
+                        turnaround_min=turn_min,
+                        anchored=True,
+                        sim_clock_pending=False,
+                    )
+                    if sb_already_matches_sim:
+                        legs[0]["simbrief_std_min"] = int(l0_sb)
+                        legs[0]["simbrief_std_hhmm"] = _fmt_hhmm(int(l0_sb))
+                    _save_active_rotation_to_disk_unlocked(state)
+                else:
+                    mismatch = {
+                        "has_mismatch": True,
+                        "severity": "warning",
+                        "code": "SIM_DIFFERS_FROM_REAL",
+                        "diff_min": diff_real,
+                        "message": "Sim clock differs from Real UTC",
+                        "can_sync_to_sim": True,
+                        "can_set_sim_clock": False,
+                    }
         elif time_mode == "CUSTOM":
             l0_std = legs[0].get("scheduled_std_min")
             if l0_std is not None:
@@ -5511,6 +5975,8 @@ def sync_dispatch_rotation_to_sim_clock(
         if not is_sim_clock or sim_zulu_min is None:
             return {"status": "error", "message": "SimConnect Zulu clock unavailable."}
         _DISPATCH_ROTATION_STATE["time_mode"] = "SIM"
+        _DISPATCH_ROTATION_STATE["user_pinned_real_clock"] = False
+        _DISPATCH_ROTATION_STATE["auto_synced_to_sim_hhmm"] = ""
         _anchor_rotation_legs_unlocked(
             _DISPATCH_ROTATION_STATE,
             base_utc_min=(sim_zulu_min + DEFAULT_EOBT_BUFFER_MIN) % 1440,
@@ -6472,6 +6938,7 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
                     for fk in (
                         "original_scheduled_std_min", "original_scheduled_sta_min",
                         "original_scheduled_std_hhmm", "original_scheduled_sta_hhmm",
+                        "simbrief_std_min", "simbrief_std_hhmm",
                         "effective_std_min", "effective_sta_min",
                         "effective_std_hhmm", "effective_sta_hhmm",
                         "scheduled_std_min", "scheduled_sta_min", "scheduled_std_hhmm", "scheduled_sta_hhmm",
@@ -6511,6 +6978,8 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
             _DISPATCH_ROTATION_STATE["break_started_ts"] = None
             _DISPATCH_ROTATION_STATE["restored_from_disk"] = False
             _DISPATCH_ROTATION_STATE["desktop_rotation_blob"] = None
+            _DISPATCH_ROTATION_STATE["user_pinned_real_clock"] = False
+            _DISPATCH_ROTATION_STATE["auto_synced_to_sim_hhmm"] = ""
 
         if same_physical_rotation and prev_rot_id:
             resolved_rot_id = prev_rot_id
@@ -6549,6 +7018,12 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
             "ofp_by_leg": merged_by_leg,
             "leg_overrides": kept_overrides,
         })
+        if "user_pinned_real_clock" in payload:
+            _DISPATCH_ROTATION_STATE["user_pinned_real_clock"] = bool(payload.get("user_pinned_real_clock"))
+        elif new_mode == "SIM":
+            _DISPATCH_ROTATION_STATE["user_pinned_real_clock"] = False
+        if new_mode != "SIM":
+            _DISPATCH_ROTATION_STATE["auto_synced_to_sim_hhmm"] = ""
         if isinstance(payload.get("desktop_rotation_blob"), dict):
             _DISPATCH_ROTATION_STATE["desktop_rotation_blob"] = dict(payload["desktop_rotation_blob"])
 
@@ -6615,7 +7090,12 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
                 else:
                     r_base = None
                     if payload.get("schedule_anchored") and legs and legs[0].get("scheduled_std_min") is not None:
-                        r_base = int(legs[0]["scheduled_std_min"]) % 1440
+                        cand_base = int(legs[0]["scheduled_std_min"]) % 1440
+                        # v2.0.1: Never recycle a stale overnight/previous-session timestamp (> 90m past or > 6h ahead)
+                        # into tomorrow (+993m); freshly anchor on current UTC + 30m instead.
+                        cand_diff = _circular_min_diff(cand_base, sys_min)
+                        if -90 <= cand_diff <= 360:
+                            r_base = cand_base
                     if r_base is None:
                         r_base = (sys_min + DEFAULT_EOBT_BUFFER_MIN) % 1440
                     _anchor_rotation_legs_unlocked(
@@ -6767,15 +7247,17 @@ def get_dispatch_rotation_telemetry_snapshot(
 
         act_flt_now = max(0, min(total - 1, int(_DISPATCH_ROTATION_STATE.get("active_flight_leg_index", 0) or 0)))
         act_oooi_now = (_DISPATCH_ROTATION_STATE.get("oooi_by_leg") or {}).get(str(act_flt_now)) or {}
-        on_break_now = bool(_DISPATCH_ROTATION_STATE.get("on_break", False))
         completed_legs_cnt = _count_completed_legs_unlocked(_DISPATCH_ROTATION_STATE)
+        all_legs_completed = bool(total > 0 and completed_legs_cnt >= total)
+        on_break_now = bool(_DISPATCH_ROTATION_STATE.get("on_break", False)) and not all_legs_completed
         can_ground_adjust = bool(
-            act_oooi_now.get("out_min") is None
+            not all_legs_completed
+            and act_oooi_now.get("out_min") is None
             and act_oooi_now.get("off_min") is None
             and act_oooi_now.get("in_min") is None
         )
         sim_telem_live = sim_telem if isinstance(sim_telem, dict) else (_get_live_simconnect_data() or {})
-        is_leg_done_now = _is_leg_completed_unlocked(_DISPATCH_ROTATION_STATE, act_flt_now)
+        is_leg_done_now = bool(all_legs_completed or _is_leg_completed_unlocked(_DISPATCH_ROTATION_STATE, act_flt_now))
         lp_phase_now = str((_DISPATCH_ROTATION_STATE.get("live_punctuality") or {}).get("phase") or act_oooi_now.get("phase") or "").upper()
         is_airborne_now = bool(
             not is_leg_done_now
@@ -6836,6 +7318,8 @@ def get_dispatch_rotation_telemetry_snapshot(
             "livery_registration": str(_DISPATCH_ROTATION_STATE.get("livery_registration") or ""),
             "time_mode": str(_DISPATCH_ROTATION_STATE.get("time_mode") or "REAL"),
             "custom_hhmm": str(_DISPATCH_ROTATION_STATE.get("custom_hhmm") or ""),
+            "user_pinned_real_clock": bool(_DISPATCH_ROTATION_STATE.get("user_pinned_real_clock", False)),
+            "auto_synced_to_sim_hhmm": str(_DISPATCH_ROTATION_STATE.get("auto_synced_to_sim_hhmm") or ""),
             "turnaround_min": int(_DISPATCH_ROTATION_STATE.get("turnaround_min") or DEFAULT_TURNAROUND_MIN),
             "schedule_anchored": bool(_DISPATCH_ROTATION_STATE.get("schedule_anchored", False)),
             "schedule_revision": int(_DISPATCH_ROTATION_STATE.get("schedule_revision", 0) or 0),
@@ -9114,7 +9598,21 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                         print(f"[RemoteServer] Browser open report notice: {err}")
                 self._send_json(200, {"recording": False, "status": "stopped", "res": res})
             else:
-                res = flight_perf_tracker.BLACKBOX.start()
+                bb_dep, bb_arr, bb_ac, bb_name = None, None, None, "flight"
+                try:
+                    with _DISPATCH_ROTATION_LOCK:
+                        if _DISPATCH_ROTATION_STATE.get("has_rotation") and _DISPATCH_ROTATION_STATE.get("legs"):
+                            _legs_bb = _DISPATCH_ROTATION_STATE["legs"]
+                            _idx_bb = max(0, min(len(_legs_bb) - 1, int(_DISPATCH_ROTATION_STATE.get("active_flight_leg_index", 0) or 0)))
+                            _lg_bb = _legs_bb[_idx_bb]
+                            bb_dep = str(_lg_bb.get("dep_icao") or "").strip().upper() or None
+                            bb_arr = str(_lg_bb.get("arr_icao") or "").strip().upper() or None
+                            bb_ac = str(_DISPATCH_ROTATION_STATE.get("aircraft_name") or _DISPATCH_ROTATION_STATE.get("icao_type") or "").strip() or None
+                            if bb_dep and bb_arr:
+                                bb_name = f"{bb_dep}_{bb_arr}_{bb_ac or 'Aircraft'}"
+                except Exception:
+                    pass
+                res = flight_perf_tracker.BLACKBOX.start(flight_name=bb_name, dep=bb_dep, arr=bb_arr, aircraft=bb_ac)
                 self._send_json(200, {"recording": True, "status": "started", "res": res})
         except Exception as e:
             print(f"[RemoteServer] Blackbox toggle error: {e}")
@@ -9139,6 +9637,19 @@ def start_remote_server(port: int = SERVER_PORT) -> bool:
                 )
         except Exception as _bf_err:
             print(f"[FlightPoints] Startup migration/backfill notice: {_bf_err}")
+
+        # v2.0.1: Idempotent retroactive cleanup of legacy false-positive Tail Strike / Wingtip Scrape reports
+        try:
+            import logbook_db as _lb_ts_clean
+            _ts_res = _lb_ts_clean.cleanup_false_positive_tail_strikes(create_backup_tag="bak_201_ts")
+            if _ts_res.get("updated"):
+                print(
+                    f"[FOQA] Retroactive v2.0.1 cleanup updated {_ts_res.get('updated', 0)} flight(s): "
+                    f"cleared {_ts_res.get('cleared_tail_strikes', 0)} false tail-strike(s), "
+                    f"{_ts_res.get('cleared_wingtip_scrapes', 0)} false wingtip-scrape(s)"
+                )
+        except Exception as _ts_err:
+            print(f"[FOQA] Retroactive tail-strike cleanup notice: {_ts_err}")
 
         # Mini-Batch 15Q: Immediately restore last_dispatch_selection.json into /api/telemetry on startup
         # (unless a higher-priority saved_rotation_hold.json mid-duty hold is active)

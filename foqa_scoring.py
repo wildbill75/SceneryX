@@ -15,6 +15,19 @@ Converts Lot 12C physical foqa_telemetry + gate punctuality into transparent, ca
 from typing import Any, Dict, List, Optional
 
 
+def _resolve_clearance_limits(aircraft_icao: str = "", aircraft_title: str = "") -> Dict[str, Any]:
+    try:
+        from foqa_capture import get_aircraft_clearance_limits
+        return get_aircraft_clearance_limits(aircraft_icao, aircraft_title)
+    except Exception:
+        return {
+            "profile_key": "DEFAULT",
+            "tail_compressed_deg": 11.5,
+            "tail_extended_deg": 13.2,
+            "wingtip_bank_deg": 10.5,
+        }
+
+
 GRADE_ORDER = ("S", "A", "B", "C", "D")
 COMPLETION_BONUS_BY_LEGS: Dict[int, float] = {
     1: 0.0,
@@ -90,18 +103,27 @@ def evaluate_leg_foqa(
     diverted: bool = False,
     ofp_min_reserve_kg: Optional[float] = None,
     is_widebody: Optional[bool] = None,
+    aircraft_icao: Optional[str] = None,
+    aircraft_title: Optional[str] = None,
+    arr_icao: Optional[str] = None,
+    planned_arr_icao: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Computes deterministic Airmanship (70%), Cabin Comfort (30%), Weather Bonus,
     Combined Leg Score (0..100%), Grade (S/A/B/C/D), flags, and structured details.
     """
     ft = dict(foqa_telemetry) if isinstance(foqa_telemetry, dict) else {}
+    eff_ac_icao = str(aircraft_icao or ft.get("aircraft_icao") or "").strip().upper()
+    eff_ac_title = str(aircraft_title or ft.get("aircraft_title") or "").strip()
+    eff_arr_icao = str(arr_icao or ft.get("arr_icao") or "").strip().upper()
+    eff_planned_arr = str(planned_arr_icao or ft.get("planned_arr_icao") or eff_arr_icao).strip().upper()
     widebody = bool(is_widebody) if is_widebody is not None else bool(ft.get("is_widebody", False))
 
     # Extract live physical sensors
     td_fpm = ft.get("touchdown_fpm")
     td_fpm_f = float(td_fpm) if td_fpm is not None else None
-    abs_fpm = abs(td_fpm_f) if td_fpm_f is not None else None
+    has_td_telemetry = bool(td_fpm_f is not None and td_fpm_f < 0.0)
+    abs_fpm = abs(td_fpm_f) if has_td_telemetry else None
     td_g = float(ft["touchdown_g"]) if ft.get("touchdown_g") is not None else None
 
     rwy_geom_ok = bool(ft.get("runway_geometry_available", False))
@@ -254,12 +276,37 @@ def evaluate_leg_foqa(
         except Exception:
             pass
 
-    # 1G. Adverse Weather Airmanship Bonus (+3..+8 pts, ONLY from live final sensors & safe landing)
+    # 1F2. Calibrated Structural Incidents (v2.0.1: genuine airframe-specific Tail Strike / Wingtip Scrape)
+    _struct_probe = {
+        **ft,
+        "aircraft_icao": eff_ac_icao,
+        "aircraft_title": eff_ac_title,
+        "touchdown_fpm": round(td_fpm_f, 1) if td_fpm_f is not None else None,
+        "touchdown_g": round(td_g, 2) if td_g is not None else None,
+        "centerline_m": round(cl_m, 2) if cl_m is not None else None,
+        "tdz_pct": round(tdz_pct, 1) if tdz_pct is not None else None,
+    }
+    _struct_incidents = detect_structural_incidents(_struct_probe)
+    _struct_by_code = {i["code"]: i for i in _struct_incidents}
+    has_structural_cap = False
+    if "TAIL_STRIKE" in _struct_by_code:
+        _ts_i = _struct_by_code["TAIL_STRIKE"]
+        _deduct("TAIL_STRIKE", 30.0, "TAIL STRIKE", str(_ts_i.get("detail") or ""))
+        has_structural_cap = True
+    if "WINGTIP_POD_SCRAPE" in _struct_by_code:
+        _ws_i = _struct_by_code["WINGTIP_POD_SCRAPE"]
+        _deduct("WINGTIP_POD_SCRAPE", 30.0, "WINGTIP / POD SCRAPE", str(_ws_i.get("detail") or ""))
+        has_structural_cap = True
+    has_any_crit_structural = any(i.get("severity") == "critical" for i in _struct_incidents)
+
+    # 1G. Adverse Weather Airmanship Bonus (+3..+8 pts, ONLY from live final sensors & safe landing with valid TD telemetry)
     safe_for_wx_bonus = bool(
-        not unstab_forced
+        has_td_telemetry
+        and not unstab_forced
+        and not has_any_crit_structural
         and tdz_class != "LONG_LANDING"
         and not long_ga_missed
-        and (td_fpm_f is None or td_fpm_f > -420.0)
+        and (td_fpm_f is not None and td_fpm_f > -420.0)
     )
     wx_bonus = 0.0
     if safe_for_wx_bonus:
@@ -278,7 +325,8 @@ def evaluate_leg_foqa(
             bonuses.append({"code": "ADVERSE_WX_BONUS", "points": wx_bonus, "label": f"ADVERSE WX +{int(round(wx_bonus))}"})
             air_score += wx_bonus
 
-    airmanship_score = round(max(0.0, min(100.0, air_score)), 1)
+    # Mini-Batch 17B Zero-Telemetry Guard: NEVER default Airmanship to 100% when touchdown telemetry is missing!
+    airmanship_score = round(max(0.0, min(100.0, air_score)), 1) if has_td_telemetry else None
 
     # =========================================================================
     # PILLAR 2: CABIN COMFORT SCORE (0..100%, Weight 30%, 100% Passive)
@@ -353,10 +401,15 @@ def evaluate_leg_foqa(
         cabin_descriptor = "Smooth Ride"
 
     # =========================================================================
-    # COMBINED LEG SCORE & GRADE
+    # COMBINED LEG SCORE & GRADE (Mini-Batch 17B Zero-Telemetry Guard)
     # =========================================================================
-    leg_score = round(max(0.0, min(100.0, 0.70 * airmanship_score + 0.30 * cabin_comfort_score)), 1)
-    leg_grade = score_to_grade(leg_score)
+    if not has_td_telemetry:
+        leg_score = None
+        leg_grade = ""
+        cabin_descriptor = "Diverted" if diverted else "Telemetry Unavailable"
+    else:
+        leg_score = round(max(0.0, min(100.0, 0.70 * airmanship_score + 0.30 * cabin_comfort_score)), 1)
+        leg_grade = score_to_grade(leg_score, max_grade="C" if has_structural_cap else None)
 
     weather_tags = [str(t).strip().upper() for t in (ft.get("weather_tags") or []) if str(t).strip()]
     notable_tags: List[str] = []
@@ -370,14 +423,20 @@ def evaluate_leg_foqa(
         if fl not in notable_tags:
             notable_tags.append(fl)
 
-    # Mini-Batch 15V: Evaluate simulated structural incidents & deterministic English FOQA debrief
+    # Mini-Batch 15V + v2.0.1 + 17B: Evaluate calibrated structural incidents & deterministic English FOQA debrief
     debrief_input = {
         **ft,
+        "arr_icao": eff_arr_icao,
+        "planned_arr_icao": eff_planned_arr,
+        "diverted": bool(diverted),
+        "telemetry_incomplete": bool(not has_td_telemetry),
+        "aircraft_icao": eff_ac_icao,
+        "aircraft_title": eff_ac_title,
         "leg_score": leg_score,
         "leg_grade": leg_grade,
         "airmanship_score": airmanship_score,
         "cabin_comfort_score": cabin_comfort_score,
-        "touchdown_fpm": round(td_fpm_f, 1) if td_fpm_f is not None else None,
+        "touchdown_fpm": round(td_fpm_f, 1) if has_td_telemetry else None,
         "touchdown_g": round(td_g, 2) if td_g is not None else None,
         "centerline_m": round(cl_m, 2) if cl_m is not None else None,
         "tdz_pct": round(tdz_pct, 1) if tdz_pct is not None else None,
@@ -389,6 +448,8 @@ def evaluate_leg_foqa(
         "arr_delay_min": int(arr_delta_min) if arr_delta_min is not None else None,
     }
     debrief_bundle = generate_foqa_debrief(debrief_input)
+    _ts_inc = next((i for i in debrief_bundle["incidents"] if i.get("code") == "TAIL_STRIKE"), None)
+    _ws_inc = next((i for i in debrief_bundle["incidents"] if i.get("code") == "WINGTIP_POD_SCRAPE"), None)
 
     return {
         "leg_score": leg_score,
@@ -396,6 +457,8 @@ def evaluate_leg_foqa(
         "airmanship_score": airmanship_score,
         "cabin_comfort_score": cabin_comfort_score,
         "cabin_descriptor": cabin_descriptor,
+        "telemetry_incomplete": bool(not has_td_telemetry),
+        "diverted": bool(diverted),
         "weather_bonus": wx_bonus,
         "weather_tags": weather_tags,
         "adverse_weather_applied": adverse_wx,
@@ -403,11 +466,21 @@ def evaluate_leg_foqa(
         "flags": flags,
         "deductions": deductions,
         "bonuses": bonuses,
+        "aircraft_icao": eff_ac_icao,
+        "aircraft_title": eff_ac_title,
         "touchdown_fpm": round(td_fpm_f, 1) if td_fpm_f is not None else None,
         "touchdown_g": round(td_g, 2) if td_g is not None else None,
         "touchdown_pitch_deg": ft.get("touchdown_pitch_deg"),
         "touchdown_bank_deg": ft.get("touchdown_bank_deg"),
         "takeoff_max_pitch_low_agl_deg": ft.get("takeoff_max_pitch_low_agl_deg"),
+        "takeoff_max_pitch_on_ground_deg": ft.get("takeoff_max_pitch_on_ground_deg"),
+        "tail_strike_detected": bool(_ts_inc is not None),
+        "tail_strike_phase": str(_ts_inc.get("phase") or "") if _ts_inc else "",
+        "tail_strike_pitch_deg": _ts_inc.get("pitch_deg") if _ts_inc else None,
+        "tail_strike_limit_deg": _ts_inc.get("limit_deg") if _ts_inc else None,
+        "wingtip_scrape_detected": bool(_ws_inc is not None),
+        "wingtip_limit_deg": _ws_inc.get("limit_deg") if _ws_inc else None,
+        "tail_strike_calibration_v2": True,
         "rollout_max_centerline_m": ft.get("rollout_max_centerline_m"),
         "rollout_max_cl_gs_kt": ft.get("rollout_max_cl_gs_kt"),
         "runway_geometry_available": rwy_geom_ok,
@@ -518,28 +591,89 @@ def detect_structural_incidents(flight: Dict[str, Any]) -> List[Dict[str, Any]]:
             "detail": f"{metric_str} heavy impact (mandatory maintenance gear inspection)",
         })
 
-    # 2. Tail Strike (>= 9.5 deg nose-up on takeoff rotation <15 ft AGL or touchdown)
-    max_low_pitch = max(
-        (p for p in (td_pitch, to_pitch) if p is not None),
-        default=None,
-    )
-    if tail_flag or (max_low_pitch is not None and max_low_pitch >= 9.5):
-        p_txt = f"{max_low_pitch:.1f}\u00b0 nose-up" if max_low_pitch is not None else "excessive nose-up attitude"
+    # 2. Tail Strike (v2.0.1 airframe-calibrated limits: compressed gear on runway vs extended at liftoff)
+    ac_icao = str(_pick("aircraft_icao") or "").strip().upper()
+    ac_title = str(_pick("aircraft_title") or "").strip()
+    limits = _resolve_clearance_limits(ac_icao, ac_title)
+    lim_comp = float(limits["tail_compressed_deg"])
+    lim_ext = float(limits["tail_extended_deg"])
+    lim_bank = float(limits["wingtip_bank_deg"])
+    prof_key = str(limits.get("profile_key") or "DEFAULT")
+
+    to_ground_pitch = _safe_float_opt(_pick("takeoff_max_pitch_on_ground_deg"))
+    stored_ts_phase = str(_pick("tail_strike_phase") or "").strip().upper()
+    stored_ts_pitch = _safe_float_opt(_pick("tail_strike_pitch_deg"))
+    stored_ts_limit = _safe_float_opt(_pick("tail_strike_limit_deg"))
+    is_v2_cal = bool(_pick("tail_strike_calibration_v2")) or (stored_ts_limit is not None)
+
+    ts_triggered = False
+    ts_phase = ""
+    ts_pitch = None
+    ts_limit = None
+
+    # Candidate pitch exceedances (ordered by margin above real airframe limit)
+    ts_candidates: List[tuple] = []
+    if td_pitch is not None and td_pitch >= lim_comp:
+        ts_candidates.append((td_pitch - lim_comp, "LANDING", td_pitch, lim_comp))
+    if to_ground_pitch is not None and to_ground_pitch >= lim_comp:
+        ts_candidates.append((to_ground_pitch - lim_comp, "TAKEOFF", to_ground_pitch, lim_comp))
+    elif to_pitch is not None and to_pitch >= lim_ext:
+        ts_candidates.append((to_pitch - lim_ext, "TAKEOFF", to_pitch, lim_ext))
+
+    if is_v2_cal and tail_flag:
+        ts_triggered = True
+        if stored_ts_pitch is not None and stored_ts_limit is not None:
+            ts_phase = stored_ts_phase or ("LANDING" if (td_pitch is not None and td_pitch >= lim_comp) else "TAKEOFF")
+            ts_pitch = stored_ts_pitch
+            ts_limit = stored_ts_limit
+        elif ts_candidates:
+            ts_candidates.sort(key=lambda x: x[0], reverse=True)
+            _, ts_phase, ts_pitch, ts_limit = ts_candidates[0]
+        else:
+            ts_phase = stored_ts_phase
+            ts_pitch = stored_ts_pitch if stored_ts_pitch is not None else (td_pitch if td_pitch is not None else to_pitch)
+            ts_limit = stored_ts_limit if stored_ts_limit is not None else lim_comp
+    elif ts_candidates:
+        ts_triggered = True
+        ts_candidates.sort(key=lambda x: x[0], reverse=True)
+        _, ts_phase, ts_pitch, ts_limit = ts_candidates[0]
+    elif tail_flag and not is_v2_cal and td_pitch is None and to_pitch is None and to_ground_pitch is None:
+        # Legacy flag with zero pitch telemetry available to refute it
+        ts_triggered = True
+        ts_phase = stored_ts_phase
+        ts_limit = lim_comp
+
+    if ts_triggered:
+        p_txt = f"{ts_pitch:.1f}\u00b0 nose-up" if ts_pitch is not None else "excessive nose-up attitude"
+        phase_txt = (
+            "during takeoff rotation"
+            if ts_phase == "TAKEOFF"
+            else ("at touchdown" if ts_phase == "LANDING" else "near surface")
+        )
+        lim_lbl = f" ({prof_key} limit {ts_limit:.1f}\u00b0)" if (ts_limit is not None and prof_key != "DEFAULT") else (f" (limit {ts_limit:.1f}\u00b0)" if ts_limit is not None else "")
         incidents.append({
             "code": "TAIL_STRIKE",
             "label": "TAIL STRIKE",
             "severity": "critical",
-            "detail": f"{p_txt} near surface exceeded tail clearance limit",
+            "phase": ts_phase,
+            "pitch_deg": round(float(ts_pitch), 1) if ts_pitch is not None else None,
+            "limit_deg": round(float(ts_limit), 1) if ts_limit is not None else None,
+            "profile": prof_key,
+            "detail": f"{p_txt} {phase_txt} exceeded tail clearance{lim_lbl}",
         })
 
-    # 3. Wingtip / Engine Pod Scrape (abs(bank) >= 8.0 deg at touchdown)
-    if wing_flag or (td_bank is not None and abs(td_bank) >= 8.0):
+    # 3. Wingtip / Engine Pod Scrape (v2.0.1 airframe-calibrated bank limit at touchdown)
+    bank_exceeds = bool(td_bank is not None and abs(td_bank) >= lim_bank)
+    wing_triggered = bool(bank_exceeds or (is_v2_cal and wing_flag) or (wing_flag and not is_v2_cal and td_bank is None))
+    if wing_triggered:
         b_txt = f"{abs(td_bank):.1f}\u00b0 bank" if td_bank is not None else "excessive bank"
         incidents.append({
             "code": "WINGTIP_POD_SCRAPE",
             "label": "WINGTIP / POD SCRAPE",
             "severity": "critical",
-            "detail": f"{b_txt} at touchdown risked nacelle / wingtip contact",
+            "bank_deg": round(abs(float(td_bank)), 1) if td_bank is not None else None,
+            "limit_deg": round(float(lim_bank), 1),
+            "detail": f"{b_txt} at touchdown risked nacelle / wingtip contact (limit {lim_bank:.1f}\u00b0)",
         })
 
     # 4. Runway Excursion (> 22 m lateral deviation during high-speed rollout > 40 kt, or overrun > 100%)
@@ -600,9 +734,11 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
     incidents = detect_structural_incidents(flight)
     inc_by_code = {i["code"]: i for i in incidents}
 
-    arr_icao = str(_pick("arr_icao") or "destination").strip().upper()
+    raw_arr_icao = str(_pick("arr_icao") or "").strip().upper()
+    arr_icao = raw_arr_icao if (raw_arr_icao and raw_arr_icao != "DESTINATION") else "the arrival airport"
     td_fpm = _safe_float_opt(_pick("touchdown_fpm"))
-    abs_fpm = abs(td_fpm) if td_fpm is not None else None
+    has_td_telem = bool(td_fpm is not None and td_fpm < 0.0)
+    abs_fpm = abs(td_fpm) if has_td_telem else None
     td_g = _safe_float_opt(_pick("touchdown_g"))
     cl_m = _safe_float_opt(_pick("centerline_m", "centerline_offset_m"))
     roll_cl_m = _safe_float_opt(_pick("rollout_max_centerline_m"))
@@ -639,10 +775,28 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
         )
     elif "TAIL_STRIKE" in inc_by_code:
         primary_code = "TAIL_STRIKE"
-        p_txt = f" ({td_pitch:.1f}\u00b0 nose-up)" if td_pitch is not None else ""
-        sentences.append(
-            f"Excessive pitch attitude{p_txt} near the runway triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service."
-        )
+        ts_inc = inc_by_code["TAIL_STRIKE"]
+        ts_pitch = _safe_float_opt(ts_inc.get("pitch_deg"))
+        ts_limit = _safe_float_opt(ts_inc.get("limit_deg"))
+        ts_phase = str(ts_inc.get("phase") or "").strip().upper()
+        if ts_pitch is not None and ts_limit is not None:
+            p_txt = f" ({ts_pitch:.1f}\u00b0 nose-up vs {ts_limit:.1f}\u00b0 limit)"
+        elif ts_pitch is not None:
+            p_txt = f" ({ts_pitch:.1f}\u00b0 nose-up)"
+        else:
+            p_txt = ""
+        if ts_phase == "TAKEOFF":
+            sentences.append(
+                f"Excessive pitch attitude during takeoff rotation{p_txt} triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service."
+            )
+        elif ts_phase == "LANDING":
+            sentences.append(
+                f"Excessive pitch attitude at touchdown into {arr_icao}{p_txt} triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service."
+            )
+        else:
+            sentences.append(
+                f"Excessive pitch attitude{p_txt} near the runway triggered a simulated tail strike; expect a full aft-fuselage structural inspection before this jet returns to service."
+            )
     elif "WINGTIP_POD_SCRAPE" in inc_by_code:
         primary_code = "WINGTIP_POD_SCRAPE"
         b_txt = f"{abs(td_bank):.1f}\u00b0 of bank" if td_bank is not None else "excessive bank"
@@ -660,6 +814,17 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
             sentences.append(
                 f"Rollout at {arr_icao} exceeded available runway boundaries in a simulated runway excursion; review braking and touchdown point planning."
             )
+    elif diverted:
+        if abs_fpm is not None:
+            cl_phrase = f" ({cl_m:.1f}m off centerline)" if cl_m is not None else ""
+            td_adj = "firm" if abs_fpm >= 250.0 else "controlled"
+            sentences.append(
+                f"Diverted to alternate {arr_icao} with a {td_adj} -{int(round(abs_fpm))} fpm touchdown{cl_phrase} and safe rollout."
+            )
+        else:
+            sentences.append(
+                f"Diverted to alternate {arr_icao}; touchdown telemetry was not captured for approach grading."
+            )
     elif abs_fpm is not None and abs_fpm < 180.0 and not is_unstab and leg_grade in ("S", "A", ""):
         cl_phrase = f" right on centerline ({cl_m:.1f}m)" if (cl_m is not None and cl_m <= 3.5) else ""
         sentences.append(
@@ -675,7 +840,9 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
             f"Composed arrival into {arr_icao} with a solid -{int(round(abs_fpm))} fpm touchdown{cl_phrase} and controlled rollout."
         )
     else:
-        sentences.append(f"Completed flight into {arr_icao} logged cleanly in Pilot Hub.")
+        sentences.append(
+            f"Flight into {arr_icao} recorded without touchdown telemetry; approach and landing grading unavailable."
+        )
 
     # Sentence 2: Secondary structural incidents OR Balked Landing / Go-Around / Stabilization / Crosswind
     other_incs = [i["label"] for i in incidents if i["code"] != primary_code]
@@ -705,6 +872,9 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
     if len(sentences) < 3:
         if diverted:
             sentences.append("Diverting to the alternate kept flight safety first despite the schedule disruption.")
+        elif abs_fpm is None:
+            if len(sentences) < 2:
+                sentences.append("Partial flight telemetry archived in Pilot Hub without landing rate confirmation.")
         elif delay_min is not None and delay_min > 15.0:
             sentences.append(f"Gate arrival ran +{int(round(delay_min))} min behind schedule, leaving margin to tighten cruise or turnaround pacing.")
         elif delay_min is not None and delay_min <= -5.0:
@@ -721,7 +891,7 @@ def generate_foqa_debrief(flight: Dict[str, Any]) -> Dict[str, Any]:
         sev = "critical"
     elif has_warn:
         sev = "warning"
-    elif leg_grade in ("S", "A") and (abs_fpm is None or abs_fpm < 200.0):
+    elif (not diverted) and abs_fpm is not None and leg_grade in ("S", "A") and abs_fpm < 200.0:
         sev = "emerald"
     else:
         sev = "blue"
@@ -891,7 +1061,9 @@ def evaluate_operational_tag_challenges(
             return None
 
     td_fpm = _fval("touchdown_fpm", "touchdown_fpm")
-    abs_fpm = abs(td_fpm) if td_fpm is not None else None
+    has_td_telemetry = bool(td_fpm is not None and td_fpm < 0.0)
+    abs_fpm = abs(td_fpm) if has_td_telemetry else None
+    is_diverted_flight = bool(ft.get("diverted") or fr.get("diverted"))
     cl_m = _fval("centerline_offset_m", "centerline_m")
     td_bank = _fval("touchdown_bank_deg", "touchdown_bank_deg")
     max_bank = float(_fval("low_alt_max_bank_deg") or _fval("max_abs_bank_deg") or 0.0)
@@ -916,7 +1088,7 @@ def evaluate_operational_tag_challenges(
     )
     leg_grade = str(fr.get("leg_grade") or "").strip().upper()
 
-    fpm_txt = f"-{int(round(abs_fpm))} fpm" if abs_fpm is not None else "touchdown OK"
+    fpm_txt = f"-{int(round(abs_fpm))} fpm" if abs_fpm is not None else "no touchdown telemetry"
     cl_txt = f", {cl_m:.1f}m CL" if cl_m is not None else ""
 
     challenges: List[Dict[str, Any]] = []
@@ -965,41 +1137,42 @@ def evaluate_operational_tag_challenges(
             else:
                 _add(code, "DEP", dep_ic, lbl, rt["label"], True, 20, 20, "Clean rotation & safe climb liftoff within envelope")
 
-    # 2. ARRIVAL-ONLY AIRPORT TAGS
-    for rt in challenging_airports.get_contextual_airport_tags(arr_ic, role="ARR", elevation_ft=arr_elevation_ft, max_runway_m=arr_max_rwy_m):
-        code = rt["code"]
-        lbl = f"{rt['label']} ({arr_ic})"
-        if code in ("CAT_C_BRIEF", "CAT_B_TECH_APP", "STEEP_APP"):
-            pass_pts = 45 if code == "CAT_C_BRIEF" else 35
-            fail_bits = []
-            if unstab_forced:
-                fail_bits.append("unstabilized rush below 500 ft AGL")
-            if min_vs_500 is not None and min_vs_500 < -1200.0:
-                fail_bits.append(f"excessive sink below 500 ft ({int(round(min_vs_500))} fpm)")
-            if abs_fpm is not None and abs_fpm > 380.0:
-                fail_bits.append(f"hard landing -{int(round(abs_fpm))} fpm")
-            if tdz_class in ("DEEP_LANDING", "LONG_LANDING", "SHORT_LANDING") or long_ga_missed:
-                tdz_pretty = "deep touchdown" if tdz_class == "DEEP_LANDING" else ("long landing" if (tdz_class == "LONG_LANDING" or long_ga_missed) else "short touchdown")
-                fail_bits.append(tdz_pretty)
-            if cl_m is not None and cl_m > 6.0:
-                fail_bits.append(f"off centerline {cl_m:.1f}m")
-            if fail_bits:
-                reason_str = "Failed: " + (fail_bits[0][0].upper() + fail_bits[0][1:]) + ((" & " + " & ".join(fail_bits[1:])) if len(fail_bits) > 1 else "")
-                _add(code, "ARR", arr_ic, lbl, rt["label"], False, pass_pts, 20, reason_str)
-            else:
-                _add(code, "ARR", arr_ic, lbl, rt["label"], True, pass_pts, 20, f"Stabilized final, {fpm_txt}{cl_txt}")
-        elif code in ("SHORT_LDG", "HIGH_ALT_LDG"):
-            fail_bits = []
-            if tdz_class in ("DEEP_LANDING", "LONG_LANDING", "SHORT_LANDING") or long_ga_missed:
-                fail_bits.append("deep landing float" if tdz_class == "DEEP_LANDING" else "touchdown outside zone")
-            if max_brk_g > 0.48 or arr_overrun:
-                fail_bits.append("runway excursion" if arr_overrun else f"harsh max-brake rollout ({max_brk_g:.2f}G)")
-            if fail_bits:
-                _add(code, "ARR", arr_ic, lbl, rt["label"], False, 25, 20, "Failed: " + " & ".join(fail_bits))
-            else:
-                _add(code, "ARR", arr_ic, lbl, rt["label"], True, 25, 20, f"On-target TDZ & controlled rollout ({fpm_txt}{cl_txt})")
+    # 2. ARRIVAL-ONLY AIRPORT TAGS (Mini-Batch 17B: STRICTLY requires valid touchdown_fpm telemetry; NEVER award PASSED with None!)
+    if has_td_telemetry and not is_diverted_flight:
+        for rt in challenging_airports.get_contextual_airport_tags(arr_ic, role="ARR", elevation_ft=arr_elevation_ft, max_runway_m=arr_max_rwy_m):
+            code = rt["code"]
+            lbl = f"{rt['label']} ({arr_ic})"
+            if code in ("CAT_C_BRIEF", "CAT_B_TECH_APP", "STEEP_APP"):
+                pass_pts = 45 if code == "CAT_C_BRIEF" else 35
+                fail_bits = []
+                if unstab_forced:
+                    fail_bits.append("unstabilized rush below 500 ft AGL")
+                if min_vs_500 is not None and min_vs_500 < -1200.0:
+                    fail_bits.append(f"excessive sink below 500 ft ({int(round(min_vs_500))} fpm)")
+                if abs_fpm is not None and abs_fpm > 380.0:
+                    fail_bits.append(f"hard landing -{int(round(abs_fpm))} fpm")
+                if tdz_class in ("DEEP_LANDING", "LONG_LANDING", "SHORT_LANDING") or long_ga_missed:
+                    tdz_pretty = "deep touchdown" if tdz_class == "DEEP_LANDING" else ("long landing" if (tdz_class == "LONG_LANDING" or long_ga_missed) else "short touchdown")
+                    fail_bits.append(tdz_pretty)
+                if cl_m is not None and cl_m > 6.0:
+                    fail_bits.append(f"off centerline {cl_m:.1f}m")
+                if fail_bits:
+                    reason_str = "Failed: " + (fail_bits[0][0].upper() + fail_bits[0][1:]) + ((" & " + " & ".join(fail_bits[1:])) if len(fail_bits) > 1 else "")
+                    _add(code, "ARR", arr_ic, lbl, rt["label"], False, pass_pts, 20, reason_str)
+                else:
+                    _add(code, "ARR", arr_ic, lbl, rt["label"], True, pass_pts, 20, f"Stabilized final, {fpm_txt}{cl_txt}")
+            elif code in ("SHORT_LDG", "HIGH_ALT_LDG"):
+                fail_bits = []
+                if tdz_class in ("DEEP_LANDING", "LONG_LANDING", "SHORT_LANDING") or long_ga_missed:
+                    fail_bits.append("deep landing float" if tdz_class == "DEEP_LANDING" else "touchdown outside zone")
+                if max_brk_g > 0.48 or arr_overrun:
+                    fail_bits.append("runway excursion" if arr_overrun else f"harsh max-brake rollout ({max_brk_g:.2f}G)")
+                if fail_bits:
+                    _add(code, "ARR", arr_ic, lbl, rt["label"], False, 25, 20, "Failed: " + " & ".join(fail_bits))
+                else:
+                    _add(code, "ARR", arr_ic, lbl, rt["label"], True, 25, 20, f"On-target TDZ & controlled rollout ({fpm_txt}{cl_txt})")
 
-    # 3. DYNAMIC WEATHER, WIND & LIGHTING CHALLENGES
+    # 3. DYNAMIC WEATHER, WIND & LIGHTING CHALLENGES (Mini-Batch 17B: landing-dependent challenges require valid touchdown_fpm!)
     dep_wx_info = _parse_metar_challenge_flags(dep_weather)
     arr_wx_info = _parse_metar_challenge_flags(arr_weather)
     raw_tag_tokens = {str(t or "").strip().upper() for t in (weather_tags or (ft.get("weather_tags") or []) or (fr.get("weather_tags") or []))}
@@ -1017,7 +1190,7 @@ def evaluate_operational_tag_challenges(
         top_steady >= 20.0
         or any("XWIND" in t or "CROSSWIND" in t for t in raw_tag_tokens)
     )
-    if has_gust_tag or has_xwind_tag:
+    if has_td_telemetry and (has_gust_tag or has_xwind_tag):
         if has_gust_tag:
             kt_val = int(round(max(top_gust, top_steady)))
             w_lbl = f"GUSTY {kt_val}KT" if kt_val > 0 else "GUSTY"
@@ -1053,7 +1226,7 @@ def evaluate_operational_tag_challenges(
         not is_lifr_lowvis
         and (arr_wx_info["cat"] == "IFR" or low_imc or any(t == "IFR" or "IMC" in t for t in raw_tag_tokens))
     )
-    if is_lifr_lowvis or is_ifr:
+    if has_td_telemetry and (is_lifr_lowvis or is_ifr):
         wx_code = "LOW_VIS" if is_lifr_lowvis else "IFR"
         wx_lbl = ("LIFR / LOW VIS" if arr_wx_info["cat"] == "LIFR" else "LOW VIS") if is_lifr_lowvis else "IFR APPROACH"
         wx_pass = 30 if is_lifr_lowvis else 20
@@ -1070,14 +1243,14 @@ def evaluate_operational_tag_challenges(
         else:
             _add(wx_code, "ARR", arr_ic, f"{wx_lbl} ({arr_ic})", wx_lbl, True, wx_pass, 15, f"Stabilized precision profile, {fpm_txt}{cl_txt}")
 
-    if arr_wx_info["tsra"] or dep_wx_info["tsra"]:
+    if has_td_telemetry and (arr_wx_info["tsra"] or dep_wx_info["tsra"]):
         ts_failed = bool(unstab_forced or leg_grade in ("D", "F") or (abs_fpm is not None and abs_fpm > 450.0))
         _add(
             "TSRA", "ARR", arr_ic, f"TSRA / CONVECTIVE ({arr_ic})", "TSRA",
             not ts_failed, 25, 15,
             f"Failed: convective profile compromised ({fpm_txt})" if ts_failed else f"Safe convective arrival, {fpm_txt}{cl_txt}",
         )
-    elif arr_wx_info["snow_icing"] or dep_wx_info["snow_icing"]:
+    elif has_td_telemetry and (arr_wx_info["snow_icing"] or dep_wx_info["snow_icing"]):
         sn_failed = bool(unstab_forced or leg_grade in ("D", "F") or max_brk_g > 0.48 or (abs_fpm is not None and abs_fpm > 450.0))
         _add(
             "SNOW_ICING", "ARR", arr_ic, f"SNOW / ICING ({arr_ic})", "SNOW / ICING",
@@ -1087,7 +1260,7 @@ def evaluate_operational_tag_challenges(
 
     dep_sol = str(dep_solar_phase or "DAY").strip().upper()
     arr_sol = str(arr_solar_phase or "DAY").strip().upper()
-    if arr_sol == "NIGHT" or dep_sol == "NIGHT":
+    if has_td_telemetry and (arr_sol == "NIGHT" or dep_sol == "NIGHT"):
         night_side = "ARR" if arr_sol == "NIGHT" else "DEP"
         night_ic = arr_ic if night_side == "ARR" else dep_ic
         night_failed = bool(

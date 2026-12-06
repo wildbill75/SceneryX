@@ -661,6 +661,10 @@ def resolve_foqa_points_multiplier(
     ga_cnt = int(go_arounds or 0)
     has_forced_flag = any("UNSTABILIZED FORCED" in fl for fl in flags_list)
     forced_unstab = bool(has_forced_flag or (stabilized_1000ft in (0, False) and ga_cnt == 0))
+    has_structural_cap_flag = any(
+        ("TAIL STRIKE" in fl or "TAIL_STRIKE" in fl or "WINGTIP" in fl)
+        for fl in flags_list
+    )
 
     raw_grade = str(leg_grade or "").strip().upper()
     if leg_score is None and not raw_grade:
@@ -672,6 +676,10 @@ def resolve_foqa_points_multiplier(
     if leg_score is not None:
         try:
             sc = float(leg_score)
+            if has_structural_cap_flag:
+                if sc < 68.0:
+                    return 0.45, "D", f"FOQA D {sc:.1f}% (x0.45)"
+                return 0.75, "C", f"FOQA C {sc:.1f}% / Structural Incident (x0.75)"
             if sc >= 96.0 or raw_grade == "S":
                 return 1.15, "S", f"FOQA S {sc:.1f}% (x1.15)"
             if sc >= 90.0:
@@ -692,6 +700,8 @@ def resolve_foqa_points_multiplier(
         "D": (0.45, "FOQA D (x0.45)"),
         "F": (0.40, "FOQA F (x0.40)"),
     }
+    if has_structural_cap_flag and raw_grade in ("S", "A", "B", ""):
+        return 0.75, "C", "FOQA C / Structural Incident (x0.75)"
     if raw_grade in grade_map:
         mult, lbl = grade_map[raw_grade]
         return mult, raw_grade, lbl

@@ -10,6 +10,7 @@ and provides ultra-fast (<1 ms) history queries for both the Logbook UI and Mini
 import json
 import math
 import os
+import shutil
 import sqlite3
 import sys
 import threading
@@ -1648,5 +1649,175 @@ def delete_flight(flight_id: int, db_path: Optional[str] = None) -> bool:
             if cur.rowcount > 0:
                 invalidate_analytics_caches()
             return cur.rowcount > 0
+        finally:
+            conn.close()
+
+
+def cleanup_false_positive_tail_strikes(
+    db_path: Optional[str] = None,
+    create_backup_tag: Optional[str] = "bak_201_ts",
+) -> Dict[str, Any]:
+    """
+    v2.0.1 Idempotent Retroactive Logbook Cleanup Migration:
+    Re-evaluates pre-v2.0.1 flights that flagged TAIL_STRIKE or WINGTIP_POD_SCRAPE under
+    the legacy hardcoded 9.5 deg / <15 ft RA / 8.0 deg bank thresholds against calibrated
+    airframe-specific clearance limits (foqa_capture.get_aircraft_clearance_limits).
+    Erases false-positive alerts & regenerates clean FOQA debrief narratives while preserving
+    genuine structural strikes, scores, grades, and Career Points 100% untouched.
+    """
+    target_db = db_path or get_default_logbook_path()
+    if not os.path.isfile(target_db):
+        return {
+            "status": "missing_db",
+            "db_path": target_db,
+            "scanned": 0,
+            "updated": 0,
+            "cleared_tail_strikes": 0,
+            "cleared_wingtip_scrapes": 0,
+            "kept_real_tail_strikes": 0,
+            "cleaned_flight_ids": [],
+            "backup_path": None,
+        }
+
+    import foqa_scoring
+
+    with _LOGBOOK_LOCK:
+        conn = _connect(target_db)
+        backup_path = None
+        scanned = 0
+        updated = 0
+        cleared_ts = 0
+        cleared_ws = 0
+        kept_real_ts = 0
+        cleaned_ids: List[int] = []
+        try:
+            rows = conn.execute(
+                """
+                SELECT * FROM flights
+                WHERE foqa_details_json IS NOT NULL
+                  AND (
+                    foqa_details_json LIKE '%TAIL_STRIKE%'
+                    OR foqa_details_json LIKE '%tail_strike%'
+                    OR foqa_details_json LIKE '%WINGTIP_POD_SCRAPE%'
+                    OR foqa_details_json LIKE '%wingtip_scrape%'
+                  )
+                ORDER BY id ASC
+                """
+            ).fetchall()
+
+            for r in rows:
+                row_d = dict(r)
+                raw_det = row_d.get("foqa_details_json")
+                if not isinstance(raw_det, str) or not raw_det.strip():
+                    continue
+                try:
+                    det = json.loads(raw_det)
+                except Exception:
+                    continue
+                if not isinstance(det, dict):
+                    continue
+                if det.get("tail_strike_calibration_v2") is True:
+                    continue
+
+                scanned += 1
+                old_incs = det.get("incidents")
+                if not isinstance(old_incs, list):
+                    old_deb = det.get("foqa_debrief") if isinstance(det.get("foqa_debrief"), dict) else {}
+                    old_incs = old_deb.get("incidents") if isinstance(old_deb.get("incidents"), list) else []
+
+                had_tail = bool(det.get("tail_strike_detected")) or any(
+                    isinstance(i, dict) and i.get("code") == "TAIL_STRIKE" for i in old_incs
+                )
+                had_wing = bool(det.get("wingtip_scrape_detected")) or any(
+                    isinstance(i, dict) and i.get("code") == "WINGTIP_POD_SCRAPE" for i in old_incs
+                )
+
+                # Merge DB row metadata (aircraft_icao, aircraft_title, arr_icao, scores, etc.) with foqa_details
+                eval_payload = {**row_d, "foqa_details": det}
+                new_debrief = foqa_scoring.generate_foqa_debrief(eval_payload)
+                new_incs = list(new_debrief.get("incidents") or [])
+                ts_inc = next((i for i in new_incs if isinstance(i, dict) and i.get("code") == "TAIL_STRIKE"), None)
+                ws_inc = next((i for i in new_incs if isinstance(i, dict) and i.get("code") == "WINGTIP_POD_SCRAPE"), None)
+                has_tail = ts_inc is not None
+                has_wing = ws_inc is not None
+
+                # Create one-time safety backup strictly before first mutation
+                if backup_path is None and create_backup_tag:
+                    cand_bak = f"{target_db}.{str(create_backup_tag).lstrip('.')}"
+                    if not os.path.exists(cand_bak):
+                        try:
+                            shutil.copy2(target_db, cand_bak)
+                        except Exception:
+                            pass
+                    backup_path = cand_bak
+
+                det["incidents"] = new_incs
+                det["foqa_debrief"] = new_debrief
+                det["tail_strike_detected"] = has_tail
+                det["tail_strike_phase"] = str(ts_inc.get("phase") or "") if ts_inc else ""
+                det["tail_strike_pitch_deg"] = ts_inc.get("pitch_deg") if ts_inc else None
+                det["tail_strike_limit_deg"] = ts_inc.get("limit_deg") if ts_inc else None
+                det["wingtip_scrape_detected"] = has_wing
+                det["wingtip_limit_deg"] = ws_inc.get("limit_deg") if ws_inc else None
+                det["tail_strike_calibration_v2"] = True
+
+                # Also strip any stale flag/tag labels if incident was a false positive
+                def _strip_tokens(arr: Any, bad_tokens: Tuple[str, ...]) -> Any:
+                    if not isinstance(arr, list):
+                        return arr
+                    return [x for x in arr if str(x or "").strip().upper() not in bad_tokens]
+
+                raw_flags = row_d.get("foqa_flags_json")
+                new_flags_json = raw_flags
+                if had_tail and not has_tail:
+                    cleared_ts += 1
+                    cleaned_ids.append(int(row_d["id"]))
+                    det["flags"] = _strip_tokens(det.get("flags"), ("TAIL STRIKE", "TAIL_STRIKE"))
+                    det["notable_tags"] = _strip_tokens(det.get("notable_tags"), ("TAIL STRIKE", "TAIL_STRIKE"))
+                elif has_tail:
+                    kept_real_ts += 1
+
+                if had_wing and not has_wing:
+                    cleared_ws += 1
+                    if int(row_d["id"]) not in cleaned_ids:
+                        cleaned_ids.append(int(row_d["id"]))
+                    det["flags"] = _strip_tokens(det.get("flags"), ("WINGTIP / POD SCRAPE", "WINGTIP_POD_SCRAPE"))
+                    det["notable_tags"] = _strip_tokens(det.get("notable_tags"), ("WINGTIP / POD SCRAPE", "WINGTIP_POD_SCRAPE"))
+
+                if isinstance(raw_flags, str) and raw_flags.strip():
+                    try:
+                        fl_parsed = json.loads(raw_flags)
+                        if isinstance(fl_parsed, list):
+                            fl_clean = fl_parsed
+                            if had_tail and not has_tail:
+                                fl_clean = _strip_tokens(fl_clean, ("TAIL STRIKE", "TAIL_STRIKE"))
+                            if had_wing and not has_wing:
+                                fl_clean = _strip_tokens(fl_clean, ("WINGTIP / POD SCRAPE", "WINGTIP_POD_SCRAPE"))
+                            if fl_clean != fl_parsed:
+                                new_flags_json = json.dumps(fl_clean, ensure_ascii=False)
+                    except Exception:
+                        pass
+
+                conn.execute(
+                    "UPDATE flights SET foqa_details_json = ?, foqa_flags_json = ? WHERE id = ?",
+                    (json.dumps(det, ensure_ascii=False), new_flags_json, int(row_d["id"])),
+                )
+                updated += 1
+
+            if updated > 0:
+                conn.commit()
+                invalidate_analytics_caches()
+
+            return {
+                "status": "ok",
+                "db_path": target_db,
+                "scanned": scanned,
+                "updated": updated,
+                "cleared_tail_strikes": cleared_ts,
+                "cleared_wingtip_scrapes": cleared_ws,
+                "kept_real_tail_strikes": kept_real_ts,
+                "cleaned_flight_ids": cleaned_ids,
+                "backup_path": backup_path,
+            }
         finally:
             conn.close()

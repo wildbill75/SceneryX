@@ -5,7 +5,7 @@ import re
 
 # Edition Configuration Flag (True = SceneryX Lite funnel edition, False = SceneryX Pro full edition)
 IS_LITE = False
-APP_VERSION = "LITE_2.0.0" if IS_LITE else "PRO_2.0.0"
+APP_VERSION = "LITE_2.0.1" if IS_LITE else "PRO_2.0.1"
 
 def get_resource_file_path(filename):
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
