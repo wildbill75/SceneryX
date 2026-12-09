@@ -2558,27 +2558,46 @@ def _discover_msfs_content_xml_installed_aircraft(
             seen_xmls.add(np)
             candidate_xmls.append(p)
 
+    active_sim_h = "2024"
+    _is_2020_xml_fn = None
+    try:
+        import scanner as _sc_h
+        active_sim_h = _sc_h.get_active_sim()
+        _is_2020_xml_fn = _sc_h.is_content_xml_2020
+        for sx in (_sc_h.get_content_xml_paths(sim_version=active_sim_h) or []):
+            _add_xml_candidate(sx)
+    except Exception:
+        active_sim_h = "2024"
+
     for d in (scan_dirs or []):
         if not d:
             continue
         # Typically `.../LocalCache/Packages/Community` -> `.../LocalCache/Content.xml`
         p1 = os.path.dirname(os.path.normpath(d))
-        _add_xml_candidate(os.path.join(p1, "Content.xml"))
         p2 = os.path.dirname(p1)
-        _add_xml_candidate(os.path.join(p2, "Content.xml"))
+        for cand_x in (os.path.join(p1, "Content.xml"), os.path.join(p2, "Content.xml")):
+            if _is_2020_xml_fn is not None:
+                is_20_c = _is_2020_xml_fn(cand_x)
+                if (active_sim_h == "2020" and not is_20_c) or (active_sim_h == "2024" and is_20_c):
+                    continue
+            _add_xml_candidate(cand_x)
 
     local_app = os.environ.get("LOCALAPPDATA", "")
     roaming_app = os.environ.get("APPDATA", "")
-    if local_app:
-        _add_xml_candidate(os.path.join(local_app, "Packages", "Microsoft.Limitless_8wekyb3d8bbwe", "LocalCache", "Content.xml"))
-        _add_xml_candidate(os.path.join(local_app, "Packages", "Microsoft.FlightSimulator_8wekyb3d8bbwe", "LocalCache", "Content.xml"))
-    if roaming_app:
-        _add_xml_candidate(os.path.join(roaming_app, "Microsoft Flight Simulator 2024", "Content.xml"))
-        _add_xml_candidate(os.path.join(roaming_app, "Microsoft Flight Simulator", "Content.xml"))
+    if active_sim_h == "2024":
+        if local_app:
+            _add_xml_candidate(os.path.join(local_app, "Packages", "Microsoft.Limitless_8wekyb3d8bbwe", "LocalCache", "Content.xml"))
+        if roaming_app:
+            _add_xml_candidate(os.path.join(roaming_app, "Microsoft Flight Simulator 2024", "Content.xml"))
+    else:
+        if local_app:
+            _add_xml_candidate(os.path.join(local_app, "Packages", "Microsoft.FlightSimulator_8wekyb3d8bbwe", "LocalCache", "Content.xml"))
+        if roaming_app:
+            _add_xml_candidate(os.path.join(roaming_app, "Microsoft Flight Simulator", "Content.xml"))
 
     for cxml_path in candidate_xmls:
         try:
-            with open(cxml_path, "r", encoding="utf-8", errors="ignore") as f:
+            with open(cxml_path, "r", encoding="utf-8-sig", errors="ignore") as f:
                 txt = f.read()
         except Exception:
             continue

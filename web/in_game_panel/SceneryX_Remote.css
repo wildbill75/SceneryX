@@ -2088,6 +2088,16 @@ body.is-desktop-preview .main-content {
     color: #6EE7B7;
 }
 
+.rot-pill-status.is-paused {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: #D97706;
+    color: #FFFFFF;
+    font-weight: 900;
+}
+
 .rot-pill-status.is-done-early {
     color: #93C5FD;
 }
@@ -2418,61 +2428,149 @@ body.is-desktop-preview .main-content {
     border-color: #264166;
 }
 
-/* Row 1: Operational Phase + Clock Pill | Right: Ground Buttons + Single Punctuality Badge */
-.active-leg-hero-top {
+/* 17E: 2-Column Split Upper Hero Header (Left = Flight Identity | Right = Pills, Controls & Large Countdown, ZERO CSS GAP) */
+.active-leg-hero-split {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
+}
+
+.alh-split-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-right: 12px;
+}
+
+.alh-left-brand-row {
     display: flex;
     flex-direction: row;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    margin-bottom: 7px;
+    min-width: 0;
+    margin-bottom: 5px;
 }
 
-.active-leg-status-left {
+.alh-left-callsign-col {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-width: 0;
+}
+
+.alh-left-aircraft-row {
     display: flex;
     flex-direction: row;
     align-items: center;
     flex-wrap: wrap;
     min-width: 0;
-    margin-right: 8px;
+}
+
+.alh-split-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-shrink: 0;
+    min-width: 0;
+}
+
+.alh-right-pills-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+}
+
+.alh-right-pills-row > * {
+    margin-left: 5px;
     margin-bottom: 2px;
-    cursor: default;
+}
+
+.alh-right-pills-row > *:first-child {
+    margin-left: 0;
+}
+
+.alh-right-countdown-row {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-end;
+    width: 100%;
 }
 
 .active-leg-phase-text {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: flex-end;
+    flex-wrap: wrap;
     font-family: 'Consolas', monospace;
     font-size: 13px;
     font-weight: 900;
-    color: #f1f5f9;
+    color: #F8FAFC;
     letter-spacing: 0.35px;
     text-transform: uppercase;
     white-space: nowrap;
-    margin-right: 8px;
     cursor: default;
 }
 
-.active-leg-hero-card.is-on-time .active-leg-phase-text {
-    color: #34d399;
+.alh-cd-label {
+    font-family: 'Consolas', monospace;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #94A3B8;
+    letter-spacing: 0.6px;
+    text-transform: uppercase;
+    margin-right: 7px;
 }
 
-.active-leg-hero-card.is-early .active-leg-phase-text {
-    color: #38bdf8;
+.alh-cd-value {
+    font-family: 'Consolas', monospace;
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1.0;
+    letter-spacing: 0.3px;
+    color: #F8FAFC;
 }
 
-.active-leg-hero-card.is-delay .active-leg-phase-text {
-    color: #fbbf24;
+.active-leg-hero-card.is-on-time .active-leg-phase-text,
+.active-leg-hero-card.is-on-time .alh-cd-value {
+    color: #34D399;
 }
 
-.active-leg-hero-card.is-severe-delay .active-leg-phase-text {
-    color: #f87171;
+.active-leg-hero-card.is-early .active-leg-phase-text,
+.active-leg-hero-card.is-early .alh-cd-value {
+    color: #38BDF8;
 }
 
-.active-leg-hero-card.is-on-hold .active-leg-phase-text {
-    color: #cbd5e1;
+.active-leg-hero-card.is-delay .active-leg-phase-text,
+.active-leg-hero-card.is-delay .alh-cd-value {
+    color: #FBBF24;
 }
 
-.active-leg-hero-card.is-inspected .active-leg-phase-text {
-    color: #93c5fd;
+.active-leg-hero-card.is-severe-delay .active-leg-phase-text,
+.active-leg-hero-card.is-severe-delay .alh-cd-value {
+    color: #F59E0B;
+}
+
+.active-leg-hero-card.is-on-hold .active-leg-phase-text,
+.active-leg-hero-card.is-on-hold .alh-cd-value {
+    color: #FCD34D;
+}
+
+.active-leg-hero-card.is-inspected .active-leg-phase-text,
+.active-leg-hero-card.is-inspected .alh-cd-value {
+    color: #93C5FD;
 }
 
 .active-leg-controls-right {
@@ -2489,7 +2587,6 @@ body.is-desktop-preview .main-content {
     align-items: center;
     height: 21px;
     padding: 0 7px;
-    margin-right: 6px;
     border-radius: 4px;
     background: #1E293B;
     border: none;
@@ -2603,7 +2700,6 @@ body.is-desktop-preview .main-content {
     justify-content: center;
     height: 22px;
     padding: 0 9px;
-    margin-left: 6px;
     border-radius: 4px;
     background: #1E293B;
     border: 1px solid #334155;
@@ -2626,14 +2722,14 @@ body.is-desktop-preview .main-content {
 }
 
 .dispatch-vr-pause-btn.is-paused {
-    background: #451A03;
-    border-color: #78350F;
-    color: #FCD34D;
+    background: #059669;
+    border-color: #059669;
+    color: #FFFFFF;
 }
 
 .dispatch-vr-pause-btn.is-paused:hover {
-    background: #78350F;
-    border-color: #92400E;
+    background: #047857;
+    border-color: #047857;
     color: #FFFFFF;
 }
 
@@ -2696,8 +2792,8 @@ body.is-desktop-preview .main-content {
 
 .dispatch-vr-punct-badge.is-on-hold,
 .dispatch-vr-punct-badge.is-paused {
-    background: #451A03;
-    color: #FCD34D;
+    background: #D97706;
+    color: #FFFFFF;
 }
 
 /* CONTEXTUAL PAUSE ROTATION INLINE PANEL MODAL (100% OPAQUE FLAT MATTE, ZERO CSS GAP, ZERO RGBA) */
@@ -2996,7 +3092,6 @@ body.is-desktop-preview .main-content {
     justify-content: center;
     height: 21px;
     padding: 0 7px;
-    margin-right: 8px;
     border-radius: 4px;
     border: none;
     box-shadow: none;
@@ -3307,39 +3402,29 @@ body.is-desktop-preview .main-content {
 }
 
 .alh-phase-nm {
+    display: inline-flex;
+    align-items: center;
     margin-left: 8px;
-    color: #94A3B8;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #1E293B;
+    color: #E2E8F0;
+    font-family: 'Consolas', monospace;
+    font-size: 12px;
     font-weight: 800;
+    line-height: 1.2;
 }
 
-/* Row 2: Centered Hero Airline Logo Pill + Sub-Line + Crisp White Divider (ZERO CSS GAP) */
-.active-leg-hero-identity-stack {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    width: 100%;
-    margin-top: 4px;
-    min-width: 0;
-    box-sizing: border-box;
-}
-
-.alh-logo-center-row {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-}
-
+/* 17E: Larger Left-Aligned Airline Logo Badge & Flight Identity Typography (ZERO CSS GAP) */
 .active-leg-logo-badge {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 32px;
-    min-width: 56px;
-    max-width: 140px;
-    padding: 4px 14px;
-    margin: 0 auto 6px auto;
+    height: 38px;
+    min-width: 72px;
+    max-width: 168px;
+    padding: 4px 12px;
+    margin-right: 10px;
     border-radius: 5px;
     background: #F8FAFC;
     border: none;
@@ -3355,8 +3440,8 @@ body.is-desktop-preview .main-content {
 
 .active-leg-logo-img {
     display: block;
-    max-height: 24px;
-    max-width: 112px;
+    max-height: 28px;
+    max-width: 142px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -3368,10 +3453,10 @@ body.is-desktop-preview .main-content {
 
 .active-leg-logo-fallback {
     font-family: 'Consolas', monospace;
-    font-size: 12.5px;
+    font-size: 13.5px;
     font-weight: 900;
     color: #0F172A;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.45px;
     line-height: 1;
     white-space: nowrap;
 }
@@ -3380,37 +3465,23 @@ body.is-desktop-preview .main-content {
     display: none !important;
 }
 
-.alh-identity-subline {
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    width: 100%;
-    text-align: center;
-    font-size: 13px;
-    line-height: 1.25;
-    min-width: 0;
-}
-
 .alh-flight-callsign {
     font-family: 'Consolas', monospace;
-    font-size: 13px;
-    font-weight: 800;
+    font-size: 15px;
+    font-weight: 900;
     color: #F8FAFC;
-    letter-spacing: 0.25px;
-    line-height: 1.2;
-    margin-right: 6px;
+    letter-spacing: 0.3px;
+    line-height: 1.15;
     white-space: nowrap;
     flex-shrink: 0;
 }
 
 .alh-airline-name {
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
     color: #94A3B8;
     line-height: 1.2;
-    margin-right: 12px;
+    margin-top: 2px;
     white-space: nowrap;
 }
 
@@ -3419,11 +3490,11 @@ body.is-desktop-preview .main-content {
 }
 
 .alh-aircraft-model {
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 600;
     color: #CBD5E1;
     line-height: 1.2;
-    margin-right: 6px;
+    margin-right: 7px;
     white-space: nowrap;
 }
 
@@ -3582,6 +3653,15 @@ body.is-desktop-preview .main-content {
 
     .active-leg-phase-text {
         font-size: 12px;
+    }
+
+    .alh-cd-value {
+        font-size: 20px;
+    }
+
+    .active-leg-logo-badge {
+        height: 34px;
+        min-width: 60px;
     }
 }
 
@@ -4353,9 +4433,8 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     border-color: #0369A1 !important;
 }
 
-/* Unified Amber Caution Language (Pause / Cancel / Reset / Stop) */
+/* Unified Amber Caution Language (Reset / Stop / Close) + Clean Pause/Resume Toggle (17E) */
 .lgfx-reset-btn.modified,
-.dispatch-vr-pause-btn,
 .scx-pause-cancel-btn,
 .btn-rec-stop {
     background: #131C2B !important;
@@ -4364,12 +4443,35 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 }
 
 .lgfx-reset-btn.modified:hover,
-.dispatch-vr-pause-btn:hover,
 .scx-pause-cancel-btn:hover,
 .btn-rec-stop:hover {
     background: #1E293B !important;
     border-color: #F59E0B !important;
     color: #FCD34D !important;
+}
+
+.dispatch-vr-pause-btn {
+    background: #1E293B !important;
+    border: 1px solid #334155 !important;
+    color: #CBD5E1 !important;
+}
+
+.dispatch-vr-pause-btn:hover {
+    background: #334155 !important;
+    border-color: #475569 !important;
+    color: #FFFFFF !important;
+}
+
+.dispatch-vr-pause-btn.is-paused {
+    background: #059669 !important;
+    border: 1px solid #059669 !important;
+    color: #FFFFFF !important;
+}
+
+.dispatch-vr-pause-btn.is-paused:hover {
+    background: #047857 !important;
+    border-color: #047857 !important;
+    color: #FFFFFF !important;
 }
 
 .dispatch-ofp-route-scroll {

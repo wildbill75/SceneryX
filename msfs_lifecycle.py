@@ -444,10 +444,10 @@ def _find_steam_executable() -> str:
     return ""
 
 
-def detect_installed_msfs_editions(scan_paths=None, custom_env: dict | None = None) -> list[dict]:
+def detect_installed_msfs_editions(scan_paths=None, custom_env: dict | None = None, active_sim: str = "") -> list[dict]:
     """
     Detects installed MSFS 2024 and MSFS 2020 editions (MS Store / Xbox & Steam)
-    and orders them so the edition matching the user's active Community folder (or MSFS 2024) comes first.
+    and orders them so the edition matching `active_sim` (or the active Community folder) comes first.
     """
     env = custom_env if isinstance(custom_env, dict) else os.environ
     local_appdata = env.get("LOCALAPPDATA", "")
@@ -532,13 +532,22 @@ def detect_installed_msfs_editions(scan_paths=None, custom_env: dict | None = No
             if sp["edition"] == "MSFS 2024" and ("2024" in sn or "limitless" in sn):
                 matches_scan = True
                 break
+            if sp["edition"] == "MSFS 2020" and ("microsoft.flightsimulator_8wekyb3d8bbwe" in sn or "onestore" in sn):
+                matches_scan = True
+                break
 
+        act_sim_clean = str(active_sim or "").strip()
+        matches_active_sim = (
+            (act_sim_clean == "2024" and sp["edition"] == "MSFS 2024")
+            or (act_sim_clean == "2020" and sp["edition"] == "MSFS 2020")
+        )
         entry = {
             **sp,
             "installed_packages_path": pkg_root,
             "community_dir": comm_dir,
             "matches_active_scan": matches_scan,
-            "_priority": (0 if matches_scan else 1, idx),
+            "matches_active_sim": matches_active_sim,
+            "_priority": (0 if matches_active_sim else 1, 0 if matches_scan else 1, idx),
         }
         detected.append(entry)
 
@@ -616,6 +625,7 @@ def launch_msfs_simulator_fast(
     preferred_key: str = "",
     custom_env: dict | None = None,
     dry_run: bool = False,
+    active_sim: str = "",
 ) -> dict:
     """
     Safely launches the user's detected MSFS 2024 / MSFS 2020 installation with `-FastLaunch`.
@@ -639,7 +649,7 @@ def launch_msfs_simulator_fast(
             "message": "Configured MSFS Community scenery folder is currently inaccessible.",
         }
 
-    editions = detect_installed_msfs_editions(scan_paths=scan_paths, custom_env=custom_env)
+    editions = detect_installed_msfs_editions(scan_paths=scan_paths, custom_env=custom_env, active_sim=active_sim)
     if not editions:
         return {
             "status": "error",

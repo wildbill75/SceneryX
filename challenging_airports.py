@@ -61,12 +61,44 @@ ARR_STEEP_APP_AIRPORTS: Set[str] = {
 ARR_SHORT_LDG_AIRPORTS: Set[str] = set(DEP_SHORT_RWY_AIRPORTS)
 
 
-def _c(reason: str) -> Dict[str, object]:
-    return {**CAT_C_META, "reason": reason}
+def normalize_runway_ident(raw_rwy: Optional[str]) -> str:
+    """Normalizes runway designators (e.g. 'RWY 7R', '07R', '25l') into canonical '07R' / '25L'."""
+    s = str(raw_rwy or "").strip().upper()
+    if not s:
+        return ""
+    for pref in ("RWY ", "RWY", "RUNWAY "):
+        if s.startswith(pref):
+            s = s[len(pref):].strip()
+    s = s.replace(" ", "")
+    if not s:
+        return ""
+    # Pad single-digit runway numbers: '7R' -> '07R', '5' -> '05'
+    num_part = ""
+    suf_part = ""
+    for ch in s:
+        if ch.isdigit() and not suf_part:
+            num_part += ch
+        else:
+            suf_part += ch
+    if num_part and len(num_part) == 1:
+        num_part = "0" + num_part
+    if num_part:
+        return f"{num_part}{suf_part}"
+    return s
 
 
-def _b(reason: str) -> Dict[str, object]:
-    return {**CAT_B_META, "reason": reason}
+def _c(reason: str, tech_runways: Optional[List[str]] = None) -> Dict[str, object]:
+    d: Dict[str, object] = {**CAT_C_META, "reason": reason}
+    if tech_runways:
+        d["tech_runways"] = [normalize_runway_ident(r) for r in tech_runways if normalize_runway_ident(r)]
+    return d
+
+
+def _b(reason: str, tech_runways: Optional[List[str]] = None) -> Dict[str, object]:
+    d: Dict[str, object] = {**CAT_B_META, "reason": reason}
+    if tech_runways:
+        d["tech_runways"] = [normalize_runway_ident(r) for r in tech_runways if normalize_runway_ident(r)]
+    return d
 
 
 # Curated ~137 airline & regional challenging airports worldwide (strictly 4-letter ICAO codes)
@@ -81,7 +113,7 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
     "LFLB": _c("Chambery: Steep 4.46 deg alpine valley glidepath & lake/ridge missed approach"),
     "EGLC": _c("London City: Certified 5.5 deg steep approach & short 1,508m urban dockland runway"),
     "LXGB": _c("Gibraltar: Rock of Gibraltar severe rotor turbulence & short 1,777m crosswind strip"),
-    "LGSM": _c("Samos: Tight low-altitude visual turn onto Rwy 09 between mountain ridge & sea"),
+    "LGSM": _c("Samos: Tight low-altitude visual turn onto Rwy 09 between mountain ridge & sea", tech_runways=["09"]),
     "LGSK": _c("Skiathos: Short narrow 1,628m coastal strip with displaced threshold & downdrafts"),
     "LYTV": _c("Tivat: Bay of Kotor tight mountain circling & steep terrain on missed approach"),
     "LSGS": _c("Sion: Deep Rhone alpine valley with 6 deg steep IGS/RNP approach & high ridges"),
@@ -136,19 +168,19 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
     # CATEGORY B — TECHNICAL / NON-STANDARD APPROACH (+175 PTS ARR / +60 PTS DEP)
     # ==========================================================================
     # France & Corsica
-    "LFKJ": _b("Ajaccio Napoleon Bonaparte: Rwy 20 curved mountain valley & bay visual/circling approach"),
-    "LFKB": _b("Bastia Poretta: Steep Corsican ridge lee turbulence & circling Rwy 34/16"),
-    "LFMN": _b("Nice Cote d'Azur: Rwy 22 Saleya curved visual turn & coastal windshear"),
-    "LFML": _b("Marseille Provence: Rwy 31R circling constraints & violent Mistral crosswinds"),
+    "LFKJ": _b("Ajaccio Napoleon Bonaparte: Rwy 20 curved mountain valley & bay visual/circling approach", tech_runways=["20"]),
+    "LFKB": _b("Bastia Poretta: Steep Corsican ridge lee turbulence & circling Rwy 34", tech_runways=["34"]),
+    "LFMN": _b("Nice Cote d'Azur: Rwy 22L/22R Saleya curved visual turn & coastal windshear", tech_runways=["22L", "22R"]),
+    "LFML": _b("Marseille Provence: Rwy 31L/31R circling constraints & violent Mistral crosswinds", tech_runways=["31L", "31R"]),
     "LFLS": _b("Grenoble Alpes-Isere: Pre-Alpine valley terrain & dense winter inversion fog"),
     "LFBP": _b("Pau Pyrenees: Pyrenees foothills terrain clearance & Foehn windshear"),
     "LFMP": _b("Perpignan Rivesaltes: Strong Tramontane gusts & Corbieres ridge lee turbulence"),
     "LFMT": _b("Montpellier Mediterranee: Strong Mistral/Tramontane crosswinds & coastal shear"),
     "LFTH": _b("Toulon Hyeres: Steep coastal peninsula hills & tight visual/offset approaches"),
-    "LFRB": _b("Brest Bretagne: Persistent Atlantic crosswinds, low ceilings & coastal fog"),
+    "LFRB": _b("Brest Bretagne: Rwy 07R non-precision/visual approach & short Rwy 07L/25R (Rwy 25L is standard CAT III ILS)", tech_runways=["07R", "07L", "25R"]),
 
     # Europe & Mediterranean
-    "LICR": _b("Reggio Calabria: Infamous Rwy 33 curved visual approach over Strait of Messina"),
+    "LICR": _b("Reggio Calabria: Infamous Rwy 33 curved visual approach over Strait of Messina", tech_runways=["33"]),
     "LICJ": _b("Palermo Punta Raisi: Coastal cliff downdrafts & strong Scirocco windshear"),
     "LIRN": _b("Naples Capodichino: Urban terrain, Mount Vesuvius airspace & steep noise constraints"),
     "LIMJ": _b("Genoa Cristoforo Colombo: Seawall runway with Apennine lee rotors & gusts"),
@@ -159,10 +191,10 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
     "LGIR": _b("Heraklion Nikos Kazantzakis: Offset coastal approach & gusty northern crosswinds"),
     "LGRP": _b("Rhodes Diagoras: Strong Aegean crosswinds & coastal terrain turbulence"),
     "LDDU": _b("Dubrovnik: High coastal karst ridge & notorious severe Bora windshear"),
-    "LDSP": _b("Split: Kozjak mountain range Rwy 23 visual circling & Bora gusts"),
+    "LDSP": _b("Split: Kozjak mountain range Rwy 23 visual circling & Bora gusts", tech_runways=["23"]),
     "LDSB": _b("Brac: High island ridge 1,775 ft plateau strip with strong Bora turbulence"),
     "LDRI": _b("Rijeka Krk: Exposed Adriatic island bridge-zone Bora crosswinds"),
-    "LOWS": _b("Salzburg: Steep alpine boundary & Rwy 33 tight visual circling south of German border"),
+    "LOWS": _b("Salzburg: Steep alpine boundary & Rwy 33 tight visual circling south of German border", tech_runways=["33"]),
     "LOWK": _b("Klagenfurt: Alpine basin terrain clearance & dense winter valley radiation fog"),
     "LSZA": _b("Lugano: Steep 6.65 deg alpine valley approach & short 1,420m lake runway"),
     "LPPR": _b("Porto Francisco Sa Carneiro: Strong Atlantic frontal gusts & coastal low vis"),
@@ -193,8 +225,8 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
     "LLER": _b("Eilat Ramon: Narrow Arava desert valley, high heat & gusty mountain crosswinds"),
 
     # Americas & Pacific
-    "KDCA": _b("Washington Reagan National: Famous Rwy 19 River Visual curving along the Potomac"),
-    "KSAN": _b("San Diego: Steep 3.5 deg Rwy 27 approach over urban hilltop & displaced threshold"),
+    "KDCA": _b("Washington Reagan National: Famous Rwy 19 River Visual curving along the Potomac", tech_runways=["19"]),
+    "KSAN": _b("San Diego: Steep 3.5 deg Rwy 27 approach over urban hilltop & displaced threshold", tech_runways=["27"]),
     "KSFO": _b("San Francisco: Closely spaced parallel Rwy 28L/28R visual approaches & marine fog"),
     "KPSP": _b("Palm Springs: High San Jacinto mountain wall creating severe desert valley windshear"),
     "KCRW": _b("Charleston Yeager: Hilltop plateau runway with steep drop-offs & EMAS thresholds"),
@@ -221,8 +253,8 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
     "FACT": _b("Cape Town: Notorious Table Mountain southeaster rotors & strong runway crosswinds"),
     "FIMP": _b("Mauritius SSR: Coastal mountain ridge lee turbulence & tropical trade-wind gusts"),
     "NZWN": _b("Wellington: Short harbor-to-harbor strip with notorious Cook Strait gale crosswinds"),
-    "RJTT": _b("Tokyo Haneda: Offset LDA Rwy 22/23 curving approaches & Tokyo Bay windshear"),
-    "RJOO": _b("Osaka Itami: Tight Rwy 14 urban mountain circling visual approach"),
+    "RJTT": _b("Tokyo Haneda: Offset LDA Rwy 22/23/16 curving approaches & Tokyo Bay windshear", tech_runways=["22", "23", "16L", "16R"]),
+    "RJOO": _b("Osaka Itami: Tight Rwy 14L/14R urban mountain circling visual approach", tech_runways=["14L", "14R"]),
     "RJSN": _b("Niigata: Exposed Sea of Japan winter crosswinds, heavy snow & windshear"),
     "RJNT": _b("Toyama: Steep Japanese Alps riverbank runway with tight terrain missed approach"),
     "ROAH": _b("Naha Okinawa: Exposed East China Sea island crosswinds & typhoon-season gusts"),
@@ -232,14 +264,14 @@ CHALLENGING_AIRPORTS: Dict[str, Dict[str, object]] = {
 
 
 def get_challenging_airport_info(icao: str) -> Optional[Dict[str, object]]:
-    """Returns challenging airport metadata dict (with 'icao' attached) or None if standard."""
+    """Returns challenging airport metadata dict (with 'icao' and optional 'tech_runways' attached) or None if standard."""
     ic = str(icao or "").strip().upper()
     if not ic:
         return None
     entry = CHALLENGING_AIRPORTS.get(ic)
     if not entry:
         return None
-    return {
+    out: Dict[str, object] = {
         "icao": ic,
         "tier": entry["tier"],
         "label": entry["label"],
@@ -247,6 +279,9 @@ def get_challenging_airport_info(icao: str) -> Optional[Dict[str, object]]:
         "pts_dep": int(entry["pts_dep"]),
         "reason": str(entry["reason"]),
     }
+    if entry.get("tech_runways"):
+        out["tech_runways"] = list(entry["tech_runways"])
+    return out
 
 
 def is_challenging_airport(icao: str) -> bool:
@@ -256,8 +291,9 @@ def is_challenging_airport(icao: str) -> bool:
 
 def get_all_challenging_airports() -> Dict[str, Dict[str, object]]:
     """Returns a JSON-serializable copy of the full challenging airports lookup keyed by ICAO."""
-    return {
-        ic: {
+    result: Dict[str, Dict[str, object]] = {}
+    for ic, info in CHALLENGING_AIRPORTS.items():
+        row: Dict[str, object] = {
             "icao": ic,
             "tier": info["tier"],
             "label": info["label"],
@@ -265,8 +301,10 @@ def get_all_challenging_airports() -> Dict[str, Dict[str, object]]:
             "pts_dep": int(info["pts_dep"]),
             "reason": str(info["reason"]),
         }
-        for ic, info in CHALLENGING_AIRPORTS.items()
-    }
+        if info.get("tech_runways"):
+            row["tech_runways"] = list(info["tech_runways"])
+        result[ic] = row
+    return result
 
 
 def get_contextual_airport_tags(
@@ -274,6 +312,7 @@ def get_contextual_airport_tags(
     role: str = "ARR",
     elevation_ft: Optional[float] = None,
     max_runway_m: Optional[float] = None,
+    active_runway: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """
     Returns strictly role-filtered operational briefing tags for an airport:
@@ -344,6 +383,7 @@ def get_contextual_airport_tags(
 
     # ARRIVAL ROLE ONLY
     chal = CHALLENGING_AIRPORTS.get(ic)
+    norm_rwy = normalize_runway_ident(active_runway)
     if ic in ARR_STEEP_APP_AIRPORTS:
         tags.append({
             "code": "STEEP_APP",
@@ -353,14 +393,22 @@ def get_contextual_airport_tags(
             "tooltip": str(chal["reason"]) if chal else "Steep glidepath (>= 4.0 deg): strict vertical speed & energy management",
         })
     if chal:
-        is_cat_c = str(chal.get("tier") or "").upper() == "CAT_C"
-        tags.append({
-            "code": "CAT_C_BRIEF" if is_cat_c else "CAT_B_TECH_APP",
-            "role": "ARR",
-            "label": "CAT C BRIEF" if is_cat_c else "CAT B / TECH APP",
-            "tone": "red" if is_cat_c else "amber",
-            "tooltip": str(chal["reason"]),
-        })
+        tech_rwys = [normalize_runway_ident(r) for r in (chal.get("tech_runways") or []) if normalize_runway_ident(r)]
+        # Runway-scoped challenging approaches ONLY trigger when the planned (SimBrief) or actual landed runway matches!
+        # E.g. LFRB Rwy 25L is a standard CAT III ILS -> NO CAT B / TECH APP tag; Rwy 07R -> active!
+        rwy_matches = (not tech_rwys) or (bool(norm_rwy) and norm_rwy in tech_rwys)
+        if rwy_matches:
+            is_cat_c = str(chal.get("tier") or "").upper() == "CAT_C"
+            base_lbl = "CAT C BRIEF" if is_cat_c else "CAT B / TECH APP"
+            rwy_lbl = f"{base_lbl} ({norm_rwy})" if (tech_rwys and norm_rwy) else base_lbl
+            tags.append({
+                "code": "CAT_C_BRIEF" if is_cat_c else "CAT_B_TECH_APP",
+                "role": "ARR",
+                "label": rwy_lbl,
+                "tone": "red" if is_cat_c else "amber",
+                "tooltip": str(chal["reason"]),
+                "runway": norm_rwy if (tech_rwys and norm_rwy) else "",
+            })
     if is_short_rwy and len(tags) < 2:
         tags.append({
             "code": "SHORT_LDG",

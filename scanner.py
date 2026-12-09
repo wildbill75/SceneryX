@@ -5,7 +5,7 @@ import re
 
 # Edition Configuration Flag (True = SceneryX Lite funnel edition, False = SceneryX Pro full edition)
 IS_LITE = False
-APP_VERSION = "LITE_2.0.1" if IS_LITE else "PRO_2.0.1"
+APP_VERSION = "LITE_2.0.2" if IS_LITE else "PRO_2.0.2"
 
 def get_resource_file_path(filename):
     if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
@@ -46,6 +46,7 @@ def sync_legal_documents():
 sync_legal_documents()
 
 _CACHED_CONTENT_XML_PATH = None
+_CACHED_CONTENT_XML_SIM = None
 
 # High-Performance In-Memory Database Caches
 _AIRPORT_DB_CACHE = None
@@ -71,53 +72,417 @@ RE_GSX_COMMENT_VERSION = re.compile(r'^version\s*[-:=]?\s*([0-9.]+)', re.IGNOREC
 RE_AIRPORT_CLEAN_WORDS = re.compile(r'\b(airport|international|heliport|regional|airbase|field|afb|rnas|raf)\b')
 RE_TOKEN_PREFIX_ICAO = re.compile(r'^([a-zA-Z]{4})(?:light|fix|lighting|night|scene|patch|jetway|taxiway|rwy|runway|\d)')
 RE_ISOLATED_ICAO = re.compile(r'(?:^|[-_ \d])([A-Za-z]{4})(?=$|[-_ \d])')
-RE_BGL_ICAO = re.compile(r'(?:^|[/\-_])([a-zA-Z]{4})(?:[-_.](?:airport|scenery|ap|runway|fix|patch))?\.bgl', re.IGNORECASE)
+RE_BGL_ICAO = re.compile(r'(?:^|[/\-_])([a-zA-Z]{4})(?:[-_.](?:airport|scenery|scene|afcad|apt|ap|ad|main|ground|gnd|rwy|runway|taxi|apron|terminal|buildings|bldg|fix|patch|v\d[0-9._]*|msfs|fs20|fs24|2020|2024))?\.bgl', re.IGNORECASE)
 RE_SCENERY_ICAO = re.compile(r'scenery[/\\](?:airports[/\\])?(?:world[/\\]scenery[/\\])?(?:airport-)?([A-Za-z]{4})[._/\\]', re.IGNORECASE)
 
-def get_content_xml_paths():
+OPTIONAL_BGL_KEYWORDS = (
+    'static', 'statics', 'vdgs', 'gsx', 'cars', 'people', '3dpeople', 'passengers',
+    'trees', 'grass', 'lights', 'lighting', 'night', 'shadow', 'shadows', 'interior',
+    'vehicles', 'boats', 'ships', 'traffic', 'birds', 'snow', 'winter', 'ortho',
+    'aerial', 'photogrammetry', 'mesh', 'exclude', 'excl', 'flatten', 'jetway',
+    'jetways', 'clutter', 'animated', 'anim', 'modellib', 'model_lib', 'model-lib',
+    'objectlib', 'object_lib', 'object-lib', 'assetlib'
+)
+
+def _load_json_safe(file_path):
+    """Reads a JSON file safely, transparently stripping any UTF-8 BOM (common in MSFS 2020 add-ons)."""
+    if not file_path or not os.path.isfile(file_path):
+        return None
+    try:
+        with open(file_path, 'r', encoding='utf-8-sig', errors='ignore') as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+def _parse_usercfg_installed_packages_path(user_cfg_path):
+    """Extracts InstalledPackagesPath from an MSFS 2020 or MSFS 2024 UserCfg.opt file."""
+    if not user_cfg_path or not os.path.isfile(user_cfg_path):
+        return ""
+    try:
+        with open(user_cfg_path, 'r', encoding='utf-8-sig', errors='ignore') as f:
+            for line in f:
+                s = line.strip()
+                if s.startswith("InstalledPackagesPath"):
+                    m = re.search(r'"([^"]+)"', s)
+                    if m:
+                        return os.path.normpath(m.group(1).strip())
+    except Exception:
+        pass
+    return ""
+
+def _detect_running_sim_version_fast():
+    """Fast (~1-2 ms) check whether FlightSimulator2024.exe ('2024') or FlightSimulator.exe ('2020') is running."""
+    try:
+        import ctypes
+        import ctypes.wintypes
+        TH32CS_SNAPPROCESS = 0x00000002
+        class _PE32(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", ctypes.wintypes.DWORD),
+                ("cntUsage", ctypes.wintypes.DWORD),
+                ("th32ProcessID", ctypes.wintypes.DWORD),
+                ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+                ("th32ModuleID", ctypes.wintypes.DWORD),
+                ("cntThreads", ctypes.wintypes.DWORD),
+                ("th32ParentProcessID", ctypes.wintypes.DWORD),
+                ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", ctypes.wintypes.DWORD),
+                ("szExeFile", ctypes.c_char * 260),
+            ]
+        k32 = ctypes.windll.kernel32
+        snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not snap or snap == -1:
+            return None
+        try:
+            pe = _PE32()
+            pe.dwSize = ctypes.sizeof(_PE32)
+            found_2024 = False
+            found_2020 = False
+            if k32.Process32First(snap, ctypes.byref(pe)):
+                while True:
+                    nm = pe.szExeFile.decode('utf-8', errors='ignore').lower()
+                    if nm == 'flightsimulator2024.exe':
+                        found_2024 = True
+                        break
+                    elif nm == 'flightsimulator.exe':
+                        found_2020 = True
+                    if not k32.Process32Next(snap, ctypes.byref(pe)):
+                        break
+            if found_2024:
+                return "2024"
+            if found_2020:
+                return "2020"
+        finally:
+            k32.CloseHandle(snap)
+    except Exception:
+        pass
+    return None
+
+def detect_sim_environments(custom_env=None):
+    """
+    Accurately discovers installed MSFS 2024 and MSFS 2020 editions (MS Store / Xbox & Steam)
+    by inspecting official config directories and reading `InstalledPackagesPath` from `UserCfg.opt`.
+    Strictly separates MSFS 2020 paths (`Community`, `Official\\OneStore`, `Official\\Steam`)
+    from MSFS 2024 paths (`Community`, `Community2024`, `StreamedPackages`, `Official2020`, `Official2024`).
+    """
+    env = custom_env if isinstance(custom_env, dict) else os.environ
+    local_appdata = env.get('LOCALAPPDATA', '') or ''
+    appdata = env.get('APPDATA', '') or ''
+
+    specs = []
+    if local_appdata:
+        specs.append({
+            "key": "msfs2024_store",
+            "sim_version": "2024",
+            "edition": "MSFS 2024",
+            "platform": "MS Store",
+            "label": "MSFS 2024 (MS Store)",
+            "config_dir": os.path.join(local_appdata, r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache"),
+        })
+    if appdata:
+        specs.append({
+            "key": "msfs2024_steam",
+            "sim_version": "2024",
+            "edition": "MSFS 2024",
+            "platform": "Steam",
+            "label": "MSFS 2024 (Steam)",
+            "config_dir": os.path.join(appdata, r"Microsoft Flight Simulator 2024"),
+        })
+    if local_appdata:
+        specs.append({
+            "key": "msfs2020_store",
+            "sim_version": "2020",
+            "edition": "MSFS 2020",
+            "platform": "MS Store",
+            "label": "MSFS 2020 (MS Store)",
+            "config_dir": os.path.join(local_appdata, r"Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache"),
+        })
+    if appdata:
+        specs.append({
+            "key": "msfs2020_steam",
+            "sim_version": "2020",
+            "edition": "MSFS 2020",
+            "platform": "Steam",
+            "label": "MSFS 2020 (Steam)",
+            "config_dir": os.path.join(appdata, r"Microsoft Flight Simulator"),
+        })
+
+    editions = []
+    by_version = {"2020": [], "2024": []}
+    default_paths_by_sim = {"2020": [], "2024": []}
+    seen_paths_by_sim = {"2020": set(), "2024": set()}
+
+    def _add_sim_path(sv, name, path_str):
+        if not path_str or not os.path.isdir(path_str):
+            return
+        norm_k = os.path.normcase(os.path.normpath(path_str))
+        if norm_k in seen_paths_by_sim[sv]:
+            return
+        seen_paths_by_sim[sv].add(norm_k)
+        idx_num = len(default_paths_by_sim[sv]) + 1
+        default_paths_by_sim[sv].append({
+            "id": f"sim{sv}_{idx_num}",
+            "name": name,
+            "path": os.path.normpath(path_str),
+            "enabled": True,
+            "sim_version": sv,
+        })
+
+    for sp in specs:
+        cdir = sp["config_dir"]
+        if not cdir or not os.path.isdir(cdir):
+            continue
+        ucfg = os.path.join(cdir, "UserCfg.opt")
+        fallback_pkgs = os.path.join(cdir, "Packages")
+        # Strictly require UserCfg.opt (created by MSFS itself) so empty leftover folders or
+        # folders created by 3rd-party installers (GSX/Navigraph/Orbx) never trigger false dual-sim detection.
+        if not os.path.isfile(ucfg):
+            continue
+
+        sv = sp["sim_version"]
+        pkg_root = _parse_usercfg_installed_packages_path(ucfg)
+        if not pkg_root or not os.path.isdir(pkg_root):
+            pkg_root = fallback_pkgs if os.path.isdir(fallback_pkgs) else ""
+
+        candidate_roots = []
+        if pkg_root and os.path.isdir(pkg_root):
+            candidate_roots.append(pkg_root)
+        if os.path.isdir(fallback_pkgs):
+            if not candidate_roots or os.path.normcase(os.path.normpath(fallback_pkgs)) != os.path.normcase(os.path.normpath(candidate_roots[0])):
+                candidate_roots.append(fallback_pkgs)
+
+        ed_paths = []
+        sim_prefix = f"MSFS {sv}"
+        if sv == "2024":
+            for root_p in candidate_roots:
+                for sub in ("Community", "Community2024", "StreamedPackages", "Official2020", "Official2024"):
+                    sub_p = os.path.join(root_p, sub)
+                    if os.path.isdir(sub_p):
+                        _add_sim_path("2024", f"{sim_prefix} - {sub}", sub_p)
+                        ed_paths.append(os.path.normpath(sub_p))
+        else:
+            for root_p in candidate_roots:
+                comm_p = os.path.join(root_p, "Community")
+                if os.path.isdir(comm_p):
+                    _add_sim_path("2020", f"{sim_prefix} - Community", comm_p)
+                    ed_paths.append(os.path.normpath(comm_p))
+                off_root = os.path.join(root_p, "Official")
+                if os.path.isdir(off_root):
+                    found_store_sub = False
+                    for store_sub in ("OneStore", "Steam"):
+                        sp_sub = os.path.join(off_root, store_sub)
+                        if os.path.isdir(sp_sub):
+                            _add_sim_path("2020", f"{sim_prefix} - Official ({store_sub})", sp_sub)
+                            ed_paths.append(os.path.normpath(sp_sub))
+                            found_store_sub = True
+                    if not found_store_sub:
+                        _add_sim_path("2020", f"{sim_prefix} - Official", off_root)
+                        ed_paths.append(os.path.normpath(off_root))
+
+        # Ignore uninstalled ghost installations whose packages root no longer exists on disk
+        if not ed_paths:
+            continue
+
+        ed_entry = {
+            **sp,
+            "user_cfg_path": ucfg,
+            "installed_packages_path": pkg_root,
+            "discovered_paths": ed_paths,
+        }
+        editions.append(ed_entry)
+        by_version[sv].append(ed_entry)
+
+    detected_versions = [v for v in ("2024", "2020") if by_version[v]]
+    return {
+        "editions": editions,
+        "detected_versions": detected_versions,
+        "is_dual_sim": ("2020" in detected_versions and "2024" in detected_versions),
+        "by_version": by_version,
+        "default_paths_by_sim": default_paths_by_sim,
+    }
+
+def infer_sim_version_from_paths(scan_paths):
+    """Infers '2024' or '2020' from configured scan_paths when active_sim is not explicitly saved yet."""
+    if not isinstance(scan_paths, list) or not scan_paths:
+        return None
+    has_2024 = False
+    has_2020 = False
+    for item in scan_paths:
+        if isinstance(item, dict):
+            if not item.get("enabled", True):
+                continue
+            sv = str(item.get("sim_version") or "").strip()
+            if sv == "2024":
+                has_2024 = True
+            elif sv == "2020":
+                has_2020 = True
+            p_l = str(item.get("path") or "").lower()
+            n_l = str(item.get("name") or "").lower()
+        else:
+            p_l = str(item or "").lower()
+            n_l = ""
+        if not p_l and not n_l:
+            continue
+        if (
+            "limitless" in p_l
+            or "flight simulator 2024" in p_l
+            or "community2024" in p_l
+            or "official2024" in p_l
+            or "official2020" in p_l
+            or "streamedpackages" in p_l
+            or "msfs 2024" in n_l
+            or "msfs2024" in p_l
+        ):
+            has_2024 = True
+        elif (
+            "microsoft.flightsimulator_8wekyb3d8bbwe" in p_l
+            or "onestore" in p_l
+            or "\\official\\steam" in p_l
+            or "/official/steam" in p_l
+            or ("microsoft flight simulator" in p_l and "2024" not in p_l)
+            or "msfs 2020" in n_l
+            or "msfs2020" in p_l
+        ):
+            has_2020 = True
+    if has_2024 and not has_2020:
+        return "2024"
+    if has_2020 and not has_2024:
+        return "2020"
+    return None
+
+def get_active_sim(settings=None):
+    """Returns the active simulator edition ('2020' or '2024') strictly scoped for this session."""
+    st = settings if isinstance(settings, dict) else get_settings()
+    if isinstance(st, dict):
+        sv = str(st.get("active_sim") or "").strip()
+        if sv in ("2020", "2024"):
+            return sv
+        inferred = infer_sim_version_from_paths(st.get("scan_paths", []))
+        if inferred in ("2020", "2024"):
+            return inferred
+    env_info = detect_sim_environments()
+    vers = env_info.get("detected_versions") or []
+    if len(vers) == 1:
+        return vers[0]
+    running = _detect_running_sim_version_fast()
+    if running in ("2020", "2024"):
+        return running
+    return "2024"
+
+def is_content_xml_2020(xml_path):
+    """Returns True if the given Content.xml path belongs to MSFS 2020 (false for MSFS 2024)."""
+    if not xml_path:
+        return False
+    p_l = os.path.normpath(xml_path).lower()
+    if "limitless" in p_l or "2024" in p_l:
+        return False
+    if "microsoft.flightsimulator_8wekyb3d8bbwe" in p_l:
+        return True
+    if ("microsoft flight simulator" in p_l) and ("2024" not in p_l):
+        return True
+    if "msfs2020" in p_l or "msfs 2020" in p_l:
+        return True
+    return False
+
+def is_content_xml_package_active(elem, is_2020=False):
+    """
+    Dialect-aware parser for MSFS Content.xml <Package> active status:
+      - MSFS 2024: active="Activated" (True) vs "UserDisabled" / "SystemDisabled" (False)
+      - MSFS 2020: active="true" or absent `active` (SU10+ priority-only entry) -> True;
+                   active="false" / "UserDisabled" / "SystemDisabled" -> False.
+    """
+    raw_act = elem.get('active')
+    if raw_act is None or str(raw_act).strip() == '':
+        return True
+    act_l = str(raw_act).strip().lower()
+    if act_l in ('activated', 'true', '1', 'on', 'yes', 'system'):
+        return True
+    if act_l in ('userdisabled', 'systemdisabled', 'false', '0', 'off', 'disabled', 'no'):
+        return False
+    return True
+
+def get_content_xml_paths(sim_version=None):
+    """
+    Returns Content.xml paths strictly scoped to the requested simulator ('2020' or '2024').
+    When `sim_version` is omitted, scopes strictly to the currently active simulator so
+    MSFS 2020 and MSFS 2024 never cross-contaminate in dual-sim installations.
+    Pass `sim_version="all"` only when explicitly auditing all editions.
+    """
     local_appdata = os.getenv('LOCALAPPDATA', '')
     appdata = os.getenv('APPDATA', '')
     limitless_cache = os.path.join(local_appdata, r'Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache')
     msfs24_steam = os.path.join(appdata, r'Microsoft Flight Simulator 2024')
+    msfs20_store_xml = os.path.join(local_appdata, r'Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Content.xml')
+    msfs20_steam_xml = os.path.join(appdata, r'Microsoft Flight Simulator\Content.xml')
+
+    target_sim = str(sim_version or "").strip().lower()
+    if target_sim not in ("2020", "2024", "all"):
+        # Resolve active_sim without recursing into get_content_xml_paths
+        target_sim = ""
+        if _LAST_VALID_SETTINGS and isinstance(_LAST_VALID_SETTINGS, dict):
+            target_sim = str(_LAST_VALID_SETTINGS.get("active_sim") or "").strip()
+        if target_sim not in ("2020", "2024") and os.path.exists(SETTINGS_JSON_PATH):
+            st_raw = _load_json_safe(SETTINGS_JSON_PATH)
+            if isinstance(st_raw, dict):
+                target_sim = str(st_raw.get("active_sim") or "").strip()
+                if target_sim not in ("2020", "2024"):
+                    target_sim = infer_sim_version_from_paths(st_raw.get("scan_paths", [])) or ""
+        if target_sim not in ("2020", "2024"):
+            env_info = detect_sim_environments()
+            vers = env_info.get("detected_versions") or []
+            if len(vers) == 1:
+                target_sim = vers[0]
+            else:
+                target_sim = _detect_running_sim_version_fast() or "2024"
 
     paths = []
 
-    # 1. MSFS 2024 Store / Game Pass (Limitless) - Dynamically discover Xbox Gamertag profile folder
-    if os.path.exists(limitless_cache):
-        try:
-            for item in os.listdir(limitless_cache):
-                sub = os.path.join(limitless_cache, item)
-                if os.path.isdir(sub) and item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects'):
-                    sub_xml = os.path.join(sub, 'Content.xml')
-                    if os.path.exists(sub_xml):
-                        paths.append(sub_xml)
-        except Exception:
-            pass
-        paths.append(os.path.join(limitless_cache, 'Content.xml'))
+    def _append_unique(p):
+        if not p:
+            return
+        np = os.path.normpath(p)
+        if not any(os.path.normcase(x) == os.path.normcase(np) for x in paths):
+            paths.append(np)
 
-    # 2. MSFS 2024 Steam - Dynamically discover user profile folder
-    if os.path.exists(msfs24_steam):
-        try:
-            for item in os.listdir(msfs24_steam):
-                sub = os.path.join(msfs24_steam, item)
-                if os.path.isdir(sub):
-                    sub_xml = os.path.join(sub, 'Content.xml')
-                    if os.path.exists(sub_xml):
-                        paths.append(sub_xml)
-        except Exception:
-            pass
-        paths.append(os.path.join(msfs24_steam, 'Content.xml'))
+    if target_sim in ("2024", "all"):
+        # 1. MSFS 2024 Store / Game Pass (Limitless) - Dynamically discover Xbox Gamertag profile folder
+        if os.path.exists(limitless_cache):
+            try:
+                for item in os.listdir(limitless_cache):
+                    sub = os.path.join(limitless_cache, item)
+                    if os.path.isdir(sub) and item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects'):
+                        sub_xml = os.path.join(sub, 'Content.xml')
+                        if os.path.exists(sub_xml):
+                            _append_unique(sub_xml)
+            except Exception:
+                pass
+            _append_unique(os.path.join(limitless_cache, 'Content.xml'))
 
-    # 3. MSFS 2020 Store & Steam
-    paths.append(os.path.join(local_appdata, r'Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Content.xml'))
-    paths.append(os.path.join(appdata, r'Microsoft Flight Simulator\Content.xml'))
+        # 2. MSFS 2024 Steam - Dynamically discover user profile folder
+        if os.path.exists(msfs24_steam):
+            try:
+                for item in os.listdir(msfs24_steam):
+                    sub = os.path.join(msfs24_steam, item)
+                    if os.path.isdir(sub):
+                        sub_xml = os.path.join(sub, 'Content.xml')
+                        if os.path.exists(sub_xml):
+                            _append_unique(sub_xml)
+            except Exception:
+                pass
+            _append_unique(os.path.join(msfs24_steam, 'Content.xml'))
 
-    # 4. Dynamically discover Content.xml relative to any user-configured Community/Packages scan_paths
+    if target_sim in ("2020", "all"):
+        # 3. MSFS 2020 Store & Steam
+        _append_unique(msfs20_store_xml)
+        _append_unique(msfs20_steam_xml)
+
+    # 4. Dynamically discover Content.xml relative to enabled scan_paths (strictly respecting target_sim)
     if os.path.exists(SETTINGS_JSON_PATH):
         try:
-            with open(SETTINGS_JSON_PATH, 'r', encoding='utf-8') as sf:
-                st_data = json.load(sf)
+            st_data = _load_json_safe(SETTINGS_JSON_PATH) or {}
             for sp_cfg in st_data.get('scan_paths', []):
+                if not isinstance(sp_cfg, dict) or not sp_cfg.get('enabled', True):
+                    continue
                 sp_dir = sp_cfg.get('path', '')
                 if not sp_dir or not os.path.exists(sp_dir):
                     continue
@@ -126,48 +491,60 @@ def get_content_xml_paths():
                     if not cand_root or not os.path.isdir(cand_root):
                         continue
                     c_xml = os.path.join(cand_root, 'Content.xml')
-                    if os.path.exists(c_xml) and c_xml not in paths:
-                        paths.append(c_xml)
-                    try:
-                        for sub_item in os.listdir(cand_root):
-                            sub_dir = os.path.join(cand_root, sub_item)
-                            if os.path.isdir(sub_dir) and sub_item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects', 'Community', 'Official', 'StreamedPackages'):
-                                sub_c_xml = os.path.join(sub_dir, 'Content.xml')
-                                if os.path.exists(sub_c_xml) and sub_c_xml not in paths:
-                                    paths.append(sub_c_xml)
-                    except Exception:
-                        pass
+                    if os.path.exists(c_xml):
+                        is_20_cand = is_content_xml_2020(c_xml)
+                        if target_sim == "all" or (target_sim == "2020" and is_20_cand) or (target_sim == "2024" and not is_20_cand):
+                            _append_unique(c_xml)
+                    if target_sim != "2020":
+                        try:
+                            for sub_item in os.listdir(cand_root):
+                                sub_dir = os.path.join(cand_root, sub_item)
+                                if os.path.isdir(sub_dir) and sub_item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects', 'Community', 'Official', 'StreamedPackages'):
+                                    sub_c_xml = os.path.join(sub_dir, 'Content.xml')
+                                    if os.path.exists(sub_c_xml) and not is_content_xml_2020(sub_c_xml):
+                                        _append_unique(sub_c_xml)
+                        except Exception:
+                            pass
         except Exception:
             pass
 
     return paths
 
-def get_content_xml_path():
-    global _CACHED_CONTENT_XML_PATH
-    if _CACHED_CONTENT_XML_PATH and os.path.exists(_CACHED_CONTENT_XML_PATH):
+def get_content_xml_path(sim_version=None):
+    global _CACHED_CONTENT_XML_PATH, _CACHED_CONTENT_XML_SIM
+    eff_sim = str(sim_version or "").strip().lower() or get_active_sim()
+    if _CACHED_CONTENT_XML_PATH and _CACHED_CONTENT_XML_SIM == eff_sim and os.path.exists(_CACHED_CONTENT_XML_PATH):
         return _CACHED_CONTENT_XML_PATH
 
-    paths = get_content_xml_paths()
+    paths = get_content_xml_paths(sim_version=eff_sim)
     for c in paths:
         if os.path.exists(c):
             _CACHED_CONTENT_XML_PATH = c
+            _CACHED_CONTENT_XML_SIM = eff_sim
             return c
     _CACHED_CONTENT_XML_PATH = paths[0] if paths else ''
+    _CACHED_CONTENT_XML_SIM = eff_sim
     return _CACHED_CONTENT_XML_PATH
 
-def sanitize_content_xml_files():
+def invalidate_content_xml_cache():
+    global _CACHED_CONTENT_XML_PATH, _CACHED_CONTENT_XML_SIM
+    _CACHED_CONTENT_XML_PATH = None
+    _CACHED_CONTENT_XML_SIM = None
+
+def sanitize_content_xml_files(sim_version=None):
     """
-    Sanitizes all MSFS Content.xml files:
+    Sanitizes MSFS Content.xml files strictly for the active simulator:
     1. Removes any duplicate packages.
     2. Strips any corrupt or invalid .disabled elements.
     3. Removes ghost user backup copies matching (copy, copie, backup, bak).
     """
-    for xml_path in get_content_xml_paths():
+    for xml_path in get_content_xml_paths(sim_version=sim_version):
         if not os.path.exists(xml_path):
             continue
         try:
             import xml.etree.ElementTree as ET
-            with open(xml_path, 'r', encoding='utf-8', errors='ignore') as f:
+            is_2020_xml = is_content_xml_2020(xml_path)
+            with open(xml_path, 'r', encoding='utf-8-sig', errors='ignore') as f:
                 content = f.read()
             tree = ET.fromstring(content)
             changed = False
@@ -179,7 +556,7 @@ def sanitize_content_xml_files():
                     tree.remove(elem)
                     changed = True
                     continue
-                if re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', name.lower()) and elem.get('active') != 'UserDisabled':
+                if re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', name.lower()) and is_content_xml_package_active(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
@@ -218,7 +595,8 @@ if not getattr(sys, 'frozen', False):
 
 COMMERCIAL_PAYWARE_VENDORS = {
     # Major Publishers & Stores
-    'orbx', 'orbxdirect', 'contrail', 'inibuilds', 'ini-builds', 'inimanager', 'aerosoft', 'aerosoftone', 'aerosoft one',
+    'orbx', 'orbxdirect', 'orbx simulation systems', 'orbx simulation systems pty ltd', 'orbx central',
+    'contrail', 'inibuilds', 'ini-builds', 'inimanager', 'aerosoft', 'aerosoftone', 'aerosoft one',
     'justflight', 'just flight', 'simmarket', 'flightsimto_store', 'flightsimto store',
 
     # Tier-1, Tier-2 & Regional Commercial Scenery Studios (Global + Asia-Pacific + Oceania)
@@ -353,6 +731,7 @@ VENDOR_MAP = {
     'fly2high': 'Fly2High',
     'northernsky': 'Northern Sky Studio',
     'northern sky': 'Northern Sky Studio',
+    'northern sky studio': 'Northern Sky Studio',
     'feelthere': 'FeelThere',
     'tropicalsim': 'TropicalSim',
     'tropical sim': 'TropicalSim',
@@ -376,8 +755,6 @@ VENDOR_MAP = {
     'airworthy': 'Airworthy Designs',
     'lvfr': 'LatinVFR',
     'latinvfr': 'LatinVFR',
-    'asobo': 'Microsoft / Asobo',
-    'microsoft': 'Microsoft / Asobo',
     'simwings': 'Sim-Wings / Aerosoft',
     'sim-wings': 'Sim-Wings / Aerosoft',
     'sim_wings': 'Sim-Wings / Aerosoft',
@@ -410,6 +787,9 @@ VENDOR_MAP = {
     'pilotexperiencesim': 'Pilot Experience Sim',
     'pilot experience sim': 'Pilot Experience Sim',
     'pesim': 'Pilot Experience Sim',
+    'orbx simulation systems': 'Orbx',
+    'orbxdirect': 'Orbx',
+    'orbx central': 'Orbx',
     'orbx': 'Orbx',
     'pyreegue': 'Pyreegue Dev Co',
     'flightbeam': 'Flightbeam Studios',
@@ -464,7 +844,10 @@ VENDOR_MAP = {
     'nyerges': 'Nyerges Design',
     'nyerges design': 'Nyerges Design',
     'vsim': 'Verticalsim',
-    'ddesign': 'Drzewiecki Design'
+    'ddesign': 'Drzewiecki Design',
+    # Official MSFS / Asobo placed strictly LAST so 3rd-party studios (Orbx, etc.) always win precedence
+    'asobo': 'Microsoft / Asobo',
+    'microsoft': 'Microsoft / Asobo'
 }
 
 PAYWARE_SHORT_VENDOR_RE = {
@@ -960,6 +1343,35 @@ def save_folder_size_cache(cache):
     except Exception:
         pass
 
+def _walk_follow_symlinks(root_path):
+    """
+    Cycle-safe equivalent of `os.walk(root_path, followlinks=True)` so Windows junctions
+    and symbolic links created by Orbx Central / MSFS Addons Linker are traversed cleanly
+    without ever looping on cyclic symlinks.
+    """
+    if not root_path or not os.path.isdir(root_path):
+        return
+    visited_real = set()
+    try:
+        visited_real.add(os.path.normcase(os.path.realpath(root_path)))
+    except OSError:
+        pass
+    for root, dirs, files in os.walk(root_path, followlinks=True, onerror=lambda _e: None):
+        kept_dirs = []
+        for d in dirs:
+            dpath = os.path.join(root, d)
+            try:
+                rpath = os.path.normcase(os.path.realpath(dpath))
+                if rpath in visited_real:
+                    continue
+                visited_real.add(rpath)
+                kept_dirs.append(d)
+            except OSError:
+                continue
+        dirs[:] = kept_dirs
+        yield root, dirs, files
+
+
 def get_folder_size_formatted(folder_path, size_cache=None):
     if not os.path.exists(folder_path):
         return ""
@@ -978,16 +1390,24 @@ def get_folder_size_formatted(folder_path, size_cache=None):
         if os.path.isfile(folder_path):
             total_size = os.path.getsize(folder_path)
         else:
+            visited_real = set()
+            try:
+                visited_real.add(os.path.normcase(os.path.realpath(folder_path)))
+            except OSError:
+                pass
             def scan_dir(p):
                 nonlocal total_size
                 try:
                     with os.scandir(p) as it:
                         for entry in it:
                             try:
-                                if entry.is_file(follow_symlinks=False):
-                                    total_size += entry.stat(follow_symlinks=False).st_size
-                                elif entry.is_dir(follow_symlinks=False):
-                                    scan_dir(entry.path)
+                                if entry.is_file(follow_symlinks=True):
+                                    total_size += entry.stat(follow_symlinks=True).st_size
+                                elif entry.is_dir(follow_symlinks=True):
+                                    rp = os.path.normcase(os.path.realpath(entry.path))
+                                    if rp not in visited_real:
+                                        visited_real.add(rp)
+                                        scan_dir(entry.path)
                             except OSError:
                                 continue
                 except OSError:
@@ -1113,13 +1533,9 @@ def read_package_manifest_safe(package_path):
             for mname in ('manifest.json', 'manifest.json.disabled'):
                 mp = os.path.join(base_p, mname)
                 if os.path.isfile(mp):
-                    try:
-                        with open(mp, 'r', encoding='utf-8', errors='ignore') as f:
-                            data = json.load(f)
-                            if isinstance(data, dict):
-                                return data
-                    except Exception:
-                        pass
+                    data = _load_json_safe(mp)
+                    if isinstance(data, dict):
+                        return data
     return {}
 
 def apply_user_scenery_audit_override(icao, category=None, price_eur="__UNCHANGED__"):
@@ -1337,7 +1753,9 @@ def reconcile_cached_addons_metadata(airports):
             fn_s = str(s.get('folder_name') or '')
             if s.get('is_default') or s.get('pricing_type') == 'Default' or fn_s.startswith('msfs-default-'):
                 continue
-            if s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or s.get('vendor') == 'Microsoft / Asobo' or fn_s.lower().startswith(('asobo-', 'microsoft-', 'fs20-asobo-', 'fs20-microsoft-', 'fs24-asobo-', 'fs24-microsoft-')):
+            fn_s_low = fn_s.lower()
+            is_3p_commercial_src = _matches_commercial_vendor(fn_s_low)
+            if not is_3p_commercial_src and (s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or s.get('vendor') == 'Microsoft / Asobo' or fn_s_low.startswith(('asobo-', 'microsoft-', 'fs20-asobo-', 'fs20-microsoft-', 'fs24-asobo-', 'fs24-microsoft-'))):
                 continue
             if s.get('is_fix_patch'):
                 continue
@@ -1350,7 +1768,7 @@ def reconcile_cached_addons_metadata(airports):
                 s['manifest_creator'] = mc
                 changed = True
 
-            new_vendor = get_clean_vendor(clean_fn, m_data) if m_data else (s.get('vendor') or get_clean_vendor(clean_fn, {}))
+            new_vendor = get_clean_vendor(clean_fn, m_data, package_path=pkg_p) if (m_data or pkg_p) else (s.get('vendor') or get_clean_vendor(clean_fn, {}))
             if new_vendor and s.get('vendor') != new_vendor:
                 s['vendor'] = new_vendor
                 changed = True
@@ -1442,33 +1860,28 @@ def get_estimated_price(icao, folder_name, vendor, pricing_type, english_type, i
 
     return 14.99, False
 
-def auto_detect_default_paths():
-    local_appdata = os.getenv('LOCALAPPDATA', '')
-    appdata = os.getenv('APPDATA', '')
-
-    candidate_roots = [
-        ("MSFS 2024", os.path.join(local_appdata, r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages")),
-        ("MSFS 2020", os.path.join(local_appdata, r"Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Packages")),
-        ("MSFS Steam", os.path.join(appdata, r"Microsoft Flight Simulator\Packages")),
-    ]
-
-    detected_paths = []
-    idx = 1
-
-    for sim_name, root in candidate_roots:
-        if os.path.exists(root):
-            for sub in ['Community', 'Community2024', 'StreamedPackages', 'Official2020', 'Official2024']:
-                sub_path = os.path.join(root, sub)
-                if os.path.exists(sub_path):
-                    detected_paths.append({
-                        "id": str(idx),
-                        "name": f"{sim_name} - {sub}",
-                        "path": sub_path,
-                        "enabled": True
-                    })
-                    idx += 1
-
-    return detected_paths
+def auto_detect_default_paths(sim_version=None):
+    """
+    Auto-detects MSFS package directories by reading UserCfg.opt InstalledPackagesPath
+    (MSFS 2024 Store/Steam & MSFS 2020 Store/Steam) with safe fallback to standard AppData roots.
+    Strictly returns paths for the requested simulator version (never mixing 2020 & 2024).
+    """
+    env_info = detect_sim_environments()
+    by_sim = env_info.get("default_paths_by_sim") or {}
+    sv = str(sim_version or "").strip()
+    if sv in ("2020", "2024"):
+        return list(by_sim.get(sv, []))
+    detected_vers = env_info.get("detected_versions") or []
+    if len(detected_vers) == 1:
+        return list(by_sim.get(detected_vers[0], []))
+    running = _detect_running_sim_version_fast()
+    if running in ("2020", "2024") and by_sim.get(running):
+        return list(by_sim.get(running, []))
+    if by_sim.get("2024"):
+        return list(by_sim["2024"])
+    if by_sim.get("2020"):
+        return list(by_sim["2020"])
+    return []
 
 def get_default_gsx_path():
     appdata = os.getenv('APPDATA', '')
@@ -1579,7 +1992,7 @@ def find_bundled_gsx(package_path, icao=None):
 
     try:
         candidates = []
-        for root, dirs, files in os.walk(package_path):
+        for root, dirs, files in _walk_follow_symlinks(package_path):
             rel = os.path.relpath(root, package_path)
             depth = rel.count(os.sep) if rel != '.' else 0
             if depth >= 3:
@@ -1696,7 +2109,8 @@ KNOWN_STUDIO_ALIASES = {
     'pilotplus': ['pilotplus', 'pilot plus'],
     'verticalsim': ['verticalsim', 'vertical sim'],
     'tailstrike': ['tailstrike', 'tailstrike designs'],
-    'orbx': ['orbx', 'orbxdirect'],
+    'orbx': ['orbx', 'orbxdirect', 'orbx simulation systems', 'orbx central'],
+    'northernsky': ['northernsky', 'northern sky', 'northern sky studio'],
     'inibuilds': ['inibuilds', 'iniscene', 'ini scene'],
     'aerosoft': ['aerosoft'],
     'fsx3d': ['fsx3d', 'fsx 3d'],
@@ -1751,6 +2165,7 @@ STUDIO_DISPLAY_NAMES = {
     'verticalsim': 'Verticalsim',
     'tailstrike': 'Tailstrike Designs',
     'orbx': 'Orbx',
+    'northernsky': 'Northern Sky Studio',
     'inibuilds': 'iniBuilds',
     'aerosoft': 'Aerosoft',
     'fsx3d': 'FSX3D',
@@ -1849,6 +2264,7 @@ def evaluate_gsx_studio_match(pf, ap):
     active_src = next((s for s in ap.get('all_sources', []) if not s.get('is_disabled') and not s.get('is_fix_patch') and not s.get('is_addon')), None)
     active_folder = (active_src.get('folder_name') or '').lower() if active_src else ''
     active_vendor = (active_src.get('vendor') or ap.get('vendor') or '').strip() if active_src else (ap.get('vendor') or '').strip()
+    active_manifest_creator = (active_src.get('manifest_creator') or ap.get('manifest_creator') or '').strip() if active_src else (ap.get('manifest_creator') or '').strip()
     active_pkg_name = (active_src.get('package_name') or ap.get('package_name') or '').strip() if active_src else (ap.get('package_name') or '').strip()
     active_desc = active_vendor if (active_vendor and active_vendor != 'Unknown') else (active_pkg_name or active_folder or 'Custom Scenery')
 
@@ -1881,6 +2297,7 @@ def evaluate_gsx_studio_match(pf, ap):
     )
     act_studio = (
         detect_studio_from_text(active_vendor) or
+        detect_studio_from_text(active_manifest_creator) or
         detect_studio_from_text(active_folder) or
         detect_studio_from_text(active_pkg_name)
     )
@@ -2355,12 +2772,20 @@ def audit_all_gsx_profiles(gsx_dir=None, installed_airports=None):
                     score -= 150
                     reasons.append("Designed for default MSFS")
 
-                # MSFS 2024 match
-                if pf.get('is_2024'):
-                    score += 50
-                    reasons.append("MSFS 2024 edition")
-                elif pf.get('is_2020') and any(other.get('is_2024') for other in parsed_files):
-                    score -= 50
+                # Edition match aligned with active simulator (MSFS 2020 vs MSFS 2024)
+                active_sim_gsx = get_active_sim()
+                if active_sim_gsx == "2020":
+                    if pf.get('is_2020'):
+                        score += 50
+                        reasons.append("MSFS 2020 edition")
+                    elif pf.get('is_2024') and any(other.get('is_2020') for other in parsed_files):
+                        score -= 50
+                else:
+                    if pf.get('is_2024'):
+                        score += 50
+                        reasons.append("MSFS 2024 edition")
+                    elif pf.get('is_2020') and any(other.get('is_2024') for other in parsed_files):
+                        score -= 50
 
                 # Recency
                 ts = pf.get('mtime_ts') or 0
@@ -2608,11 +3033,19 @@ def audit_single_airport_gsx(icao, gsx_dir=None, ap=None, airports_db=None):
             elif f_status == 'MISMATCH_DEFAULT':
                 score -= 150
                 reasons.append("Designed for default MSFS")
-            if pf.get('is_2024'):
-                score += 50
-                reasons.append("MSFS 2024 edition")
-            elif pf.get('is_2020') and any(other.get('is_2024') for other in parsed_files):
-                score -= 50
+            active_sim_gsx = get_active_sim()
+            if active_sim_gsx == "2020":
+                if pf.get('is_2020'):
+                    score += 50
+                    reasons.append("MSFS 2020 edition")
+                elif pf.get('is_2024') and any(other.get('is_2020') for other in parsed_files):
+                    score -= 50
+            else:
+                if pf.get('is_2024'):
+                    score += 50
+                    reasons.append("MSFS 2024 edition")
+                elif pf.get('is_2020') and any(other.get('is_2024') for other in parsed_files):
+                    score -= 50
             ts = pf.get('mtime_ts') or 0
             score += int(ts / (86400 * 30))
             gates = pf.get('gates_count') or 0
@@ -2705,11 +3138,114 @@ import time as _time
 _SETTINGS_LOCK = _threading.RLock()
 _LAST_VALID_SETTINGS = None
 
+def get_sim_scoped_cache_path(base_path, sim_version):
+    sv = str(sim_version or "").strip()
+    if sv not in ("2020", "2024"):
+        return base_path
+    root, ext = os.path.splitext(base_path)
+    return f"{root}_{sv}{ext}"
+
+def get_simulator_environment_summary(settings=None):
+    """
+    Returns clean UI-ready summary of detected simulators and current active workspace:
+      - detected_versions: ['2024'], ['2020'], ['2024', '2020'], or []
+      - editions: list of detected edition descriptors (MS Store / Steam, packages path)
+      - is_dual_sim: True iff both MSFS 2020 and MSFS 2024 are detected
+      - active_sim: '2020' or '2024'
+      - running_sim: '2020', '2024', or None
+      - running_mismatch: True iff running_sim is set and running_sim != active_sim
+    """
+    st = settings if isinstance(settings, dict) else get_settings()
+    env_info = detect_sim_environments()
+    active_sim = get_active_sim(st)
+    running_sim = _detect_running_sim_version_fast()
+    detected_vers = env_info.get("detected_versions") or []
+
+    editions_out = []
+    for ed in env_info.get("editions", []):
+        editions_out.append({
+            "key": ed.get("key", ""),
+            "sim_version": ed.get("sim_version", ""),
+            "edition": ed.get("edition", ""),
+            "platform": ed.get("platform", ""),
+            "label": ed.get("label", ""),
+            "installed_packages_path": ed.get("installed_packages_path", ""),
+            "path_count": len(ed.get("discovered_paths") or []),
+        })
+
+    active_editions = [e for e in editions_out if e["sim_version"] == active_sim]
+    primary_label = active_editions[0]["label"] if active_editions else f"MSFS {active_sim}"
+
+    return {
+        "active_sim": active_sim,
+        "primary_label": primary_label,
+        "detected_versions": detected_vers,
+        "is_dual_sim": bool(env_info.get("is_dual_sim", False)),
+        "editions": editions_out,
+        "running_sim": running_sim,
+        "running_mismatch": bool(running_sim in ("2020", "2024") and running_sim != active_sim),
+    }
+
 def _normalize_loaded_settings(settings):
-    for item in settings.get("scan_paths", []):
-        if not item.get("name"):
-            sub = os.path.basename(item.get("path", ""))
-            item["name"] = f"MSFS 2024 - {sub}"
+    env_info = detect_sim_environments()
+    detected_vers = env_info.get("detected_versions") or []
+    default_by_sim = env_info.get("default_paths_by_sim") or {"2020": [], "2024": []}
+
+    active_sim = str(settings.get("active_sim") or "").strip()
+    if active_sim not in ("2020", "2024"):
+        inferred = infer_sim_version_from_paths(settings.get("scan_paths", []))
+        if inferred in ("2020", "2024"):
+            active_sim = inferred
+        elif len(detected_vers) == 1:
+            active_sim = detected_vers[0]
+        else:
+            running = _detect_running_sim_version_fast()
+            if running in ("2020", "2024"):
+                active_sim = running
+            elif "2024" in detected_vers:
+                active_sim = "2024"
+            elif "2020" in detected_vers:
+                active_sim = "2020"
+            else:
+                active_sim = "2024"
+    settings["active_sim"] = active_sim
+
+    sp_by_sim = settings.get("scan_paths_by_sim")
+    if not isinstance(sp_by_sim, dict):
+        sp_by_sim = {}
+    else:
+        sp_by_sim = {k: list(v) for k, v in sp_by_sim.items() if k in ("2020", "2024") and isinstance(v, list)}
+
+    cur_paths = settings.get("scan_paths")
+    if not isinstance(cur_paths, list):
+        cur_paths = []
+    if not cur_paths and sp_by_sim.get(active_sim):
+        cur_paths = list(sp_by_sim[active_sim])
+    elif not cur_paths and default_by_sim.get(active_sim):
+        cur_paths = _copy.deepcopy(default_by_sim[active_sim])
+
+    for item in cur_paths:
+        if isinstance(item, dict):
+            if not item.get("name"):
+                sub = os.path.basename(os.path.normpath(item.get("path", "")))
+                item["name"] = f"MSFS {active_sim} - {sub}" if sub else f"MSFS {active_sim}"
+            if item.get("sim_version") not in ("2020", "2024"):
+                item["sim_version"] = active_sim
+
+    settings["scan_paths"] = cur_paths
+    sp_by_sim[active_sim] = _copy.deepcopy(cur_paths)
+    other_sim = "2020" if active_sim == "2024" else "2024"
+    if other_sim not in sp_by_sim and default_by_sim.get(other_sim):
+        sp_by_sim[other_sim] = _copy.deepcopy(default_by_sim[other_sim])
+    settings["scan_paths_by_sim"] = sp_by_sim
+
+    rc_by_sim = settings.get("resolved_conflicts_by_sim")
+    if not isinstance(rc_by_sim, dict):
+        rc_by_sim = {}
+    if active_sim not in rc_by_sim and isinstance(settings.get("resolved_conflicts"), dict):
+        rc_by_sim[active_sim] = dict(settings.get("resolved_conflicts") or {})
+    settings["resolved_conflicts_by_sim"] = rc_by_sim
+
     if not settings.get("gsx_profile_path"):
         settings["gsx_profile_path"] = get_default_gsx_path()
     if "navigation_style" not in settings:
@@ -2728,6 +3264,84 @@ def _normalize_loaded_settings(settings):
     settings["is_lite"] = IS_LITE
     settings["app_version"] = APP_VERSION
     return settings
+
+def switch_active_sim_workspace(target_sim):
+    """
+    Atomically switches SceneryX's active simulator workspace ('2020' <-> '2024'):
+      - Persists current simulator's scan_paths, resolved_conflicts, airport cache, snapshot, and GSX audit cache.
+      - Loads the target simulator's isolated scan_paths, resolved_conflicts, and cached library (if present).
+      - Keeps shared pilot data (Logbook, Career, Pilot Hub, ratings, custom prices, SimBrief, UI settings) untouched.
+    Returns (updated_settings, cache_restored_bool).
+    """
+    import shutil
+    target = str(target_sim or "").strip()
+    if target not in ("2020", "2024"):
+        raise ValueError(f"Unsupported simulator version: {target_sim}")
+
+    with _SETTINGS_LOCK:
+        st = get_settings()
+        old_sim = get_active_sim(st)
+        if old_sim == target:
+            return st, os.path.exists(OUTPUT_JSON_PATH)
+
+        # 1. Save outgoing simulator caches so switching back is instantaneous
+        for canonical_p in (
+            OUTPUT_JSON_PATH,
+            SNAPSHOT_JSON_PATH,
+            os.path.join(USER_DATA_DIR, "gsx_audit.json"),
+        ):
+            if os.path.isfile(canonical_p):
+                try:
+                    shutil.copy2(canonical_p, get_sim_scoped_cache_path(canonical_p, old_sim))
+                except Exception:
+                    pass
+
+        # 2. Save outgoing simulator scan_paths and resolved_conflicts
+        sp_by_sim = dict(st.get("scan_paths_by_sim") or {})
+        sp_by_sim[old_sim] = _copy.deepcopy(st.get("scan_paths") or [])
+        rc_by_sim = dict(st.get("resolved_conflicts_by_sim") or {})
+        rc_by_sim[old_sim] = dict(st.get("resolved_conflicts") or {})
+
+        # 3. Load target simulator scan_paths (auto-detect via UserCfg.opt if never populated)
+        target_paths = sp_by_sim.get(target)
+        if not isinstance(target_paths, list) or len(target_paths) == 0:
+            target_paths = auto_detect_default_paths(sim_version=target)
+        sp_by_sim[target] = _copy.deepcopy(target_paths)
+        target_rc = dict(rc_by_sim.get(target) or {})
+        rc_by_sim[target] = target_rc
+
+        # 4. Update active_sim & invalidate Content.xml cache
+        st["active_sim"] = target
+        st["scan_paths"] = _copy.deepcopy(target_paths)
+        st["scan_paths_by_sim"] = sp_by_sim
+        st["resolved_conflicts"] = target_rc
+        st["resolved_conflicts_by_sim"] = rc_by_sim
+        invalidate_content_xml_cache()
+        saved = save_settings(st)
+
+        # 5. Swap per-sim caches into canonical paths (or clear stale cache if target was never scanned)
+        cache_restored = False
+        for canonical_p in (
+            OUTPUT_JSON_PATH,
+            SNAPSHOT_JSON_PATH,
+            os.path.join(USER_DATA_DIR, "gsx_audit.json"),
+        ):
+            scoped_p = get_sim_scoped_cache_path(canonical_p, target)
+            if os.path.isfile(scoped_p):
+                try:
+                    shutil.copy2(scoped_p, canonical_p)
+                    if canonical_p == OUTPUT_JSON_PATH:
+                        cache_restored = True
+                except Exception:
+                    pass
+            else:
+                if os.path.isfile(canonical_p):
+                    try:
+                        os.remove(canonical_p)
+                    except Exception:
+                        pass
+
+        return saved, cache_restored
 
 def get_settings():
     global _LAST_VALID_SETTINGS
@@ -2754,7 +3368,7 @@ def get_settings():
             return _copy.deepcopy(_LAST_VALID_SETTINGS)
         if os.path.exists(SETTINGS_JSON_PATH) and os.path.getsize(SETTINGS_JSON_PATH) > 0:
             det_lang, det_curr = detect_system_language_and_currency()
-            return {
+            return _normalize_loaded_settings({
                 "auto_scan_on_startup": True,
                 "scan_paths": auto_detect_default_paths(),
                 "gsx_profile_path": get_default_gsx_path(),
@@ -2767,12 +3381,12 @@ def get_settings():
                 "disclaimer_accepted": True,
                 "is_lite": IS_LITE,
                 "app_version": APP_VERSION
-            }
+            })
 
         default_paths = auto_detect_default_paths()
         has_existing_db = os.path.exists(OUTPUT_JSON_PATH) and os.path.getsize(OUTPUT_JSON_PATH) > 1000
         det_lang, det_curr = detect_system_language_and_currency()
-        settings = {
+        settings = _normalize_loaded_settings({
             "auto_scan_on_startup": True,
             "scan_paths": default_paths,
             "gsx_profile_path": get_default_gsx_path(),
@@ -2785,13 +3399,12 @@ def get_settings():
             "disclaimer_accepted": True if has_existing_db else False,
             "is_lite": IS_LITE,
             "app_version": APP_VERSION
-        }
-        save_settings(settings)
-        return settings
+        })
+        return save_settings(settings)
 
 load_settings = get_settings
 
-def save_settings(settings_data):
+def save_settings(settings_data, partial=False):
     global _LAST_VALID_SETTINGS
     with _SETTINGS_LOCK:
         merged = {}
@@ -2807,10 +3420,30 @@ def save_settings(settings_data):
                 pass
         if isinstance(settings_data, dict):
             merged.update(settings_data)
-            for transient_key in ("pending_changelog_version", "ofxr_prev_max_frame_rate"):
-                if transient_key in merged and transient_key not in settings_data:
-                    merged.pop(transient_key, None)
+            if not partial:
+                for transient_key in ("pending_changelog_version", "ofxr_prev_max_frame_rate"):
+                    if transient_key in merged and transient_key not in settings_data:
+                        merged.pop(transient_key, None)
 
+        # Keep scan_paths_by_sim and resolved_conflicts_by_sim synchronized with active_sim
+        act_sim_save = str(merged.get("active_sim") or "").strip()
+        if act_sim_save not in ("2020", "2024"):
+            act_sim_save = infer_sim_version_from_paths(merged.get("scan_paths", [])) or "2024"
+            merged["active_sim"] = act_sim_save
+        if isinstance(merged.get("scan_paths"), list):
+            sp_map = merged.get("scan_paths_by_sim")
+            if not isinstance(sp_map, dict):
+                sp_map = {}
+            sp_map[act_sim_save] = _copy.deepcopy(merged["scan_paths"])
+            merged["scan_paths_by_sim"] = sp_map
+        if isinstance(merged.get("resolved_conflicts"), dict):
+            rc_map = merged.get("resolved_conflicts_by_sim")
+            if not isinstance(rc_map, dict):
+                rc_map = {}
+            rc_map[act_sim_save] = _copy.deepcopy(merged["resolved_conflicts"])
+            merged["resolved_conflicts_by_sim"] = rc_map
+
+        invalidate_content_xml_cache()
         _LAST_VALID_SETTINGS = _copy.deepcopy(merged)
         tmp_path = SETTINGS_JSON_PATH + ".tmp"
         bak_path = SETTINGS_JSON_PATH + ".bak"
@@ -2930,43 +3563,85 @@ def load_airport_database():
     _AIRPORT_DB_CACHE = (airports, city_index, name_index)
     return _AIRPORT_DB_CACHE
 
-def get_clean_vendor(folder_name, manifest_data):
+def get_clean_vendor(folder_name, manifest_data, package_path=None):
     fn_lower = (folder_name or '').lower().replace("’", "'").replace("`", "'")
 
     # Strip system prefixes (e.g. communityfs20-, fs24-, etc.)
     clean_fn = RE_CLEAN_PREFIX.sub('', fn_lower)
     clean_fn_no_apos = clean_fn.replace("'", "")
 
-    # 1. Check cleaned folder name against VENDOR_MAP first (Folder naming is almost always higher quality than manifest fields)
-    for key, pretty_name in VENDOR_MAP.items():
-        if len(key) <= 3:
-            pat = VENDOR_SHORT_KEYS_RE.get(key)
-            if pat and (pat.search(clean_fn) or pat.search(clean_fn_no_apos)):
+    def _match_vendor_map(text_a, text_b, allow_asobo=True, use_word_boundary=False):
+        for key, pretty_name in VENDOR_MAP.items():
+            if not allow_asobo and pretty_name == 'Microsoft / Asobo':
+                continue
+            if len(key) <= 3:
+                pat = (VENDOR_SHORT_KEYS_WORD_RE if use_word_boundary else VENDOR_SHORT_KEYS_RE).get(key)
+                if pat and (pat.search(text_a) or pat.search(text_b)):
+                    return pretty_name
+            elif key in text_a or key in text_b:
                 return pretty_name
-        elif key in clean_fn or key in clean_fn_no_apos:
-            return pretty_name
+        return None
 
-    # 2. Check manifest creator / author / manufacturer against VENDOR_MAP
+    # 1. Check cleaned folder name against 3rd-party studios first (before Asobo/Microsoft)
+    fn_vendor_3p = _match_vendor_map(clean_fn, clean_fn_no_apos, allow_asobo=False, use_word_boundary=False)
+    if fn_vendor_3p:
+        return fn_vendor_3p
+
+    # 2. Check manifest creator / author / manufacturer against 3rd-party studios before falling back to Asobo/Microsoft
     if manifest_data and isinstance(manifest_data, dict):
         creator = str(manifest_data.get('creator', '')).strip()
         author = str(manifest_data.get('author', '')).strip()
         manufacturer = str(manifest_data.get('manufacturer', '')).strip()
+        title_str = str(manifest_data.get('title', '')).strip()
 
         c_check = f"{creator} {author} {manufacturer}".lower().replace("’", "'").replace("`", "'")
         c_check_no_apos = c_check.replace("'", "")
 
-        for key, pretty_name in VENDOR_MAP.items():
-            if len(key) <= 3:
-                pat = VENDOR_SHORT_KEYS_WORD_RE.get(key)
-                if pat and (pat.search(c_check) or pat.search(c_check_no_apos)):
-                    return pretty_name
-            elif key in c_check or key in c_check_no_apos:
-                return pretty_name
+        m_vendor_3p = _match_vendor_map(c_check, c_check_no_apos, allow_asobo=False, use_word_boundary=True)
+        if m_vendor_3p:
+            return m_vendor_3p
+
+        # 2b. Check manifest title for explicit known 3rd-party studio name (e.g. "Orbx PAKT Ketchikan")
+        if title_str:
+            t_check = title_str.lower().replace("’", "'").replace("`", "'")
+            t_vendor_3p = _match_vendor_map(t_check, t_check.replace("'", ""), allow_asobo=False, use_word_boundary=True)
+            if t_vendor_3p:
+                return t_vendor_3p
+
+        # 2c. Check store installer receipt files in package_path (e.g. Orbx Central .orbx / orbx_*.json)
+        if package_path and os.path.isdir(package_path):
+            try:
+                for entry in os.listdir(package_path):
+                    el = entry.lower()
+                    if el.endswith('.orbx') or (el.startswith('orbx_') and el.endswith(('.json', '.txt', '.cfg', '.xml'))):
+                        return 'Orbx'
+            except OSError:
+                pass
+
+        # 2d. Now allow official Asobo / Microsoft match from folder name or manifest fields
+        fn_vendor_any = _match_vendor_map(clean_fn, clean_fn_no_apos, allow_asobo=True, use_word_boundary=False)
+        if fn_vendor_any:
+            return fn_vendor_any
+        m_vendor_any = _match_vendor_map(c_check, c_check_no_apos, allow_asobo=True, use_word_boundary=True)
+        if m_vendor_any:
+            return m_vendor_any
 
         # 3. Only accept manifest candidate if it has a real brand name (> 3 chars, not 2-3 letter dev initials like "HB", "AB", "MS")
         for candidate in [creator, author, manufacturer]:
             if candidate and len(candidate) > 3 and candidate.lower() not in ['handcrafted', 'scenery', 'airport', 'default', 'none', 'unknown', 'france', 'asobo', 'microsoft', 'community creator', 'builder']:
                 return candidate
+    else:
+        if package_path and os.path.isdir(package_path):
+            try:
+                for entry in os.listdir(package_path):
+                    el = entry.lower()
+                    if el.endswith('.orbx') or (el.startswith('orbx_') and el.endswith(('.json', '.txt', '.cfg', '.xml'))):
+                        return 'Orbx'
+            except OSError:
+                pass
+        fn_vendor_any = _match_vendor_map(clean_fn, clean_fn_no_apos, allow_asobo=True, use_word_boundary=False)
+        if fn_vendor_any:
+            return fn_vendor_any
 
     # 4. Fallback for Asobo / Microsoft
     if any(k in clean_fn for k in ['asobo', 'microsoft']):
@@ -3094,8 +3769,16 @@ def determine_pricing(source_folder, folder_name, vendor, manifest_data, icao=No
     manufacturer = str(manifest_data.get('manufacturer', '') if isinstance(manifest_data, dict) else '').lower()
     manifest_meta_lower = f"{creator} {author} {manufacturer}".strip()
 
-    # Pure Asobo / MS default handcrafted sceneries always remain Asobo
-    if (
+    # Check if an explicit 3rd-party commercial studio (Orbx, FlyTampa, iniBuilds, etc.) is present
+    # so Marketplace / StreamedPackages wrappers (e.g. creator="Microsoft / Orbx") never downgrade Payware to Asobo.
+    is_explicit_3p_commercial = (
+        _matches_commercial_vendor(fn_lower)
+        or _matches_commercial_vendor(v_lower)
+        or _matches_commercial_vendor(manifest_meta_lower)
+    )
+
+    # Pure Asobo / MS default handcrafted sceneries always remain Asobo (unless a known 3rd-party studio is present)
+    if not is_explicit_3p_commercial and (
         vendor == 'Microsoft / Asobo'
         or 'asobo studio' in manifest_meta_lower
         or 'microsoft' in creator
@@ -3269,14 +3952,95 @@ def create_default_procedural_airport(d_icao: str, ap_info: dict = None, ratings
         "bundled_gsx_profile": None
     }
 
+def _iter_package_dirs(root_dir, max_depth=4, max_dirs=4000):
+    """
+    Yields (folder_name, full_path) for MSFS packages inside `root_dir`.
+    Fast path (depth 1): any direct child directory containing manifest.json / layout.json /
+    scenery / SimObjects / .fsarchive / .disabled is yielded immediately with zero extra descent.
+    Category folder fallback (e.g. MSFS Addons Linker or Orbx Central Library trees):
+    descends up to `max_depth` ONLY into intermediate folders that are not themselves packages,
+    following Windows junctions/symlinks safely with cycle protection.
+    """
+    visited_dirs = 0
+    visited_realpaths = set()
+    try:
+        visited_realpaths.add(os.path.normcase(os.path.realpath(root_dir)))
+    except OSError:
+        pass
+    skip_intermediates = {
+        'onestore', 'steam', '.git', 'scenery', 'texture', 'textures',
+        'simobjects', 'html_ui', 'modellib', 'effects', 'sound', 'content',
+        'materiallibs', 'material-libs', 'vegetation', 'cgl', 'world'
+    }
+
+    def _looks_like_msfs_package(dir_path, dir_name):
+        dl = dir_name.lower()
+        if dl.endswith('.disabled'):
+            return True
+        for marker in ('manifest.json', 'manifest.json.disabled', 'layout.json', 'layout.json.disabled'):
+            if os.path.isfile(os.path.join(dir_path, marker)):
+                return True
+        for sub_m in ('scenery', 'Scenery', 'scenery.disabled', 'SimObjects', 'content', 'Content'):
+            if os.path.isdir(os.path.join(dir_path, sub_m)):
+                return True
+        try:
+            for entry in os.listdir(dir_path):
+                if entry.lower().endswith(('.fsarchive', '.fsarchive.disabled')):
+                    return True
+        except OSError:
+            pass
+        return False
+
+    def _walk_level(cur_dir, depth):
+        nonlocal visited_dirs
+        try:
+            items = os.listdir(cur_dir)
+        except OSError as exc:
+            print(f"[Scanner] Skipping inaccessible scan root '{cur_dir}': {exc}")
+            return
+        for item in items:
+            if visited_dirs >= max_dirs:
+                return
+            try:
+                ipath = os.path.join(cur_dir, item)
+                item_l = item.lower()
+                if item_l in ('onestore', 'steam') or 'projectairports' in item_l:
+                    continue
+                if not os.path.isdir(ipath):
+                    continue
+                visited_dirs += 1
+                if _looks_like_msfs_package(ipath, item):
+                    yield item, ipath
+                elif depth < max_depth and item_l not in skip_intermediates and not item.startswith('.'):
+                    # Cycle-safe descent into intermediate category folders (Addons Linker / Orbx Library)
+                    rp = os.path.normcase(os.path.realpath(ipath))
+                    if rp in visited_realpaths:
+                        continue
+                    visited_realpaths.add(rp)
+                    yielded_child = False
+                    for c_name, c_path in _walk_level(ipath, depth + 1):
+                        yielded_child = True
+                        yield c_name, c_path
+                    if not yielded_child and depth == 1:
+                        # Preserve legacy depth-1 behavior for empty/unusual packages
+                        yield item, ipath
+                elif depth == 1:
+                    yield item, ipath
+            except OSError as exc:
+                print(f"[Scanner] Skipping inaccessible package/mount point '{os.path.join(cur_dir, item)}': {exc}")
+                continue
+
+    yield from _walk_level(root_dir, 1)
+
 def run_scan():
-    sanitize_content_xml_files()
+    settings = get_settings()
+    active_sim = get_active_sim(settings)
+    sanitize_content_xml_files(sim_version=active_sim)
     airports, city_index, name_index = load_airport_database()
     if not airports:
         print("Airport database not found!")
         return []
 
-    settings = get_settings()
     ratings = load_ratings()
     custom_prices = load_custom_prices()
     folder_size_cache = load_folder_size_cache()
@@ -3294,24 +4058,28 @@ def run_scan():
     disabled_in_xml = set()
     pkg_names_scanned = set()
     seen_xml_pkg_entries = {}
-    for content_xml_path in get_content_xml_paths():
+    for content_xml_path in get_content_xml_paths(sim_version=active_sim):
         if not os.path.exists(content_xml_path):
             continue
         try:
             import xml.etree.ElementTree as ET
-            tree = ET.parse(content_xml_path)
-            root = tree.getroot()
-            for p in root.findall('Package'):
+            is_2020_xml = is_content_xml_2020(content_xml_path)
+            with open(content_xml_path, 'r', encoding='utf-8-sig', errors='ignore') as xf:
+                tree_root = ET.fromstring(xf.read())
+            for p in tree_root.findall('Package'):
                 pkg_name = p.get('name', '')
+                if not pkg_name:
+                    continue
                 clean_pkg = pkg_name.lower()
                 pkg_names_scanned.add(clean_pkg)
-                act = p.get('active', 'Activated')
-                clean_folder = pkg_name[:-9] if pkg_name.endswith('.disabled') else pkg_name
+                act = p.get('active')
+                act_l = str(act or '').strip().lower()
+                clean_folder = pkg_name[:-9] if pkg_name.lower().endswith('.disabled') else pkg_name
                 clean_lower = clean_folder.lower()
                 folder_norm = RE_CLEAN_PREFIX.sub('', clean_lower)
-                is_active = (act == 'Activated')
+                is_active = is_content_xml_package_active(p, is_2020=is_2020_xml)
 
-                if act == 'UserDisabled' or not is_active:
+                if not is_active:
                     disabled_in_xml.add(clean_lower)
                     disabled_in_xml.add(folder_norm)
                     content_xml_status[clean_lower] = False
@@ -3322,7 +4090,7 @@ def run_scan():
                     if folder_norm not in disabled_in_xml:
                         content_xml_status[folder_norm] = True
 
-                if act == 'SystemDisabled':
+                if act_l == 'systemdisabled':
                     continue
                 seen_xml_pkg_entries[clean_lower] = (pkg_name, clean_folder, clean_lower in disabled_in_xml or folder_norm in disabled_in_xml)
         except Exception:
@@ -3330,42 +4098,41 @@ def run_scan():
     content_xml_packages = list(seen_xml_pkg_entries.values())
 
     all_packages = []
+    seen_pkg_realpaths = set()
 
     for cfg in scan_paths_cfg:
         if not cfg.get('enabled', True):
             continue
         dp = cfg.get('path', '')
-        if not os.path.exists(dp):
+        if not dp or not os.path.exists(dp):
             continue
 
         category_label = cfg.get('name', os.path.basename(dp))
-        onestore = os.path.join(dp, 'OneStore')
-        target_dirs = [onestore, dp] if os.path.exists(onestore) else [dp]
+        target_dirs = []
+        for store_sub in ('OneStore', 'Steam'):
+            sub_p = os.path.join(dp, store_sub)
+            if os.path.isdir(sub_p):
+                target_dirs.append(sub_p)
+        target_dirs.append(dp)
 
         for td in target_dirs:
-            try:
-                items = os.listdir(td)
-            except OSError as exc:
-                print(f"[Scanner] Skipping inaccessible scan root '{td}': {exc}")
-                continue
-            for item in items:
+            for item, ipath in _iter_package_dirs(td, max_depth=4):
                 try:
-                    ipath = os.path.join(td, item)
-                    if item == 'OneStore' or 'projectairports' in item.lower():
+                    norm_ip = os.path.normcase(os.path.abspath(ipath))
+                    if norm_ip in seen_pkg_realpaths:
                         continue
-                    is_valid_pkg_dir = os.path.isdir(ipath)
-                    if is_valid_pkg_dir:
-                        clean_folder = item[:-9] if item.lower().endswith('.disabled') else item
-                        clean_f_low = clean_folder.lower()
-                        clean_f_norm = RE_CLEAN_PREFIX.sub('', clean_f_low)
-                        xml_active = content_xml_status.get(clean_f_low, content_xml_status.get(clean_f_norm, True))
-                        is_disabled = item.lower().endswith('.disabled') or os.path.exists(os.path.join(ipath, 'manifest.json.disabled')) or not xml_active
-                        all_packages.append((category_label, item, ipath, is_disabled))
+                    seen_pkg_realpaths.add(norm_ip)
+                    clean_folder = item[:-9] if item.lower().endswith('.disabled') else item
+                    clean_f_low = clean_folder.lower()
+                    clean_f_norm = RE_CLEAN_PREFIX.sub('', clean_f_low)
+                    xml_active = content_xml_status.get(clean_f_low, content_xml_status.get(clean_f_norm, True))
+                    is_disabled = item.lower().endswith('.disabled') or os.path.exists(os.path.join(ipath, 'manifest.json.disabled')) or not xml_active
+                    all_packages.append((category_label, item, ipath, is_disabled))
                 except OSError as exc:
-                    print(f"[Scanner] Skipping inaccessible package/mount point '{os.path.join(td, item)}': {exc}")
+                    print(f"[Scanner] Skipping inaccessible package/mount point '{ipath}': {exc}")
                     continue
 
-    # Dynamic discovery of StreamedPackages & Official packages listed in Content.xml
+    # Dynamic discovery of StreamedPackages & Official packages listed in Content.xml (STRICTLY MSFS 2024 ONLY)
     def _normalize_streamed_pkg(f_name):
         c = f_name[:-9] if f_name.lower().endswith('.disabled') else f_name
         n = RE_CLEAN_PREFIX.sub('', c.lower())
@@ -3373,19 +4140,20 @@ def run_scan():
         n = re.sub(r'-(munich|istanbul|london|paris|frankfurt|berlin|tokyo|chicago|newyork|barcelona|madrid|rome)-', '-', n)
         return n
 
-    existing_norms = {_normalize_streamed_pkg(f) for _, f, _, _ in all_packages}
-    for pkg_name, clean_f, is_dis in content_xml_packages:
-        p_lower = pkg_name.lower()
-        # Ignore uninstalled 3rd-party community packages and user backup copies left over in Content.xml
-        if 'community' in p_lower or re.search(r'[-_\s](copy|copie|backup)(\b|\d*)', p_lower):
-            continue
-        # In MSFS 2024, genuine StreamedPackages (both Official Asobo/MS and Marketplace 3rd-party sceneries) are prefixed with fs20-/fs24-/asobo-/microsoft- in Content.xml
-        if not p_lower.startswith(('fs20-', 'fs24-', 'asobo-', 'microsoft-')):
-            continue
-        fn_norm = _normalize_streamed_pkg(clean_f)
-        if fn_norm not in existing_norms:
-            all_packages.append(("MSFS 2024 - StreamedPackages", clean_f, "", is_dis))
-            existing_norms.add(fn_norm)
+    if active_sim == "2024":
+        existing_norms = {_normalize_streamed_pkg(f) for _, f, _, _ in all_packages}
+        for pkg_name, clean_f, is_dis in content_xml_packages:
+            p_lower = pkg_name.lower()
+            # Ignore uninstalled 3rd-party community packages and user backup copies left over in Content.xml
+            if 'community' in p_lower or re.search(r'[-_\s](copy|copie|backup)(\b|\d*)', p_lower):
+                continue
+            # In MSFS 2024, genuine StreamedPackages (both Official Asobo/MS and Marketplace 3rd-party sceneries) are prefixed with fs20-/fs24-/asobo-/microsoft- in Content.xml
+            if not p_lower.startswith(('fs20-', 'fs24-', 'asobo-', 'microsoft-')):
+                continue
+            fn_norm = _normalize_streamed_pkg(clean_f)
+            if fn_norm not in existing_norms:
+                all_packages.append(("MSFS 2024 - StreamedPackages", clean_f, "", is_dis))
+                existing_norms.add(fn_norm)
 
     detected_map = {}
 
@@ -3411,10 +4179,14 @@ def run_scan():
             and not any(lib_w in fn_lower for lib_w in ['modellib', 'model-lib', 'model_lib', 'commonlibrary', 'genericairports', 'generic-airports', 'projectairports', 'travelbook', 'landingchallenge', 'landing-challenge'])
             and not fn_lower.endswith(('-models', '_models', '-library', '_library'))
         )
+        is_tai_models_pkg = ('tai-models' in fn_lower or 'tai_models' in fn_lower or 'taimodels' in fn_lower)
         if not is_explicit_airport_folder and (
             any(k in fn_lower for k in NON_AIRPORT_KEYWORDS)
             or fn_lower.endswith(('-library', '_library', '-assetpack', '_assetpack', '-asset-pack', '-models', '_models'))
-            or bool(re.search(r'(?:^|[-_\d])(models|modellib|model-lib|model_lib|library|libraries|assetpack|asset-pack|assets|objectlib|objects-lib)(?:$|[-_\d])', fn_lower))
+            or (
+                not is_tai_models_pkg
+                and bool(re.search(r'(?:^|[-_\d])(models|modellib|model-lib|model_lib|library|libraries|assetpack|asset-pack|assets|objectlib|objects-lib)(?:$|[-_\d])', fn_lower))
+            )
             or '-livery-' in fn_lower
             or '-aircraft-' in fn_lower
         ):
@@ -3439,14 +4211,12 @@ def run_scan():
 
         pkg_order_hint = ""
         if os.path.exists(mpath):
-            try:
-                with open(mpath, 'r', encoding='utf-8', errors='ignore') as f:
-                    manifest_data = json.load(f)
-                    manifest_ctype = manifest_data.get('content_type', '').upper()
-                    manifest_title = manifest_data.get('title', '')
-                    pkg_order_hint = str(manifest_data.get('package_order_hint', '')).lower()
-            except Exception:
-                pass
+            m_loaded = _load_json_safe(mpath)
+            if isinstance(m_loaded, dict):
+                manifest_data = m_loaded
+                manifest_ctype = str(manifest_data.get('content_type', '') or '').strip().upper()
+                manifest_title = str(manifest_data.get('title', '') or '')
+                pkg_order_hint = str(manifest_data.get('package_order_hint', '') or '').lower()
                 
         has_scenery_dir = (
             os.path.isdir(os.path.join(inspect_path, 'scenery')) 
@@ -3455,12 +4225,33 @@ def run_scan():
             or os.path.isdir(os.path.join(inspect_path, 'Scenery.disabled'))
         )
 
+        # Pre-read layout.json once (UTF-8 BOM safe) for both structural checks and BGL ICAO discovery
+        layout_data_cached = None
+        if inspect_path:
+            lpath_pre = os.path.join(inspect_path, 'layout.json')
+            if not os.path.exists(lpath_pre):
+                lpath_pre = os.path.join(inspect_path, 'layout.json.disabled')
+            if os.path.exists(lpath_pre):
+                ld_pre = _load_json_safe(lpath_pre)
+                if isinstance(ld_pre, dict):
+                    layout_data_cached = ld_pre
+
+        has_layout_bgl = False
+        if layout_data_cached is not None:
+            has_layout_bgl = any(
+                str(c.get('path', '')).lower().endswith(('.bgl', '.bgl.disabled'))
+                for c in layout_data_cached.get('content', [])
+                if isinstance(c, dict)
+            )
+
         # ABSOLUTE IMMUNITY: Non-scenery packages (Aircraft, Liveries, Tools, Avionics, Core)
         # must NEVER be registered or treated as airports, regardless of folder name or title tokens.
-        if manifest_ctype in ['AIRCRAFT', 'LIVERY', 'TOOL', 'INSTRUMENT', 'CORE', 'LIBRARY', 'AVIONICS', 'MODEL', 'TEXTURE', 'UI'] or (manifest_ctype == 'MISC' and not has_scenery_dir):
+        if manifest_ctype in ['AIRCRAFT', 'LIVERY', 'TOOL', 'INSTRUMENT', 'CORE', 'LIBRARY', 'AVIONICS', 'MODEL', 'TEXTURE', 'UI'] or (manifest_ctype == 'MISC' and not has_scenery_dir and not has_layout_bgl):
             continue
 
-        # Structural check: Any package containing aircraft, rotorcraft or boat SimObjects is strictly immune
+        # Structural check: Packages containing aircraft, rotorcraft or boat SimObjects are strictly immune
+        # EXCEPT genuine airport sceneries that ship static parked aircraft / coastal boats alongside compiled BGL scenery
+        # (including legacy MSFS 2020 sceneries whose manifest.json has empty/MISC/CUSTOM content_type).
         has_simobjects_aircraft = (
             os.path.isdir(os.path.join(inspect_path, 'SimObjects', 'Airplanes'))
             or os.path.isdir(os.path.join(inspect_path, 'SimObjects', 'Rotorcraft'))
@@ -3470,9 +4261,9 @@ def run_scan():
             or os.path.isdir(os.path.join(inspect_path, 'SimObjects', 'Boats.disabled'))
         )
         if has_simobjects_aircraft and not (
-            manifest_ctype == 'SCENERY'
-            and has_scenery_dir
-            and not any(k in fn_lower for k in ['-aircraft-', '-livery-', 'fsltl', 'aig-', 'justflight-traffic', 'gaist', 'seafront'])
+            (has_scenery_dir or has_layout_bgl)
+            and manifest_ctype in ('SCENERY', '', 'MISC', 'CUSTOM', 'AIRPORT')
+            and not any(k in fn_lower for k in ['-aircraft-', '-livery-', 'fsltl', 'aig-', 'justflight-traffic', 'gaist', 'seafront', 'vessels'])
         ):
             continue
 
@@ -3481,28 +4272,34 @@ def run_scan():
         has_fsarchive = False
         if inspect_path and os.path.isdir(inspect_path):
             try:
-                has_fsarchive = any(f.endswith('.fsarchive') for f in os.listdir(inspect_path) if os.path.isfile(os.path.join(inspect_path, f)))
-                if not has_fsarchive and os.path.isdir(os.path.join(inspect_path, 'content')):
-                    has_fsarchive = any(f.endswith('.fsarchive') for f in os.listdir(os.path.join(inspect_path, 'content')))
+                has_fsarchive = any(
+                    f.lower().endswith(('.fsarchive', '.fsarchive.disabled'))
+                    for f in os.listdir(inspect_path)
+                    if os.path.isfile(os.path.join(inspect_path, f))
+                )
+                if not has_fsarchive:
+                    for arch_sub in ('content', 'Content', 'scenery', 'Scenery', 'scenery.disabled'):
+                        arch_dir = os.path.join(inspect_path, arch_sub)
+                        if not os.path.isdir(arch_dir):
+                            continue
+                        for a_root, a_dirs, a_files in _walk_follow_symlinks(arch_dir):
+                            if any(af.lower().endswith(('.fsarchive', '.fsarchive.disabled')) for af in a_files):
+                                has_fsarchive = True
+                                break
+                            rel_a = os.path.relpath(a_root, arch_dir)
+                            if rel_a != '.' and rel_a.count(os.sep) >= 2:
+                                a_dirs.clear()
+                        if has_fsarchive:
+                            break
             except Exception:
                 pass
 
         # A loose scenery package in Community MUST have a scenery directory or compiled scenery .bgl files
         if not is_streamed and not has_fsarchive:
             if not has_scenery_dir:
-                has_bgl = False
-                lpath_check = os.path.join(inspect_path, 'layout.json')
-                if not os.path.exists(lpath_check):
-                    lpath_check = os.path.join(inspect_path, 'layout.json.disabled')
-                if os.path.exists(lpath_check):
-                    try:
-                        with open(lpath_check, 'r', encoding='utf-8', errors='ignore') as f:
-                            ld = json.load(f)
-                            has_bgl = any(c.get('path', '').lower().endswith('.bgl') for c in ld.get('content', []))
-                    except Exception:
-                        pass
+                has_bgl = has_layout_bgl
                 if not has_bgl:
-                    for root, dirs, files in os.walk(inspect_path, onerror=lambda _e: None):
+                    for root, dirs, files in _walk_follow_symlinks(inspect_path):
                         if any(fl.lower().endswith(('.bgl', '.bgl.disabled')) for fl in files):
                             has_bgl = True
                             break
@@ -3510,30 +4307,24 @@ def run_scan():
                     continue
 
         # Structural check on layout.json: pure 3D model / asset library packages (containing only modellib/objectlib BGLs and no airport/scene BGLs) must be excluded
-        if inspect_path and not is_streamed and not has_fsarchive:
-            lpath_model_check = os.path.join(inspect_path, 'layout.json')
-            if not os.path.exists(lpath_model_check):
-                lpath_model_check = os.path.join(inspect_path, 'layout.json.disabled')
-            if os.path.exists(lpath_model_check):
-                try:
-                    with open(lpath_model_check, 'r', encoding='utf-8', errors='ignore') as f:
-                        ld_m = json.load(f)
-                    bgl_entries = [
-                        c.get('path', '').lower().replace('\\', '/')
-                        for c in ld_m.get('content', [])
-                        if c.get('path', '').lower().endswith(('.bgl', '.bgl.disabled'))
-                    ]
-                    if bgl_entries:
-                        def _is_pure_modellib_bgl(p):
-                            bname = p.rsplit('/', 1)[-1]
-                            return (
-                                any(tag in bname for tag in ('modellib', 'model_lib', 'model-lib', 'objectlib', 'object_lib', 'object-lib', 'assetlib', 'asset_lib', 'asset-lib', 'assetpack'))
-                                or bool(re.search(r'(?:^|/)models[a-z0-9_-]*/', p))
-                            )
-                        if all(_is_pure_modellib_bgl(p) for p in bgl_entries):
-                            continue
-                except Exception:
-                    pass
+        if inspect_path and not is_streamed and not has_fsarchive and layout_data_cached is not None:
+            try:
+                bgl_entries = [
+                    str(c.get('path', '')).lower().replace('\\', '/')
+                    for c in layout_data_cached.get('content', [])
+                    if isinstance(c, dict) and str(c.get('path', '')).lower().endswith(('.bgl', '.bgl.disabled'))
+                ]
+                if bgl_entries:
+                    def _is_pure_modellib_bgl(p):
+                        bname = p.rsplit('/', 1)[-1]
+                        return (
+                            any(tag in bname for tag in ('modellib', 'model_lib', 'model-lib', 'objectlib', 'object_lib', 'object-lib', 'assetlib', 'asset_lib', 'asset-lib', 'assetpack'))
+                            or bool(re.search(r'(?:^|/)models[a-z0-9_-]*/', p))
+                        )
+                    if all(_is_pure_modellib_bgl(p) for p in bgl_entries):
+                        continue
+            except Exception:
+                pass
 
         tokens = re.split(r'[-_ ]+', fn_lower)
         # Never match ICAO on tokens that indicate aircraft models or liveries (e.g. fnxa320 -> FNXA)
@@ -3678,50 +4469,66 @@ def run_scan():
                     found_ap_list.append((_resolve_ap_entry(tok_u), f"Manifest Title ({tok_u})"))
                     break
 
-        # Layout BGL path matching (only inspect actual compiled .bgl files)
+        # Layout BGL path matching (only inspect actual compiled .bgl files; UTF-8 BOM safe)
         is_bundle_candidate = any(k in fn_lower for k in ['vfr', 'airports', 'pack', 'bundle', 'francevfr', 'fvfr'])
         if not found_ap_list or is_bundle_candidate:
-            lpath = os.path.join(full_path, 'layout.json')
-            if not os.path.exists(lpath):
-                lpath = os.path.join(full_path, 'layout.json.disabled')
-            if os.path.exists(lpath):
+            ldata = layout_data_cached
+            if ldata is None and full_path:
+                lpath = os.path.join(full_path, 'layout.json')
+                if not os.path.exists(lpath):
+                    lpath = os.path.join(full_path, 'layout.json.disabled')
+                if os.path.exists(lpath):
+                    ldata = _load_json_safe(lpath)
+            if isinstance(ldata, dict):
                 try:
-                    with open(lpath, 'r', encoding='utf-8', errors='ignore') as f:
-                        ldata = json.load(f)
-                        entries = ldata.get('content', [])
-                        bgl_entries = [c.get('path', '') for c in entries if c.get('path', '').lower().endswith('.bgl')]
-                        bgl_icaos = set()
-                        for bpath in bgl_entries:
-                            m = re.findall(r'(?:^|[/\-_]|obj_)([a-zA-Z]{4})(?:[-_.](?:airport|scenery|ap|runway|fix|patch))?\.bgl', bpath, re.IGNORECASE)
-                            bgl_icaos.update(m)
-                            m_obj = re.findall(r'obj_([a-zA-Z]{4})\.bgl', bpath, re.IGNORECASE)
-                            bgl_icaos.update(m_obj)
-                            m2 = re.findall(r'scenery[/\\](?:airports[/\\])?(?:world[/\\]scenery[/\\])?(?:airport-)?([A-Za-z]{4})[._/\\]', bpath, re.IGNORECASE)
-                            bgl_icaos.update(m2)
-                        for tok in bgl_icaos:
-                            tok_u = tok.upper()
-                            if tok_u in airports and tok.lower() not in EXCLUDE_WORDS:
-                                if not any(ap_item[0]['ident'] == tok_u for ap_item in found_ap_list):
-                                    found_ap_list.append((airports[tok_u], f"Layout BGL ({tok_u})"))
+                    entries = ldata.get('content', [])
+                    bgl_entries = [
+                        str(c.get('path', ''))
+                        for c in entries
+                        if isinstance(c, dict) and str(c.get('path', '')).lower().endswith(('.bgl', '.bgl.disabled'))
+                    ]
+                    bgl_icaos = set()
+                    for bpath in bgl_entries:
+                        bpath_clean = bpath[:-9] if bpath.lower().endswith('.disabled') else bpath
+                        bname_l = bpath_clean.replace('\\', '/').rsplit('/', 1)[-1].lower()
+                        if any(lib_tag in bname_l for lib_tag in ('modellib', 'model_lib', 'model-lib', 'objectlib', 'object_lib', 'object-lib')):
+                            continue
+                        m = RE_BGL_ICAO.findall(bpath_clean)
+                        bgl_icaos.update(m)
+                        m_obj = re.findall(r'obj_([a-zA-Z]{4})\.bgl', bpath_clean, re.IGNORECASE)
+                        bgl_icaos.update(m_obj)
+                        m2 = RE_SCENERY_ICAO.findall(bpath_clean)
+                        bgl_icaos.update(m2)
+                    for tok in bgl_icaos:
+                        tok_u = tok.upper()
+                        if tok_u in airports and tok.lower() not in EXCLUDE_WORDS and tok.lower() not in VENDOR_MAP:
+                            if not any(ap_item[0]['ident'] == tok_u for ap_item in found_ap_list):
+                                found_ap_list.append((_resolve_ap_entry(tok_u), f"Layout BGL ({tok_u})"))
                 except Exception:
                     pass
 
-            # Physical directory scan fallback for multi-airport packs on disk without or alongside layout.json
-            if is_bundle_candidate and os.path.isdir(full_path):
+            # Physical directory scan fallback for multi-airport packs or packages without valid layout.json match
+            if (is_bundle_candidate or not found_ap_list) and full_path and os.path.isdir(full_path):
                 try:
                     disk_bgl_icaos = set()
-                    for root, dirs, files in os.walk(full_path, onerror=lambda _e: None):
+                    for root, dirs, files in _walk_follow_symlinks(full_path):
                         dirs[:] = [d for d in dirs if d.lower() not in ('texture', 'textures', 'materiallibs', 'sound', 'modellib', 'html_ui', 'model', 'effects', 'weather', 'visualeffects', 'ai')]
                         for f in files:
                             f_l = f.lower()
                             if f_l.endswith('.bgl') or f_l.endswith('.bgl.disabled'):
-                                m_d = re.findall(r'(?:^|[/\-_]|obj_)([a-zA-Z]{4})(?:[-_.].*)?\.bgl', f_l)
+                                if any(lib_tag in f_l for lib_tag in ('modellib', 'model_lib', 'model-lib', 'objectlib', 'object_lib', 'object-lib')):
+                                    continue
+                                f_clean = f_l[:-9] if f_l.endswith('.disabled') else f_l
+                                if is_bundle_candidate:
+                                    m_d = re.findall(r'(?:^|[/\-_]|obj_)([a-zA-Z]{4})(?:[-_.].*)?\.bgl', f_clean)
+                                else:
+                                    m_d = RE_BGL_ICAO.findall(f_clean)
                                 disk_bgl_icaos.update(m_d)
                     for tok in disk_bgl_icaos:
                         tok_u = tok.upper()
-                        if tok_u in airports and tok.lower() not in EXCLUDE_WORDS:
+                        if tok_u in airports and tok.lower() not in EXCLUDE_WORDS and tok.lower() not in VENDOR_MAP:
                             if not any(ap_item[0]['ident'] == tok_u for ap_item in found_ap_list):
-                                found_ap_list.append((airports[tok_u], f"Disk BGL Scan ({tok_u})"))
+                                found_ap_list.append((_resolve_ap_entry(tok_u), f"Disk BGL Scan ({tok_u})"))
                 except Exception:
                     pass
 
@@ -3738,32 +4545,74 @@ def run_scan():
                     'freeflight', 'helipad', 'worldwide', 'monument', 'discovery', 'bushtrip', 'challenge', 'activity'
                 ]
             )
-            is_known_airport_studio = any(
-                v in fn_lower
-                for v in [
-                    'aerosoft', 'flytampa', 'lvfr', 'latinvfr', 'inibuilds', 'flightbeam', 'fsdreamteam',
-                    'mkstudios', 'pyreegue', 'uk2000', 'justsim', 'drzewieckidesign', 'fsimstudios',
-                    'francevfr', 'pilotplus', 'jetstream', 'redwing', 'tailstrike', 'amsim', 'bmworld',
-                    'wfscenery', 'pacsim', 'imaginesim', 'taxi2gate'
-                ]
+            is_known_airport_studio = (
+                _matches_commercial_vendor(fn_lower)
+                or any(
+                    v in fn_lower
+                    for v in [
+                        'aerosoft', 'flytampa', 'lvfr', 'latinvfr', 'inibuilds', 'flightbeam', 'fsdreamteam',
+                        'mkstudios', 'pyreegue', 'uk2000', 'justsim', 'drzewieckidesign', 'fsimstudios',
+                        'francevfr', 'pilotplus', 'jetstream', 'redwing', 'tailstrike', 'amsim', 'bmworld',
+                        'wfscenery', 'pacsim', 'imaginesim', 'taxi2gate', 'fsdg', 'digitaldesign', 'orbx',
+                        'gaya', 'simwings', 'taimodels', 'nza', 'scenerytr', 'slh', 'fly2high', 'tropicalsim',
+                        'feelthere', 'verticalsim', 'boundless', 'shortfinal', 'burningblue'
+                    ]
+                )
             )
             if not has_non_airport_token and (has_explicit_airport_word or 'airport' in pkg_order_hint or is_known_airport_studio):
-                for t in tokens:
-                    t_clean = t.strip()
-                    if t_clean in VENDOR_MAP or len(t_clean) <= 3 or t_clean in EXCLUDE_WORDS or t_clean in ['fs20', 'fs24', 'airport', 'airports', 'pack', 'edition', 'vfr', 'hd', 'sd']:
-                        continue
-                    if t_clean in city_index:
-                        candidates = city_index[t_clean]
-                        major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
-                        chosen = major[0] if major else candidates[0]
-                        found_ap_list.append((chosen, f"City Match ('{t_clean}' -> {chosen['ident']})"))
+                # 1. Multi-word phrase match (handles 2-word cities/names such as "Marsa Alam" -> HEMA)
+                non_vendor_tokens = [
+                    t.strip() for t in tokens
+                    if t.strip() and t.strip() not in VENDOR_MAP and t.strip() not in EXCLUDE_WORDS
+                    and t.strip() not in ('fs20', 'fs24', 'msfs', 'msfs2020', 'msfs2024', 'airport', 'airports', 'pack', 'edition', 'vfr', 'hd', 'sd', 'v1', 'v2', 'v3')
+                ]
+                for span_len in (3, 2):
+                    if found_ap_list or len(non_vendor_tokens) < span_len:
                         break
-                    elif t_clean in name_index:
-                        candidates = name_index[t_clean]
-                        major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
-                        chosen = major[0] if major else candidates[0]
-                        found_ap_list.append((chosen, f"Name Match ('{t_clean}' -> {chosen['ident']})"))
-                        break
+                    for i_tok in range(len(non_vendor_tokens) - span_len + 1):
+                        phrase = ' '.join(non_vendor_tokens[i_tok:i_tok + span_len])
+                        if phrase in city_index:
+                            candidates = city_index[phrase]
+                            major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
+                            chosen = major[0] if major else candidates[0]
+                            found_ap_list.append((chosen, f"City Match ('{phrase}' -> {chosen['ident']})"))
+                            break
+                        elif phrase in name_index:
+                            candidates = name_index[phrase]
+                            major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
+                            chosen = major[0] if major else candidates[0]
+                            found_ap_list.append((chosen, f"Name Match ('{phrase}' -> {chosen['ident']})"))
+                            break
+
+                # 2. Single-token city / airport-name fallback (including slash-separated airport names like "Leipzig/Halle")
+                if not found_ap_list:
+                    for t in tokens:
+                        t_clean = t.strip()
+                        if t_clean in VENDOR_MAP or len(t_clean) <= 3 or t_clean in EXCLUDE_WORDS or t_clean in ['fs20', 'fs24', 'msfs', 'airport', 'airports', 'pack', 'edition', 'vfr', 'hd', 'sd']:
+                            continue
+                        if t_clean in city_index:
+                            candidates = city_index[t_clean]
+                            major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
+                            chosen = major[0] if major else candidates[0]
+                            found_ap_list.append((chosen, f"City Match ('{t_clean}' -> {chosen['ident']})"))
+                            break
+                        elif t_clean in name_index:
+                            candidates = name_index[t_clean]
+                            major = [c for c in candidates if c.get('type') in ['large_airport', 'medium_airport']]
+                            chosen = major[0] if major else candidates[0]
+                            found_ap_list.append((chosen, f"Name Match ('{t_clean}' -> {chosen['ident']})"))
+                            break
+                        elif len(t_clean) >= 5:
+                            # Match leading/slash component of major airport names (e.g. 'leipzig' -> 'leipzig/halle' -> EDDP)
+                            slash_cands = []
+                            for n_key, n_list in name_index.items():
+                                if '/' in n_key and t_clean in [part.strip() for part in n_key.split('/')]:
+                                    slash_cands.extend(n_list)
+                            if slash_cands:
+                                major = [c for c in slash_cands if c.get('type') in ['large_airport', 'medium_airport']]
+                                chosen = major[0] if major else slash_cands[0]
+                                found_ap_list.append((chosen, f"Name Match ('{t_clean}' -> {chosen['ident']})"))
+                                break
 
         seen_in_pkg = set()
         for found_ap, match_source in found_ap_list:
@@ -3772,7 +4621,7 @@ def run_scan():
                 continue
             seen_in_pkg.add(icao)
 
-            vendor = get_clean_vendor(clean_folder, manifest_data)
+            vendor = get_clean_vendor(clean_folder, manifest_data, package_path=inspect_path)
             manifest_creator = extract_manifest_creator(manifest_data)
             pricing_type, is_payware = determine_pricing(
                 cat, clean_folder, vendor, manifest_data,
@@ -3811,21 +4660,34 @@ def run_scan():
                 pkg_size_str = get_folder_size_formatted(inspect_path, folder_size_cache)
 
             # Check per-ICAO BGL disabled state inside active multi-airport packages
+            # Strictly ignores optional feature BGLs (e.g. statics/VDGS/GSX/trees disabled by FSDG/Contrail/Orbx configurators)
             source_is_disabled = is_disabled
-            if not source_is_disabled and os.path.exists(full_path):
+            if not source_is_disabled and full_path and os.path.exists(full_path):
                 icao_l = icao.lower()
-                has_active_bgl = False
-                has_disabled_bgl = False
-                for root, dirs, files in os.walk(full_path, onerror=lambda _e: None):
+                is_multi_ap_pkg = len(found_ap_list) > 1
+                has_active_icao_bgl = False
+                has_disabled_core_icao_bgl = False
+                has_any_active_core_bgl = False
+                for root, dirs, files in _walk_follow_symlinks(full_path):
                     for f in files:
                         f_l = f.lower()
-                        if icao_l in f_l:
-                            if f_l.endswith('.bgl'):
-                                has_active_bgl = True
-                            elif f_l.endswith('.bgl.disabled'):
-                                has_disabled_bgl = True
-                if has_disabled_bgl and not has_active_bgl:
-                    source_is_disabled = True
+                        if not (f_l.endswith('.bgl') or f_l.endswith('.bgl.disabled')):
+                            continue
+                        is_opt = any(kw in f_l for kw in OPTIONAL_BGL_KEYWORDS)
+                        if f_l.endswith('.bgl'):
+                            if not is_opt:
+                                has_any_active_core_bgl = True
+                            if icao_l in f_l:
+                                has_active_icao_bgl = True
+                        elif f_l.endswith('.bgl.disabled'):
+                            if icao_l in f_l and not is_opt:
+                                has_disabled_core_icao_bgl = True
+                if is_multi_ap_pkg:
+                    if has_disabled_core_icao_bgl and not has_active_icao_bgl:
+                        source_is_disabled = True
+                else:
+                    if has_disabled_core_icao_bgl and not has_active_icao_bgl and not has_any_active_core_bgl:
+                        source_is_disabled = True
 
             user_cat_override = get_user_category_override(icao, custom_prices)
 
@@ -3840,7 +4702,7 @@ def run_scan():
                 "is_payware": is_payware,
                 "is_asobo_official": is_asobo_official,
                 "is_disabled": source_is_disabled,
-                "is_addon": False if (is_asobo_official or is_official_asobo_base) else is_addon_package,
+                "is_addon": False if (is_asobo_official or is_official_asobo_base or (is_payware and not any(k in fn_lower for k in ADDON_LIBRARY_KEYWORDS))) else is_addon_package,
                 "is_fix_patch": False if (is_asobo_official or is_official_asobo_base or is_payware) else (is_fix_patch or is_addon_package),
                 "version": pkg_version,
                 "size_str": pkg_size_str,
@@ -3943,91 +4805,47 @@ def run_scan():
                         existing["is_asobo_official"] = True
 
     # Dynamic discovery of future World Updates & City Updates from packages & Content.xml
-    dynamic_asobo_set = set(ASOBO_STANDARD_ICAOS)
-    msfs_edition = settings.get("msfs_edition", "Standard")
-    if msfs_edition in ["Deluxe", "Premium Deluxe"]:
-        dynamic_asobo_set.update(ASOBO_DELUXE_ICAOS)
-    if msfs_edition == "Premium Deluxe":
-        dynamic_asobo_set.update(ASOBO_PREMIUM_DELUXE_ICAOS)
+    # STRICTLY MSFS 2024 ONLY (MSFS 2020 has no StreamedPackages; its Official airports are physical folders on disk in Official\OneStore or Official\Steam)
+    if active_sim == "2024":
+        dynamic_asobo_set = set(ASOBO_STANDARD_ICAOS)
+        msfs_edition = settings.get("msfs_edition", "Standard")
+        if msfs_edition in ["Deluxe", "Premium Deluxe"]:
+            dynamic_asobo_set.update(ASOBO_DELUXE_ICAOS)
+        if msfs_edition == "Premium Deluxe":
+            dynamic_asobo_set.update(ASOBO_PREMIUM_DELUXE_ICAOS)
 
-    # Scan package names from Content.xml and physical/streamed folders for new official airports
-    for _, f_item, _, _ in all_packages:
-        pkg_names_scanned.add(f_item.lower())
+        # Scan package names from Content.xml and physical/streamed folders for new official airports
+        for _, f_item, _, _ in all_packages:
+            pkg_names_scanned.add(f_item.lower())
 
-    for p_name in pkg_names_scanned:
-        if any(k in p_name for k in ['asobo-airport-', 'microsoft-airport-', 'worldupdate', 'cityupdate']):
-            tokens = RE_SPLIT_SEPARATORS.split(p_name)
-            for t in tokens:
-                t_u = t.upper()
-                if len(t_u) == 4 and t_u in airports and t_u not in dynamic_asobo_set:
-                    if t.lower() not in ['fs20', 'fs24', 'vfra', 'pack', 'aero', 'vfr', 'mesh', 'tree', 'data', 'area', 'zone', 'city']:
-                        dynamic_asobo_set.add(t_u)
+        for p_name in pkg_names_scanned:
+            if any(k in p_name for k in ['asobo-airport-', 'microsoft-airport-', 'worldupdate', 'cityupdate']):
+                tokens = RE_SPLIT_SEPARATORS.split(p_name)
+                for t in tokens:
+                    t_u = t.upper()
+                    if len(t_u) == 4 and t_u in airports and t_u not in dynamic_asobo_set:
+                        if t.lower() not in ['fs20', 'fs24', 'vfra', 'pack', 'aero', 'vfr', 'mesh', 'tree', 'data', 'area', 'zone', 'city']:
+                            dynamic_asobo_set.add(t_u)
 
-    for h_icao in dynamic_asobo_set:
-        h_u = h_icao.upper()
-        if h_u in airports:
-            rc_entry = resolved_conflicts.get(h_u)
-            rc_disables_asobo = False
-            if isinstance(rc_entry, dict) and rc_entry.get("chosen"):
-                c_low = str(rc_entry.get("chosen", "")).lower()
-                if c_low and "asobo" not in c_low and "microsoft" not in c_low:
-                    rc_disables_asobo = True
+        for h_icao in dynamic_asobo_set:
+            h_u = h_icao.upper()
+            if h_u in airports:
+                rc_entry = resolved_conflicts.get(h_u)
+                rc_disables_asobo = False
+                if isinstance(rc_entry, dict) and rc_entry.get("chosen"):
+                    c_low = str(rc_entry.get("chosen", "")).lower()
+                    if c_low and "asobo" not in c_low and "microsoft" not in c_low:
+                        rc_disables_asobo = True
 
-            is_asobo_dis = rc_disables_asobo or any(
-                d == f"fs24-asobo-airport-{h_icao.lower()}" 
-                or d == f"asobo-airport-{h_icao.lower()}" 
-                or d == f"microsoft-airport-{h_icao.lower()}"
-                or h_icao.lower() in re.split(r'[-_ ]+', d)
-                for d in disabled_in_xml
-            )
-            asobo_src = {
-                "folder_name": f"fs24-asobo-airport-{h_icao.lower()}",
-                "package_path": "",
-                "source_folder": "MSFS 2024 - StreamedPackages",
-                "match_source": "Default Asobo Handcrafted",
-                "vendor": "Microsoft / Asobo",
-                "pricing_type": "Asobo",
-                "is_payware": False,
-                "is_asobo_official": True,
-                "is_disabled": is_asobo_dis,
-                "is_addon": False,
-                "is_fix_patch": False,
-                "version": "",
-                "size_str": "Streamed",
-                "world_update_name": get_world_update_name(h_u, f"fs24-asobo-airport-{h_icao.lower()}")
-            }
-            if h_u not in detected_map:
-                ap_info = airports[h_u]
-                raw_type = ap_info.get('type', 'airport')
-                if raw_type == 'large_airport':
-                    english_type = "International"
-                elif raw_type == 'medium_airport':
-                    english_type = "Regional"
-                elif raw_type in ['small_airport', 'closed']:
-                    english_type = "General Aviation"
-                elif raw_type in ['heliport', 'seaplane_base']:
-                    english_type = "Heli / Water"
-                else:
-                    english_type = "General Aviation"
-
-                user_rating = ratings.get(h_u, 0.0)
-                price_eur, is_custom_price = get_estimated_price(
-                    h_u, f"fs24-asobo-airport-{h_icao.lower()}", "Microsoft / Asobo", "Asobo", english_type, True, custom_prices
+                is_asobo_dis = rc_disables_asobo or any(
+                    d == f"fs24-asobo-airport-{h_icao.lower()}" 
+                    or d == f"asobo-airport-{h_icao.lower()}" 
+                    or d == f"microsoft-airport-{h_icao.lower()}"
+                    or h_icao.lower() in re.split(r'[-_ ]+', d)
+                    for d in disabled_in_xml
                 )
-                detected_map[h_u] = {
-                    "icao": h_u,
-                    "name": ap_info.get('name', 'Unknown Airport'),
-                    "city": ap_info.get('city') or ap_info.get('municipality', ''),
-                    "country": ap_info.get('country') or ap_info.get('iso_country', ''),
-                    "lat": float(ap_info.get('lat') if ap_info.get('lat') is not None else ap_info.get('latitude_deg', 0.0)),
-                    "lon": float(ap_info.get('lon') if ap_info.get('lon') is not None else ap_info.get('longitude_deg', 0.0)),
-                    "type": ap_info.get('type', 'airport'),
-                    "english_type": english_type,
-                    "elevation": int(float(ap_info.get('elevation') if ap_info.get('elevation') is not None else ap_info.get('elevation_ft', 0))) if (ap_info.get('elevation') is not None or ap_info.get('elevation_ft') is not None) else None,
-                    "elevation_ft": int(float(ap_info.get('elevation') if ap_info.get('elevation') is not None else ap_info.get('elevation_ft', 0))) if (ap_info.get('elevation') is not None or ap_info.get('elevation_ft') is not None) else None,
-                    "iata": ap_info.get('iata', ''),
-                    "has_custom_scenery": True,
-                    "package_name": f"fs24-asobo-airport-{h_icao.lower()}",
+                asobo_src = {
+                    "folder_name": f"fs24-asobo-airport-{h_icao.lower()}",
                     "package_path": "",
                     "source_folder": "MSFS 2024 - StreamedPackages",
                     "match_source": "Default Asobo Handcrafted",
@@ -4038,18 +4856,64 @@ def run_scan():
                     "is_disabled": is_asobo_dis,
                     "is_addon": False,
                     "is_fix_patch": False,
-                    "rating": user_rating,
-                    "price_eur": price_eur,
-                    "is_custom_price": is_custom_price,
                     "version": "",
                     "size_str": "Streamed",
-                    "world_update_name": get_world_update_name(h_u, f"fs24-asobo-airport-{h_icao.lower()}"),
-                    "all_sources": [asobo_src]
+                    "world_update_name": get_world_update_name(h_u, f"fs24-asobo-airport-{h_icao.lower()}")
                 }
-            else:
-                existing = detected_map[h_u]
-                if not any(s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or 'asobo-airport-' in s.get('folder_name', '').lower() for s in existing["all_sources"]):
-                    existing["all_sources"].append(asobo_src)
+                if h_u not in detected_map:
+                    ap_info = airports[h_u]
+                    raw_type = ap_info.get('type', 'airport')
+                    if raw_type == 'large_airport':
+                        english_type = "International"
+                    elif raw_type == 'medium_airport':
+                        english_type = "Regional"
+                    elif raw_type in ['small_airport', 'closed']:
+                        english_type = "General Aviation"
+                    elif raw_type in ['heliport', 'seaplane_base']:
+                        english_type = "Heli / Water"
+                    else:
+                        english_type = "General Aviation"
+
+                    user_rating = ratings.get(h_u, 0.0)
+                    price_eur, is_custom_price = get_estimated_price(
+                        h_u, f"fs24-asobo-airport-{h_icao.lower()}", "Microsoft / Asobo", "Asobo", english_type, True, custom_prices
+                    )
+                    detected_map[h_u] = {
+                        "icao": h_u,
+                        "name": ap_info.get('name', 'Unknown Airport'),
+                        "city": ap_info.get('city') or ap_info.get('municipality', ''),
+                        "country": ap_info.get('country') or ap_info.get('iso_country', ''),
+                        "lat": float(ap_info.get('lat') if ap_info.get('lat') is not None else ap_info.get('latitude_deg', 0.0)),
+                        "lon": float(ap_info.get('lon') if ap_info.get('lon') is not None else ap_info.get('longitude_deg', 0.0)),
+                        "type": ap_info.get('type', 'airport'),
+                        "english_type": english_type,
+                        "elevation": int(float(ap_info.get('elevation') if ap_info.get('elevation') is not None else ap_info.get('elevation_ft', 0))) if (ap_info.get('elevation') is not None or ap_info.get('elevation_ft') is not None) else None,
+                        "elevation_ft": int(float(ap_info.get('elevation') if ap_info.get('elevation') is not None else ap_info.get('elevation_ft', 0))) if (ap_info.get('elevation') is not None or ap_info.get('elevation_ft') is not None) else None,
+                        "iata": ap_info.get('iata', ''),
+                        "has_custom_scenery": True,
+                        "package_name": f"fs24-asobo-airport-{h_icao.lower()}",
+                        "package_path": "",
+                        "source_folder": "MSFS 2024 - StreamedPackages",
+                        "match_source": "Default Asobo Handcrafted",
+                        "vendor": "Microsoft / Asobo",
+                        "pricing_type": "Asobo",
+                        "is_payware": False,
+                        "is_asobo_official": True,
+                        "is_disabled": is_asobo_dis,
+                        "is_addon": False,
+                        "is_fix_patch": False,
+                        "rating": user_rating,
+                        "price_eur": price_eur,
+                        "is_custom_price": is_custom_price,
+                        "version": "",
+                        "size_str": "Streamed",
+                        "world_update_name": get_world_update_name(h_u, f"fs24-asobo-airport-{h_icao.lower()}"),
+                        "all_sources": [asobo_src]
+                    }
+                else:
+                    existing = detected_map[h_u]
+                    if not any(s.get('is_asobo_official') or s.get('pricing_type') == 'Asobo' or 'asobo-airport-' in s.get('folder_name', '').lower() for s in existing["all_sources"]):
+                        existing["all_sources"].append(asobo_src)
 
     # Process each detected airport and resolve primary package & classification
     for icao, item in detected_map.items():
@@ -4397,6 +5261,14 @@ def run_scan():
     compact_payload = json.dumps(detected_airports, separators=(',', ':'), ensure_ascii=False)
     with open(OUTPUT_JSON_PATH, 'w', encoding='utf-8') as f:
         f.write(compact_payload)
+    # Mirror to simulator-scoped cache for instant dual-sim workspace switching
+    try:
+        scoped_out = get_sim_scoped_cache_path(OUTPUT_JSON_PATH, active_sim)
+        if scoped_out != OUTPUT_JSON_PATH:
+            with open(scoped_out, 'w', encoding='utf-8') as sf:
+                sf.write(compact_payload)
+    except Exception:
+        pass
 
     if not getattr(sys, 'frozen', False):
         local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')

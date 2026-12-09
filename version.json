@@ -1,18 +1,18 @@
 {
   "app_name": "SceneryX",
   "stage": "PRO",
-  "release_name": "SceneryX_PRO_2.0.1",
-  "sha256": "ee61abf3d2d982dce6e44dbf3edb9d187ea4a2123deafbcdfe34b52785b32022",
-  "published_at": "2026-12-06",
+  "release_name": "SceneryX_PRO_2.0.2",
+  "sha256": "a5f2a86ec061bd58786c4a740102fb30a25c2da258ee2687a0bc961b6a74a7df",
+  "published_at": "2026-12-09",
   "major": 2,
   "minor": 0,
-  "patch": 1,
-  "version": "PRO_2.0.1",
-  "latest_version": "PRO_2.0.1",
+  "patch": 2,
+  "version": "PRO_2.0.2",
+  "latest_version": "PRO_2.0.2",
   "lite_version": "LITE_2.0.1",
   "lite_release_name": "SceneryX_LITE_2.0.1",
   "lite_sha256": "719b01365b5b654aff435f335c214a6220ebf7e401535fa3a0438c049d370c43",
-  "installer_filename": "SceneryX_PRO_2.0.1_Setup.exe",
-  "download_url": "https://raw.githubusercontent.com/wildbill75/SceneryX/Updates/patches/patches/PRO_2.0.1/SceneryX_PRO_2.0.1_Setup.exe",
-  "readme_url": "https://raw.githubusercontent.com/wildbill75/SceneryX/Updates/patches/patches/PRO_2.0.1/README.md"
+  "installer_filename": "SceneryX_PRO_2.0.2_Setup.exe",
+  "download_url": "https://raw.githubusercontent.com/wildbill75/SceneryX/Updates/patches/patches/PRO_2.0.2/SceneryX_PRO_2.0.2_Setup.exe",
+  "readme_url": "https://raw.githubusercontent.com/wildbill75/SceneryX/Updates/patches/patches/PRO_2.0.2/README.md"
 }

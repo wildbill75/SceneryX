@@ -699,6 +699,7 @@ class FoqaFlightMonitor:
             self.unstabilized: bool = False
             self.unstabilized_reasons: List[str] = []
             self.unstabilized_forced_landing: bool = False
+            self.glidepath_deviation: bool = False
             self.airborne_go_arounds: int = 0
             self.go_around_count: int = 0
             self.good_decision_go_around: bool = False
@@ -818,6 +819,7 @@ class FoqaFlightMonitor:
         self.unstabilized = False
         self.unstabilized_reasons = []
         self.unstabilized_forced_landing = False
+        self.glidepath_deviation = False
         self._ga_climb_sec = 0.0
         self._balked_climb_sec = 0.0
         # Completely re-arm touchdown sensors for next approach / full-stop attempt
@@ -1312,20 +1314,22 @@ class FoqaFlightMonitor:
                 flaps_bad = (flaps_pct is not None and flaps_pct < 58.0)
                 self._accum_stab("FLAPS_NOT_LANDING", flaps_bad, dt)
 
-                # 3. Geometric Glidepath Angle (200..1000 ft RA, only if runway threshold coords exist)
+                # 3. Geometric Glidepath Angle (300..1000 ft RA toward TDZ Aiming Point 300m past threshold)
+                # Cut off below 300 ft RA so MSFS PAPI/payware slope & flare entry never cause false positives.
                 gp_bad = False
-                if 200.0 <= ra <= 1000.0 and lat is not None and lon is not None and hdg_true is not None and self.runways:
+                if 300.0 <= ra <= 1000.0 and lat is not None and lon is not None and hdg_true is not None and self.runways:
                     m_rwy = match_active_approach_runway(lat, lon, hdg_true, self.runways, max_heading_diff_deg=35.0, max_lateral_m=600.0)
                     if m_rwy is not None:
                         dist_to_thr_m = -float(m_rwy["along_m"])  # positive when approaching threshold
-                        if dist_to_thr_m >= 150.0:
+                        if dist_to_thr_m >= 300.0:
+                            dist_to_aim_m = dist_to_thr_m + 300.0  # Standard ILS/PAPI aiming point (~1,000 ft past threshold)
                             if alt_msl is not None and m_rwy.get("threshold_elev_ft") is not None:
                                 alt_above_thr_m = max(0.0, (alt_msl - float(m_rwy["threshold_elev_ft"])) * FT_TO_M)
                             else:
                                 alt_above_thr_m = max(0.0, ra * FT_TO_M)
-                            gp_deg = math.degrees(math.atan2(alt_above_thr_m, dist_to_thr_m))
-                            max_gp = 5.8 if self.is_steep_airport else 4.5
-                            if gp_deg < 1.8 or gp_deg > max_gp:
+                            gp_deg = math.degrees(math.atan2(alt_above_thr_m, dist_to_aim_m))
+                            max_gp = 5.8 if self.is_steep_airport else 4.8
+                            if gp_deg < 1.5 or gp_deg > max_gp:
                                 gp_bad = True
                 self._accum_stab("GLIDEPATH_DEV", gp_bad, dt)
 
@@ -1505,7 +1509,11 @@ class FoqaFlightMonitor:
     def _accum_stab(self, reason: str, violated: bool, dt: float):
         if violated:
             self._stab_timers[reason] = float(self._stab_timers.get(reason, 0.0)) + dt
-            if self._stab_timers[reason] >= 4.0:
+            if reason == "GLIDEPATH_DEV":
+                # Soft glidepath advisory (6.5s debounce): never triggers hard UNSTABILIZED FORCED LANDING on its own
+                if self._stab_timers[reason] >= 6.5:
+                    self.glidepath_deviation = True
+            elif self._stab_timers[reason] >= 4.0:
                 self.unstabilized = True
                 if reason not in self.unstabilized_reasons:
                     self.unstabilized_reasons.append(reason)
@@ -1577,6 +1585,7 @@ class FoqaFlightMonitor:
                 "unstabilized": self.unstabilized,
                 "unstabilized_reasons": list(self.unstabilized_reasons),
                 "unstabilized_forced_landing": self.unstabilized_forced_landing,
+                "glidepath_deviation": self.glidepath_deviation,
                 "airborne_go_arounds": self.airborne_go_arounds,
                 "go_around_count": self.airborne_go_arounds,
                 "good_decision_go_around": self.good_decision_go_around,

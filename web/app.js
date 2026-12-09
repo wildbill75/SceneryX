@@ -19125,13 +19125,14 @@ async function executeGsxInstallation({ filePath = '', base64Data = '', filename
 
 async function browseGsxFolder() {
     try {
-        if (window.pywebview) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.browse_folder) {
             const inputEl = document.getElementById('cfg-gsx-path');
             const currentPath = (inputEl && inputEl.value.trim()) || currentSettings.gsx_profile_path || '';
             const folder = await window.pywebview.api.browse_folder(currentPath);
             if (folder) {
                 if (inputEl) inputEl.value = folder;
                 currentSettings.gsx_profile_path = folder;
+                await persistSettingsPathsOnly();
             }
         }
     } catch (e) {
@@ -19307,6 +19308,7 @@ async function openSettingsModal() {
     if (typeof refreshPilotHubCommunityProfile === 'function') {
         refreshPilotHubCommunityProfile();
     }
+    renderSimulatorEnvironmentSettingsUI();
     renderSettingsPathsList();
     if (typeof refreshIngamePanelStatus === 'function') {
         refreshIngamePanelStatus();
@@ -19448,8 +19450,227 @@ function closeSettingsModal() {
     }
 }
 
+let _dualSimMismatchPromptedKey = '';
+
+function renderSimulatorEnvironmentSettingsUI(simEnvOverride) {
+    const kickerEl = document.getElementById('cfg-sim-detector-kicker');
+    const badgeEl = document.getElementById('cfg-sim-detector-badge');
+    const subEl = document.getElementById('cfg-sim-detector-sub');
+    const switchGrp = document.getElementById('cfg-sim-switcher-group');
+    const btn2020 = document.getElementById('cfg-sim-btn-2020');
+    const btn2024 = document.getElementById('cfg-sim-btn-2024');
+    if (!badgeEl) return;
+
+    const env = simEnvOverride || (currentSettings && currentSettings.sim_env) || null;
+    if (!env) {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.get_simulator_environment === 'function') {
+            window.pywebview.api.get_simulator_environment().then(raw => {
+                try {
+                    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                    if (parsed && parsed.status === 'ok') {
+                        if (currentSettings) currentSettings.sim_env = parsed;
+                        renderSimulatorEnvironmentSettingsUI(parsed);
+                    }
+                } catch (_) {}
+            }).catch(() => {});
+        }
+        return;
+    }
+
+    const activeSim = String(env.active_sim || (currentSettings && currentSettings.active_sim) || '2024');
+    const detectedVers = Array.isArray(env.detected_versions) ? env.detected_versions : [];
+    const editions = Array.isArray(env.editions) ? env.editions : [];
+    const isDual = Boolean(env.is_dual_sim || (detectedVers.includes('2020') && detectedVers.includes('2024')));
+
+    const activeEd = editions.find(e => e.sim_version === activeSim) || null;
+    const pkgHint = (activeEd && activeEd.installed_packages_path) ? activeEd.installed_packages_path : '';
+
+    if (isDual) {
+        if (kickerEl) kickerEl.textContent = 'DETECTED SIMULATORS';
+        const labels = editions.map(e => e.label).filter(Boolean);
+        badgeEl.textContent = labels.length >= 2 ? labels.slice(0, 2).join(' + ') : 'MSFS 2020 + MSFS 2024';
+        if (subEl) {
+            subEl.textContent = `Active workspace: MSFS ${activeSim}. Folders, Content.xml, and cache stay strictly isolated per simulator.`;
+            subEl.title = pkgHint || subEl.textContent;
+        }
+        if (switchGrp) switchGrp.classList.remove('hidden');
+    } else if (detectedVers.length === 1) {
+        if (kickerEl) kickerEl.textContent = 'DETECTED SIMULATOR';
+        badgeEl.textContent = (activeEd && activeEd.label) ? activeEd.label : `MSFS ${detectedVers[0]}`;
+        if (subEl) {
+            subEl.textContent = pkgHint ? `Packages root: ${pkgHint}` : `Automatic MSFS ${detectedVers[0]} mode enabled.`;
+            subEl.title = pkgHint || subEl.textContent;
+        }
+        if (switchGrp) switchGrp.classList.add('hidden');
+    } else {
+        if (kickerEl) kickerEl.textContent = 'SIMULATOR MODE';
+        badgeEl.textContent = `MSFS ${activeSim} (Manual)`;
+        if (subEl) {
+            subEl.textContent = 'No UserCfg.opt auto-detected. Select your simulator version and add your Community folder below.';
+            subEl.title = subEl.textContent;
+        }
+        if (switchGrp) switchGrp.classList.remove('hidden');
+    }
+
+    const activeCls = 'px-2.5 py-1 rounded-[3px] text-[11px] font-sans font-bold transition-colors cursor-pointer bg-[#0EA5E9] text-[#090D16] border-0';
+    const inactiveCls = 'px-2.5 py-1 rounded-[3px] text-[11px] font-sans font-bold transition-colors cursor-pointer bg-[#131C2B] text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border-0';
+    if (btn2020) {
+        btn2020.className = activeSim === '2020' ? activeCls : inactiveCls;
+        btn2020.disabled = false;
+    }
+    if (btn2024) {
+        btn2024.className = activeSim === '2024' ? activeCls : inactiveCls;
+        btn2024.disabled = false;
+    }
+}
+window.renderSimulatorEnvironmentSettingsUI = renderSimulatorEnvironmentSettingsUI;
+
+async function switchActiveSimulatorFromUI(targetSim) {
+    const target = String(targetSim || '').trim();
+    if (target !== '2020' && target !== '2024') return;
+    if (currentSettings && String(currentSettings.active_sim || '') === target) return;
+
+    const btn2020 = document.getElementById('cfg-sim-btn-2020');
+    const btn2024 = document.getElementById('cfg-sim-btn-2024');
+    if (btn2020) btn2020.disabled = true;
+    if (btn2024) btn2024.disabled = true;
+
+    try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.switch_active_simulator === 'function') {
+            if (typeof showToast === 'function') {
+                showToast(`Switching workspace to MSFS ${target}...`, 'info', 2200);
+            }
+            const raw = await window.pywebview.api.switch_active_simulator(target);
+            const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (!res || res.status !== 'ok') {
+                if (typeof showToast === 'function') {
+                    showToast(`Failed to switch simulator: ${(res && res.message) || 'Unknown error'}`, 'error');
+                }
+                renderSimulatorEnvironmentSettingsUI();
+                return;
+            }
+            if (res.settings && typeof res.settings === 'object') {
+                currentSettings = res.settings;
+            } else if (currentSettings) {
+                currentSettings.active_sim = target;
+            }
+            if (res.sim_env && currentSettings) {
+                currentSettings.sim_env = res.sim_env;
+            }
+            _dualSimMismatchPromptedKey = '';
+            renderSimulatorEnvironmentSettingsUI(res.sim_env || (currentSettings && currentSettings.sim_env));
+            renderSettingsPathsList();
+            if (typeof refreshIngamePanelStatus === 'function') {
+                refreshIngamePanelStatus();
+            }
+            if (typeof refreshMsfsLaunchInfoUI === 'function') {
+                refreshMsfsLaunchInfoUI();
+            }
+            if (typeof loadAirportsData === 'function') {
+                await loadAirportsData();
+            }
+            if (typeof showToast === 'function') {
+                showToast(`Workspace switched to MSFS ${target} (${res.airports_count || 0} airports loaded).`, 'success', 3600);
+            }
+        }
+    } catch (e) {
+        console.error('[SimSwitch] Error switching simulator:', e);
+        if (typeof showToast === 'function') {
+            showToast('Error switching simulator workspace.', 'error');
+        }
+        renderSimulatorEnvironmentSettingsUI();
+    }
+}
+window.switchActiveSimulatorFromUI = switchActiveSimulatorFromUI;
+
+async function autoDetectActiveSimPathsFromUI() {
+    if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.auto_detect_sim_paths !== 'function') return;
+    const btn = document.getElementById('cfg-sim-autodetect-btn');
+    const prevTxt = btn ? btn.textContent : 'Auto-Detect';
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = 'Scanning...';
+    }
+    try {
+        const activeSim = (currentSettings && currentSettings.active_sim) || '';
+        const raw = await window.pywebview.api.auto_detect_sim_paths(activeSim);
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.status === 'ok') {
+            if (res.sim_env && currentSettings) {
+                currentSettings.sim_env = res.sim_env;
+                renderSimulatorEnvironmentSettingsUI(res.sim_env);
+            }
+            const detected = Array.isArray(res.paths) ? res.paths : [];
+            if (detected.length === 0) {
+                if (typeof showToast === 'function') {
+                    showToast(`No MSFS ${res.sim_version || activeSim} folders found in UserCfg.opt. Use Add Path to select manually.`, 'warning', 4200);
+                }
+            } else {
+                const existing = Array.isArray(currentSettings.scan_paths) ? currentSettings.scan_paths : [];
+                const normSet = new Set(existing.map(x => String((x && x.path) || '').trim().toLowerCase().replace(/[/\\]+$/, '')));
+                let addedCount = 0;
+                detected.forEach(dp => {
+                    const key = String((dp && dp.path) || '').trim().toLowerCase().replace(/[/\\]+$/, '');
+                    if (key && !normSet.has(key)) {
+                        existing.push(dp);
+                        normSet.add(key);
+                        addedCount += 1;
+                    }
+                });
+                currentSettings.scan_paths = existing;
+                renderSettingsPathsList();
+                if (addedCount > 0) {
+                    await persistSettingsPathsOnly();
+                }
+                if (typeof showToast === 'function') {
+                    if (addedCount > 0) {
+                        showToast(`Added ${addedCount} MSFS ${res.sim_version} folder(s) from UserCfg.opt and saved.`, 'success', 4000);
+                    } else {
+                        showToast(`All MSFS ${res.sim_version} folders from UserCfg.opt are already configured.`, 'info', 3200);
+                    }
+                }
+            }
+        }
+    } catch (e) {
+        console.error('[AutoDetectPaths] Error:', e);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = prevTxt;
+        }
+    }
+}
+window.autoDetectActiveSimPathsFromUI = autoDetectActiveSimPathsFromUI;
+
+function showDualSimSwitchToast(runningSim, activeSim) {
+    if (!runningSim || runningSim === activeSim) return;
+    if (document.body && document.body.classList.contains('tour-active')) return;
+    const key = `${runningSim}_vs_${activeSim}`;
+    if (_dualSimMismatchPromptedKey === key) return;
+    _dualSimMismatchPromptedKey = key;
+
+    let existing = document.getElementById('sceneryx-dualsim-toast');
+    if (existing) existing.remove();
+
+    const box = document.createElement('div');
+    box.id = 'sceneryx-dualsim-toast';
+    box.className = 'fixed bottom-28 left-1/2 -translate-x-1/2 z-[99998] px-4 py-2.5 rounded-[6px] border border-[#263244] bg-[#0F172A] text-[#F8FAFC] shadow-2xl flex items-center gap-3 text-xs font-sans select-none';
+    box.innerHTML = `
+        <span class="text-[#CBD5E1]">MSFS ${escapeHtml(runningSim)} is running (active workspace is MSFS ${escapeHtml(activeSim)}).</span>
+        <button type="button" onclick="(function(){const b=document.getElementById('sceneryx-dualsim-toast');if(b)b.remove();switchActiveSimulatorFromUI('${escapeHtml(runningSim)}');})()" class="px-2.5 py-1 rounded-[4px] bg-[#0EA5E9] hover:bg-[#38BDF8] text-[#090D16] font-bold text-[11px] border-0 cursor-pointer shrink-0">Switch to MSFS ${escapeHtml(runningSim)}</button>
+        <button type="button" onclick="(function(){const b=document.getElementById('sceneryx-dualsim-toast');if(b)b.remove();})()" class="px-2 py-1 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#94A3B8] hover:text-white border border-[#263244] text-[11px] font-semibold cursor-pointer shrink-0">Dismiss</button>
+    `;
+    document.body.appendChild(box);
+    setTimeout(() => {
+        const el = document.getElementById('sceneryx-dualsim-toast');
+        if (el) el.remove();
+    }, 10000);
+}
+window.showDualSimSwitchToast = showDualSimSwitchToast;
+
 function renderSettingsPathsList() {
     const container = document.getElementById('settings-paths-list');
+    if (!container) return;
     container.innerHTML = '';
 
     const paths = currentSettings.scan_paths || [];
@@ -19467,13 +19688,14 @@ function renderSettingsPathsList() {
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <input type="text" value="${item.path || ''}" 
+                    <input type="text" data-path-index="${index}" value="${escapeHtml(item.path || '')}" 
                            oninput="updatePathValue(${index}, this.value)"
+                           onchange="updatePathValue(${index}, this.value)"
                            class="w-full bg-slate-900 border border-slate-700/60 rounded-md px-3 py-1.5 text-xs font-mono text-slate-300 focus:outline-none focus:border-slate-400 focus:bg-slate-800">
-                    <button onclick="browsePathFolder(${index})" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-semibold transition-colors flex items-center shrink-0 cursor-pointer" title="Browse / Change Folder">
+                    <button type="button" onclick="browsePathFolder(${index})" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-semibold transition-colors flex items-center shrink-0 cursor-pointer" title="Browse / Change Folder">
                         Browse
                     </button>
-                    <button onclick="openPathInExplorer(${index})" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-semibold transition-colors flex items-center justify-center shrink-0 cursor-pointer" title="Open in Windows Explorer">
+                    <button type="button" onclick="openPathInExplorer(${index})" class="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700/60 text-slate-300 hover:text-white text-xs font-semibold transition-colors flex items-center justify-center shrink-0 cursor-pointer" title="Open in Windows Explorer">
                         Explorer
                     </button>
                 </div>
@@ -19481,11 +19703,11 @@ function renderSettingsPathsList() {
 
             <div class="flex items-center gap-3 self-center pl-2">
                 <label class="relative inline-flex items-center cursor-pointer" title="Enable/Disable Path Scan">
-                    <input type="checkbox" ${item.enabled ? 'checked' : ''} onchange="togglePathEnabled(${index}, this.checked)" class="sr-only peer">
+                    <input type="checkbox" data-path-enabled-index="${index}" ${item.enabled ? 'checked' : ''} onchange="togglePathEnabled(${index}, this.checked)" class="sr-only peer">
                     <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-slate-400"></div>
                 </label>
 
-                <button onclick="removePathRow(${index})" class="w-7 h-7 rounded-md bg-[#1E293B] hover:bg-[#334155] border border-[#263244] hover:border-[#475569] text-[#94A3B8] hover:text-[#F8FAFC] transition-colors flex items-center justify-center cursor-pointer" title="Remove Path">
+                <button type="button" onclick="removePathRow(${index})" class="w-7 h-7 rounded-md bg-[#1E293B] hover:bg-[#334155] border border-[#263244] hover:border-[#475569] text-[#94A3B8] hover:text-[#F8FAFC] transition-colors flex items-center justify-center cursor-pointer" title="Remove Path">
                     ✕
                 </button>
             </div>
@@ -19495,15 +19717,70 @@ function renderSettingsPathsList() {
     });
 }
 
-function updatePathValue(index, val) {
-    if (currentSettings.scan_paths[index]) {
-        currentSettings.scan_paths[index].path = val;
+function syncScanPathsFromSettingsDOM() {
+    if (!currentSettings || typeof currentSettings !== 'object') return;
+    if (!Array.isArray(currentSettings.scan_paths)) {
+        currentSettings.scan_paths = [];
+    }
+    const container = document.getElementById('settings-paths-list');
+    if (container) {
+        container.querySelectorAll('input[data-path-index]').forEach((inp) => {
+            const idx = parseInt(inp.getAttribute('data-path-index'), 10);
+            if (!Number.isNaN(idx) && currentSettings.scan_paths[idx]) {
+                currentSettings.scan_paths[idx].path = String(inp.value || '').trim();
+            }
+        });
+        container.querySelectorAll('input[data-path-enabled-index]').forEach((chk) => {
+            const idx = parseInt(chk.getAttribute('data-path-enabled-index'), 10);
+            if (!Number.isNaN(idx) && currentSettings.scan_paths[idx]) {
+                currentSettings.scan_paths[idx].enabled = Boolean(chk.checked);
+            }
+        });
+    }
+    const gsxInput = document.getElementById('cfg-gsx-path');
+    if (gsxInput) {
+        currentSettings.gsx_profile_path = String(gsxInput.value || '').trim();
     }
 }
 
-function togglePathEnabled(index, checked) {
-    if (currentSettings.scan_paths[index]) {
-        currentSettings.scan_paths[index].enabled = checked;
+async function persistSettingsPathsOnly() {
+    try {
+        syncScanPathsFromSettingsDOM();
+        if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.save_settings !== 'function') {
+            return false;
+        }
+        const payload = {
+            _partial: true,
+            scan_paths: Array.isArray(currentSettings.scan_paths) ? currentSettings.scan_paths : [],
+            gsx_profile_path: String(currentSettings.gsx_profile_path || '').trim(),
+        };
+        if (currentSettings.active_sim) {
+            payload.active_sim = currentSettings.active_sim;
+        }
+        const rawResp = await window.pywebview.api.save_settings(JSON.stringify(payload));
+        const resp = typeof rawResp === 'string' ? JSON.parse(rawResp) : rawResp;
+        if (resp && resp.status === 'ok' && resp.settings && typeof resp.settings === 'object') {
+            const prevSimEnv = currentSettings.sim_env;
+            Object.assign(currentSettings, resp.settings);
+            if (prevSimEnv) currentSettings.sim_env = prevSimEnv;
+            return true;
+        }
+    } catch (e) {
+        console.error("Failed to persist folder paths:", e);
+    }
+    return false;
+}
+
+function updatePathValue(index, val) {
+    if (currentSettings.scan_paths && currentSettings.scan_paths[index]) {
+        currentSettings.scan_paths[index].path = String(val || '').trim();
+    }
+}
+
+async function togglePathEnabled(index, checked) {
+    if (currentSettings.scan_paths && currentSettings.scan_paths[index]) {
+        currentSettings.scan_paths[index].enabled = Boolean(checked);
+        await persistSettingsPathsOnly();
     }
 }
 
@@ -19516,30 +19793,33 @@ function openPathInExplorer(index) {
 }
 
 async function browsePathFolder(index) {
-    if (window.pywebview) {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.browse_folder) {
         const item = currentSettings.scan_paths && currentSettings.scan_paths[index];
         const currentPath = (item && item.path) ? item.path.trim() : '';
         const folder = await window.pywebview.api.browse_folder(currentPath);
-        if (folder) {
+        if (folder && currentSettings.scan_paths && currentSettings.scan_paths[index]) {
             currentSettings.scan_paths[index].path = folder;
-            const isOfficialDefault = item.id && (item.id.includes('official') || item.id.includes('streamed') || item.id.includes('community'));
+            const isOfficialDefault = item && item.id && (item.id.includes('official') || item.id.includes('streamed') || item.id.includes('community'));
             if (!isOfficialDefault) {
                 const folderName = folder.replace(/[/\\]+$/, '').split(/[/\\]/).pop() || 'Custom Scenery';
                 currentSettings.scan_paths[index].name = folderName;
             }
             renderSettingsPathsList();
+            await persistSettingsPathsOnly();
         }
     }
 }
 
-function removePathRow(index) {
+async function removePathRow(index) {
+    if (!currentSettings.scan_paths) return;
     currentSettings.scan_paths.splice(index, 1);
     renderSettingsPathsList();
+    await persistSettingsPathsOnly();
 }
 
 async function addCustomPathRow() {
     let selectedFolder = null;
-    if (window.pywebview && window.pywebview.api) {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.browse_folder) {
         let defaultDir = '';
         if (currentSettings.scan_paths && currentSettings.scan_paths.length > 0) {
             for (let i = currentSettings.scan_paths.length - 1; i >= 0; i--) {
@@ -19572,6 +19852,7 @@ async function addCustomPathRow() {
         enabled: true
     });
     renderSettingsPathsList();
+    await persistSettingsPathsOnly();
 
     const container = document.getElementById('settings-paths-list');
     if (container) {
@@ -19589,6 +19870,9 @@ async function addCustomPathRow() {
 
 async function saveSettings() {
     try {
+        // 1. Capture ALL live DOM inputs first (guarantees typed/pasted paths are never dropped)
+        syncScanPathsFromSettingsDOM();
+
         const autoScanEl = document.getElementById('cfg-auto-scan');
         if (autoScanEl) currentSettings.auto_scan_on_startup = autoScanEl.checked;
 
@@ -19600,9 +19884,6 @@ async function saveSettings() {
         const projSelect = document.getElementById('cfg-map-projection');
         if (projSelect) {
             currentSettings.map_projection = projSelect.value || '2d';
-            if (typeof setMapProjectionMode === 'function') {
-                setMapProjectionMode(currentSettings.map_projection, false);
-            }
         }
         const prevStartupRegion = currentSettings.camera_startup_region || 'world';
         const regSelect = document.getElementById('cfg-camera-region');
@@ -19627,32 +19908,22 @@ async function saveSettings() {
         const navStyleSelect = document.getElementById('cfg-nav-style');
         if (navStyleSelect) {
             currentSettings.navigation_style = navStyleSelect.value || 'classic';
-            if (typeof applyNavigationStyle === 'function') {
-                applyNavigationStyle(currentSettings.navigation_style);
-            }
         }
 
         const langSelect = document.getElementById('cfg-app-language');
         if (langSelect) {
             currentSettings.language = langSelect.value;
             window._settingsInitialLanguage = langSelect.value;
-            if (typeof setAppLanguage === 'function') {
-                setAppLanguage(langSelect.value);
-            }
         }
 
         const currSelect = document.getElementById('cfg-app-currency');
         if (currSelect) {
             currentSettings.currency = currSelect.value;
-            setCurrency(currSelect.value);
         }
 
         const tzSelect = document.getElementById('cfg-local-tz-offset');
         if (tzSelect) {
             currentSettings.local_tz_offset = tzSelect.value;
-            if (typeof setLocalTimezoneOffsetSetting === 'function') {
-                setLocalTimezoneOffsetSetting(tzSelect.value, false);
-            }
         }
 
         const chkIcao = document.getElementById('cfg-label-icao');
@@ -19665,9 +19936,7 @@ async function saveSettings() {
         const isExt = !!currentSettings.external_autofps;
         currentSettings.external_autofps = isExt;
         currentSettings.dynamic_lod_engine = isExt ? 'external_autofps' : 'smart_lod';
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.set_external_autofps) {
-            window.pywebview.api.set_external_autofps(isExt);
-        }
+
         const closeActionSelect = document.getElementById('cfg-close-action');
         if (closeActionSelect) {
             currentSettings.close_action = closeActionSelect.value;
@@ -19694,19 +19963,6 @@ async function saveSettings() {
         if (chkPrivacyTelem) {
             currentSettings.send_anonymous_telemetry = chkPrivacyTelem.checked;
         }
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_bug_reporter_privacy) {
-            window.pywebview.api.save_bug_reporter_privacy(JSON.stringify({
-                auto_send_crash_reports: currentSettings.auto_send_crash_reports !== false,
-                send_anonymous_telemetry: currentSettings.send_anonymous_telemetry !== false
-            })).catch(() => {});
-        }
-
-        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_smart_lod_config) {
-            window.pywebview.api.save_smart_lod_config(JSON.stringify({
-                "source": isExt ? 'external_autofps' : 'native',
-                "auto_kill_autofps": false
-            })).catch(() => {});
-        }
 
         const sbInput = document.getElementById('cfg-simbrief-id');
         if (sbInput) {
@@ -19725,58 +19981,111 @@ async function saveSettings() {
             currentSettings.pilot_callsign = rawPilotCallsign;
         }
 
-        // Only apply startup camera if startup region changed and auto pan/zoom are enabled
-        if (!currentRadialAirport && !selectedAirport && !isFlightPlanningMode && isCameraAutoPanEnabled() && isCameraAutoZoomEnabled() && currentSettings.camera_startup_region !== prevStartupRegion) {
-            applyStartupCameraSettings();
-        }
-
-        // Re-render map markers with updated label settings
-        airportMarkerCache.clear();
-        customDivIconCache.clear();
-        if (map && currentlyFilteredAirports && currentlyFilteredAirports.length > 0) {
-            renderAirportsOnMap(currentlyFilteredAirports);
-        }
-
-        if (isClassicNavMode()) {
-            const radialEl = document.getElementById('airport-radial-menu');
-            if (radialEl) {
-                radialEl.classList.add('hidden');
-                radialEl.style.display = 'none';
-            }
-            const filterEl = document.getElementById('filter-radial-menu');
-            if (filterEl) {
-                filterEl.classList.add('hidden');
-                filterEl.style.display = 'none';
-            }
-        } else {
-            const radialEl = document.getElementById('airport-radial-menu');
-            if (radialEl) {
-                radialEl.style.display = '';
-                radialEl.classList.remove('radial-only-core');
-            }
-            const filterEl = document.getElementById('filter-radial-menu');
-            if (filterEl) {
-                filterEl.style.display = '';
-            }
-            const targetAp = currentRadialAirport || currentClassicAirport || selectedAirport;
-            currentClassicAirport = null;
-            if (targetAp) {
-                const targetMarker = (typeof airportMarkerCache !== 'undefined' && airportMarkerCache.get(targetAp.icao)) || currentRadialMarker || null;
-                openAirportRadialMenu(targetAp, targetMarker);
-            }
-        }
-
+        // 2. Persist atomically to disk FIRST before any UI redraws or secondary RPCs
+        // (eliminates TOCTOU race where set_app_language / save_bug_reporter_privacy overwrote scan_paths)
         let saveRespObj = null;
         if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings) {
-            const rawSaveResp = await window.pywebview.api.save_settings(JSON.stringify(currentSettings));
+            const payloadToSave = Object.assign({}, currentSettings);
+            delete payloadToSave.sim_env;
+            const rawSaveResp = await window.pywebview.api.save_settings(JSON.stringify(payloadToSave));
             try {
                 saveRespObj = typeof rawSaveResp === 'string' ? JSON.parse(rawSaveResp) : rawSaveResp;
             } catch (_) { saveRespObj = null; }
+            if (saveRespObj && saveRespObj.status === 'error') {
+                throw new Error(saveRespObj.message || 'Backend failed to persist settings.json');
+            }
+            if (saveRespObj && saveRespObj.settings && typeof saveRespObj.settings === 'object') {
+                const prevSimEnv = currentSettings.sim_env;
+                Object.assign(currentSettings, saveRespObj.settings);
+                if (prevSimEnv) currentSettings.sim_env = prevSimEnv;
+            }
         } else if (hasPilotCallsignInp && typeof _saveCommunityProfilePayloadJS === 'function') {
             try {
                 const csHttpRes = await _saveCommunityProfilePayloadJS({ callsign: rawPilotCallsign, pilot_handle: rawPilotCallsign });
                 saveRespObj = { callsign_result: csHttpRes, leaderboard_profile: csHttpRes && csHttpRes.profile };
             } catch (_) {}
+        }
+
+        // 3. Apply live UI/engine side-effects cleanly after disk persistence has succeeded
+        try {
+            if (projSelect && typeof setMapProjectionMode === 'function') {
+                setMapProjectionMode(currentSettings.map_projection, false);
+            }
+        } catch (uiErr) { console.warn('[Settings] Projection sync warning:', uiErr); }
+        try {
+            if (navStyleSelect && typeof applyNavigationStyle === 'function') {
+                applyNavigationStyle(currentSettings.navigation_style);
+            }
+        } catch (uiErr) { console.warn('[Settings] Nav style sync warning:', uiErr); }
+        try {
+            if (langSelect && typeof setAppLanguage === 'function') {
+                setAppLanguage(langSelect.value);
+            }
+        } catch (uiErr) { console.warn('[Settings] Language sync warning:', uiErr); }
+        try {
+            if (currSelect && typeof setCurrency === 'function') {
+                setCurrency(currSelect.value);
+            }
+        } catch (uiErr) { console.warn('[Settings] Currency sync warning:', uiErr); }
+        try {
+            if (tzSelect && typeof setLocalTimezoneOffsetSetting === 'function') {
+                setLocalTimezoneOffsetSetting(tzSelect.value, false);
+            }
+        } catch (uiErr) { console.warn('[Settings] Timezone sync warning:', uiErr); }
+
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.set_external_autofps) {
+            window.pywebview.api.set_external_autofps(isExt).catch(() => {});
+        }
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_smart_lod_config) {
+            window.pywebview.api.save_smart_lod_config(JSON.stringify({
+                "source": isExt ? 'external_autofps' : 'native',
+                "auto_kill_autofps": false
+            })).catch(() => {});
+        }
+
+        try {
+            // Only apply startup camera if startup region changed and auto pan/zoom are enabled
+            if (!currentRadialAirport && !selectedAirport && !isFlightPlanningMode && isCameraAutoPanEnabled() && isCameraAutoZoomEnabled() && currentSettings.camera_startup_region !== prevStartupRegion) {
+                applyStartupCameraSettings();
+            }
+
+            // Re-render map markers with updated label settings
+            airportMarkerCache.clear();
+            customDivIconCache.clear();
+            if (map && currentlyFilteredAirports && currentlyFilteredAirports.length > 0) {
+                renderAirportsOnMap(currentlyFilteredAirports);
+            }
+
+            if (isClassicNavMode()) {
+                const radialEl = document.getElementById('airport-radial-menu');
+                if (radialEl) {
+                    radialEl.classList.add('hidden');
+                    radialEl.style.display = 'none';
+                }
+                const filterEl = document.getElementById('filter-radial-menu');
+                if (filterEl) {
+                    filterEl.classList.add('hidden');
+                    filterEl.style.display = 'none';
+                }
+            } else {
+                const radialEl = document.getElementById('airport-radial-menu');
+                if (radialEl) {
+                    radialEl.style.display = '';
+                    radialEl.classList.remove('radial-only-core');
+                }
+                const filterEl = document.getElementById('filter-radial-menu');
+                if (filterEl) {
+                    filterEl.style.display = '';
+                }
+                const targetAp = currentRadialAirport || currentClassicAirport || selectedAirport;
+                currentClassicAirport = null;
+                if (targetAp) {
+                    const targetMarker = (typeof airportMarkerCache !== 'undefined' && airportMarkerCache.get(targetAp.icao)) || currentRadialMarker || null;
+                    openAirportRadialMenu(targetAp, targetMarker);
+                }
+            }
+        } catch (uiErr) {
+            console.warn('[Settings] Map/UI refresh warning:', uiErr);
         }
 
         let callsignWarning = '';
@@ -44513,6 +44822,11 @@ async function refreshMsfsLaunchInfoUI() {
             if (res.gatefinder && typeof applyGateFinderBridgePayload === 'function') {
                 applyGateFinderBridgePayload(res.gatefinder);
             }
+            if (res.is_dual_sim && res.running_mismatch && res.running_sim && res.active_sim) {
+                if (typeof showDualSimSwitchToast === 'function') {
+                    showDualSimSwitchToast(String(res.running_sim), String(res.active_sim));
+                }
+            }
             syncHeaderAndClassicLoadoutUI();
             return res;
         }
@@ -47985,7 +48299,18 @@ const SCX_ARR_STEEP_APP_SET = new Set([
     'EGLC', 'LSZA', 'LFLJ', 'LFLB', 'LSGS', 'TFFJ', 'VNLK'
 ]);
 
-function getDispatchRoleAirportTagsJS(icao, role = 'ARR', chalInfo = null, apMeta = null) {
+function _normalizeRunwayIdentJS(rawRwy) {
+    let s = String(rawRwy || '').trim().toUpperCase();
+    if (!s) return '';
+    s = s.replace(/^(RUNWAY|RWY)\s*/i, '').replace(/\s+/g, '');
+    const m = s.match(/^(\d{1,2})([LCR]?)$/);
+    if (m) {
+        return `${m[1].padStart(2, '0')}${m[2]}`;
+    }
+    return s;
+}
+
+function getDispatchRoleAirportTagsJS(icao, role = 'ARR', chalInfo = null, apMeta = null, activeRunway = '') {
     const ic = String(icao || '').trim().toUpperCase();
     const normRole = String(role || 'ARR').trim().toUpperCase() === 'DEP' ? 'DEP' : 'ARR';
     if (!ic) return [];
@@ -48058,14 +48383,25 @@ function getDispatchRoleAirportTagsJS(icao, role = 'ARR', chalInfo = null, apMet
         });
     }
     if (chalInfo && chalInfo.tier) {
-        const isCatC = String(chalInfo.tier).toUpperCase() === 'CAT_C';
-        tags.push({
-            code: isCatC ? 'CAT_C_BRIEF' : 'CAT_B_TECH_APP',
-            role: 'ARR',
-            label: isCatC ? 'CAT C BRIEF' : 'CAT B / TECH APP',
-            tone: isCatC ? 'red' : 'amber',
-            tooltip: String(chalInfo.reason || (isCatC ? 'Special PIC qualification approach' : 'Technical / non-standard approach'))
-        });
+        const techRwys = Array.isArray(chalInfo.tech_runways)
+            ? chalInfo.tech_runways.map(_normalizeRunwayIdentJS).filter(Boolean)
+            : [];
+        const normRwy = _normalizeRunwayIdentJS(activeRunway);
+        // Runway-scoped challenging approaches ONLY show when the active/SimBrief or landed runway matches!
+        // E.g. LFRB Rwy 25L is a standard CAT III ILS -> omitted; Rwy 07R -> shown as CAT B / TECH APP (07R).
+        const rwyMatches = (techRwys.length === 0) || (Boolean(normRwy) && techRwys.includes(normRwy));
+        if (rwyMatches) {
+            const isCatC = String(chalInfo.tier).toUpperCase() === 'CAT_C';
+            const baseLbl = isCatC ? 'CAT C BRIEF' : 'CAT B / TECH APP';
+            const rwyLbl = (techRwys.length > 0 && normRwy) ? `${baseLbl} (${normRwy})` : baseLbl;
+            tags.push({
+                code: isCatC ? 'CAT_C_BRIEF' : 'CAT_B_TECH_APP',
+                role: 'ARR',
+                label: rwyLbl,
+                tone: isCatC ? 'red' : 'amber',
+                tooltip: String(chalInfo.reason || (isCatC ? 'Special PIC qualification approach' : 'Technical / non-standard approach'))
+            });
+        }
     }
     if (isShortRwy && tags.length < 2) {
         tags.push({
@@ -48144,7 +48480,7 @@ function _buildDispatchWxPhenomenaPillsJS(wx, side) {
     return pills.slice(0, 2);
 }
 
-function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo, alignRight = false, side = 'arr') {
+function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo, alignRight = false, side = 'arr', activeRunway = '') {
     const normSide = String(side || (alignRight ? 'arr' : 'dep')).toLowerCase() === 'dep' ? 'dep' : 'arr';
     const normRole = normSide === 'dep' ? 'DEP' : 'ARR';
     const pills = [];
@@ -48174,8 +48510,8 @@ function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo
         }
     }
 
-    // Strict Role-Aware Airport Tags (DEP gets ONLY DEP tags; ARR gets ONLY ARR tags | ZERO bonus spoilers!)
-    const roleTags = getDispatchRoleAirportTagsJS(icao, normRole, chalInfo, null);
+    // Strict Role-Aware Airport Tags (DEP gets ONLY DEP tags; ARR gets ONLY ARR tags | runway-aware when SimBrief/landed rwy known)
+    const roleTags = getDispatchRoleAirportTagsJS(icao, normRole, chalInfo, null, activeRunway);
     roleTags.forEach(rt => {
         const toneCls = rt.tone === 'red'
             ? 'bg-[#1E293B] text-[#F87171] border-[#334155]'
@@ -48774,7 +49110,9 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                 }
                 rot._lastSyncedActiveFlightLegIdx = actFltIdxSrv;
             }
-            if (rerender && window.isDispatchModeActive && window.dispatchActiveRotation) {
+            const dispWinEl = document.getElementById('float-win-dispatch');
+            const isDispWinVisible = Boolean(dispWinEl && !dispWinEl.classList.contains('hidden'));
+            if (rerender && (window.isDispatchModeActive || isDispWinVisible) && window.dispatchActiveRotation) {
                 if (typeof renderDispatchBoardingTray === 'function') {
                     renderDispatchBoardingTray({ fromPeriodicTick: Boolean(fromPeriodicTick) });
                 }
@@ -48817,6 +49155,15 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                 if (window.dispatchActivePopover === 'state3-simbrief' && typeof renderDispatchState3SimBriefPopover === 'function') {
                     renderDispatchState3SimBriefPopover();
                 }
+            }
+            const rotNowForDone = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
+            const isAllLegsCompletedNow = Boolean(
+                rotNowForDone
+                && typeof isCurrentRotationFullyCompletedJS === 'function'
+                && isCurrentRotationFullyCompletedJS(rotNowForDone, res)
+            );
+            if (isAllLegsCompletedNow && typeof autoCompleteAndResetDispatchRotationJS === 'function') {
+                autoCompleteAndResetDispatchRotationJS(res);
             }
             return res;
         }
@@ -48865,6 +49212,14 @@ function openPauseRotationModal(event) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const lc = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
     const lp = (lc && lc.live_punctuality && typeof lc.live_punctuality === 'object') ? lc.live_punctuality : null;
+    const alreadyPaused = Boolean(
+        (lc && (lc.on_break || lc.rotation_paused)) ||
+        (lp && (String(lp.status || '').toUpperCase() === 'PAUSED' || String(lp.status || '').toUpperCase() === 'ON_HOLD'))
+    );
+    if (alreadyPaused) {
+        triggerDispatchResumeTurnaroundUI(event);
+        return;
+    }
     const phaseU = String((lp && lp.phase) || '').toUpperCase();
     const isAirborne = Boolean((lc && lc.is_airborne_now) || phaseU === 'AIRBORNE');
 
@@ -48930,14 +49285,23 @@ async function confirmPauseRotationMode(mode) {
         const raw = await fn(cleanMode);
         const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
         if (res && res.status === 'ok') {
+            if (res.rotation && res.rotation.has_rotation) {
+                window.dispatchLiveClockState = Object.assign({ status: 'ok' }, res.rotation);
+                if (typeof renderDispatchBoardingTray === 'function') {
+                    renderDispatchBoardingTray();
+                }
+                if (typeof syncFloatingRotationWidgetUI === 'function') {
+                    syncFloatingRotationWidgetUI();
+                }
+            }
             await refreshDispatchLiveClockStateJS(true);
             if (typeof showToast === 'function') {
                 if (cleanMode === 'full_sim') {
-                    showToast('MSFS simulation & rotation timers paused - Zero delay penalty on resume', 'info', 4500);
+                    showToast('Flight & rotation paused - Click RESUME to continue with zero delay penalty', 'info', 4200);
                 } else if (cleanMode === 'save_end_duty') {
-                    showToast('Duty snapshot saved (aircraft, stand & fuel) - Ready to resume next session', 'success', 5000);
+                    showToast('Duty snapshot saved (aircraft, stand & fuel) - Ready to resume next session', 'success', 4800);
                 } else {
-                    showToast('Rotation timer paused (MSFS & GSX stay live) - Zero delay while paused', 'info', 4500);
+                    showToast('Rotation timer paused (MSFS & GSX stay live) - Zero delay while paused', 'info', 4200);
                 }
             }
         } else if (typeof showToast === 'function') {
@@ -48945,6 +49309,9 @@ async function confirmPauseRotationMode(mode) {
         }
     } catch (e) {
         console.warn('[DispatchClock] Pause rotation error:', e);
+        if (typeof showToast === 'function') {
+            showToast((e && e.message) ? `Pause error: ${e.message}` : 'Unable to pause rotation.', 'warning', 4500);
+        }
     }
 }
 window.confirmPauseRotationMode = confirmPauseRotationMode;
@@ -48968,6 +49335,15 @@ async function triggerDispatchResumeTurnaroundUI(event) {
             if (window.dispatchActiveRotation) {
                 window.dispatchActiveRotation._anchoredSchedule = null;
             }
+            if (res.rotation && res.rotation.has_rotation) {
+                window.dispatchLiveClockState = Object.assign({ status: 'ok' }, res.rotation);
+                if (typeof renderDispatchBoardingTray === 'function') {
+                    renderDispatchBoardingTray();
+                }
+                if (typeof syncFloatingRotationWidgetUI === 'function') {
+                    syncFloatingRotationWidgetUI();
+                }
+            }
             await refreshDispatchLiveClockStateJS(true);
             if (typeof showToast === 'function') {
                 const shiftTxt = (res.shifted_min && Number(res.shifted_min) > 0)
@@ -48980,6 +49356,9 @@ async function triggerDispatchResumeTurnaroundUI(event) {
         }
     } catch (e) {
         console.warn('[DispatchClock] Resume error:', e);
+        if (typeof showToast === 'function') {
+            showToast((e && e.message) ? `Resume error: ${e.message}` : 'Unable to resume rotation.', 'warning', 4500);
+        }
     }
 }
 window.triggerDispatchResumeTurnaroundUI = triggerDispatchResumeTurnaroundUI;
@@ -53954,11 +54333,13 @@ function _getDispatchAirportCategoryUpper(ap) {
 }
 
 function hasActiveDispatchRotationJS() {
-    return Boolean(
-        window.dispatchActiveRotation &&
-        Array.isArray(window.dispatchActiveRotation.legs) &&
-        window.dispatchActiveRotation.legs.length > 0
-    );
+    const rot = window.dispatchActiveRotation;
+    if (!rot || !Array.isArray(rot.legs) || rot.legs.length === 0) return false;
+    const liveClock = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
+    if (typeof isCurrentRotationFullyCompletedJS === 'function' && isCurrentRotationFullyCompletedJS(rot, liveClock)) {
+        return false;
+    }
+    return true;
 }
 
 function hasActiveSceneryIsolationSessionJS() {
@@ -60399,11 +60780,19 @@ function renderDispatchBoardingTray(renderOpts = null) {
             } else if (isLiveLeg) {
                 const dMin = Number(lPunct.delta_min || 0);
                 const stU = String(lPunct.status || '').toUpperCase();
-                const dTxt = (stU === 'ON_TIME') ? 'LIVE ON TIME' : (dMin > 0 ? `LIVE +${dMin}m` : `LIVE ${dMin}m`);
-                const dCls = (stU === 'DELAY')
-                    ? 'bg-[#1E293B] border-[#334155] text-[#F59E0B]'
-                    : (stU === 'EARLY' ? 'bg-[#1E293B] border-[#334155] text-[#38BDF8]' : 'bg-[#1E293B] border-[#334155] text-[#10B981]');
-                legStatusChip = `<span class="px-1.5 py-[1px] rounded-[3px] border font-mono text-[10.5px] font-extrabold ${dCls} shrink-0">${escapeHtml(dTxt)}</span>`;
+                const isLegPausedTab = Boolean(
+                    stU === 'PAUSED' || stU === 'ON_HOLD' ||
+                    (idx === actFlightIdx && liveClockSnap && (liveClockSnap.on_break || liveClockSnap.rotation_paused))
+                );
+                if (isLegPausedTab) {
+                    legStatusChip = `<span class="px-1.5 py-[1px] rounded-[3px] border border-[#D97706] bg-[#D97706] font-mono text-[10.5px] font-extrabold text-[#FFFFFF] shrink-0">PAUSED</span>`;
+                } else {
+                    const dTxt = (stU === 'ON_TIME') ? 'LIVE ON TIME' : (dMin > 0 ? `LIVE +${dMin}m` : `LIVE ${dMin}m`);
+                    const dCls = (stU === 'DELAY')
+                        ? 'bg-[#1E293B] border-[#334155] text-[#F59E0B]'
+                        : (stU === 'EARLY' ? 'bg-[#1E293B] border-[#334155] text-[#38BDF8]' : 'bg-[#1E293B] border-[#334155] text-[#10B981]');
+                    legStatusChip = `<span class="px-1.5 py-[1px] rounded-[3px] border font-mono text-[10.5px] font-extrabold ${dCls} shrink-0">${escapeHtml(dTxt)}</span>`;
+                }
             } else if (sEntry.simClockPending) {
                 legStatusChip = `<span class="font-mono text-[11px] font-bold text-[#FCD34D] shrink-0">SIM +30M</span>`;
             } else if (sEntry.depHhmm) {
@@ -60685,14 +61074,17 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const schedArrMinVal = _parseHhmmMinLocal(arrUtcHhmm);
     if (!isSimPending && actualInHhmm) {
         const inMinVal = _parseHhmmMinLocal(actualInHhmm);
-        const inDelta = _circMinDiffLocal(inMinVal, schedArrMinVal);
+        const srvInPunctDelta = (srvLegForTime && srvLegForTime.punctuality && Number.isFinite(Number(srvLegForTime.punctuality.delta_min)))
+            ? Number(srvLegForTime.punctuality.delta_min)
+            : null;
+        const inDelta = (srvInPunctDelta !== null) ? srvInPunctDelta : _circMinDiffLocal(inMinVal, schedArrMinVal);
         const inToneCls = (inDelta != null && inDelta > 15)
             ? 'text-[#F59E0B]'
             : ((inDelta != null && inDelta < -2) ? 'text-[#38BDF8]' : 'text-[#10B981]');
-        const inDeltaTxt = (inDelta == null) ? '' : (inDelta === 0 ? 'ON TIME' : `${inDelta > 0 ? '+' : ''}${inDelta}m`);
+        const inDeltaTxt = (inDelta == null) ? '' : (Math.abs(inDelta) === 0 ? 'ON TIME' : `${inDelta > 0 ? '+' : ''}${inDelta}m`);
         actualArrSubHtml = `
             <div id="dispatch-boarding-actual-arr-line"
-                 data-sx-tip="Actual gate arrival (IN) ${escapeHtml(actualInHhmm)}Z vs Scheduled STA ${escapeHtml(arrUtcHhmm)}Z"
+                 data-sx-tip="Actual gate arrival (IN) ${escapeHtml(actualInHhmm)}Z vs Effective STA ${escapeHtml((srvLegForTime && srvLegForTime.effective_sta_hhmm) || arrUtcHhmm)}Z"
                  class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold tabular-nums leading-none mt-0.5 select-none">
                 <span class="uppercase tracking-wider text-[#64748B]">IN</span>
                 <span class="${inToneCls}">${escapeHtml(actualInHhmm)}Z</span>
@@ -60701,14 +61093,19 @@ function renderDispatchBoardingTray(renderOpts = null) {
     } else if (!isSimPending && focusedIdx === activeFltIdxForArr && actualOutHhmm && livePunct && livePunct.est_gate_hhmm) {
         const estHhmm = String(livePunct.est_gate_hhmm).trim();
         const estMinVal = _parseHhmmMinLocal(estHhmm);
-        const estDelta = _circMinDiffLocal(estMinVal, schedArrMinVal);
+        const effStaHhmm = String((srvLegForTime && srvLegForTime.effective_sta_hhmm) || (livePunct && livePunct.effective_sta_hhmm) || arrUtcHhmm || '').trim();
+        const effStaMinVal = _parseHhmmMinLocal(effStaHhmm);
+        const authLiveDelta = (livePunct && livePunct.delta_min != null && Number.isFinite(Number(livePunct.delta_min)))
+            ? Number(livePunct.delta_min)
+            : _circMinDiffLocal(estMinVal, effStaMinVal != null ? effStaMinVal : schedArrMinVal);
+        const estDelta = authLiveDelta;
         const estToneCls = (estDelta != null && estDelta > 15)
             ? 'text-[#F59E0B]'
             : ((estDelta != null && estDelta < -2) ? 'text-[#38BDF8]' : 'text-[#10B981]');
-        const estDeltaTxt = (estDelta == null) ? '' : (estDelta === 0 ? 'ON TIME' : `${estDelta > 0 ? '+' : ''}${estDelta}m`);
+        const estDeltaTxt = (estDelta == null) ? '' : (Math.abs(estDelta) === 0 ? 'ON TIME' : `${estDelta > 0 ? '+' : ''}${estDelta}m`);
         actualArrSubHtml = `
             <div id="dispatch-boarding-actual-arr-line"
-                 data-sx-tip="Live estimated gate arrival ${escapeHtml(estHhmm)}Z vs Scheduled STA ${escapeHtml(arrUtcHhmm)}Z"
+                 data-sx-tip="Live estimated gate arrival ${escapeHtml(estHhmm)}Z vs Target STA ${escapeHtml(effStaHhmm || arrUtcHhmm)}Z"
                  class="inline-flex items-center gap-1.5 text-[11px] font-mono font-bold tabular-nums leading-none mt-0.5 select-none">
                 <span class="uppercase tracking-wider text-[#64748B]">EST</span>
                 <span class="${estToneCls}">${escapeHtml(estHhmm)}Z</span>
@@ -60834,8 +61231,20 @@ function renderDispatchBoardingTray(renderOpts = null) {
         : null;
     const depChalInfo = getChallengingAirportInfoJS(activeLeg.dep_icao, activeLeg.dep_challenging);
     const arrChalInfo = getChallengingAirportInfoJS(activeLeg.arr_icao, activeLeg.arr_challenging);
-    const depCondPillsHtml = buildDispatchAirportConditionPillsHtmlJS(activeLeg.dep_icao, depWx, depSolarPhase, depChalInfo, false, 'dep');
-    const arrCondPillsHtml = buildDispatchAirportConditionPillsHtmlJS(activeLeg.arr_icao, arrWx, arrSolarPhase, arrChalInfo, true, 'arr');
+    const focusedOfpForRwy = (typeof _resolveRotationLegOfpBriefingJS === 'function')
+        ? _resolveRotationLegOfpBriefingJS(rot, focusedIdx)
+        : null;
+    const focusedLiveLegObj = (liveClockState && Array.isArray(liveClockState.legs) && liveClockState.legs[focusedIdx])
+        ? liveClockState.legs[focusedIdx]
+        : null;
+    const resolvedArrRwy = String(
+        (focusedLiveLegObj && focusedLiveLegObj.foqa_result && focusedLiveLegObj.foqa_result.matched_runway_ident)
+        || (focusedOfpForRwy && focusedOfpForRwy.dest_rwy)
+        || activeLeg.dest_rwy
+        || ''
+    ).trim().toUpperCase();
+    const depCondPillsHtml = buildDispatchAirportConditionPillsHtmlJS(activeLeg.dep_icao, depWx, depSolarPhase, depChalInfo, false, 'dep', '');
+    const arrCondPillsHtml = buildDispatchAirportConditionPillsHtmlJS(activeLeg.arr_icao, arrWx, arrSolarPhase, arrChalInfo, true, 'arr', resolvedArrRwy);
 
     // 5A. Estimated Flight Points Centerpiece Pill & Structured Hover Breakdown (Batch 15A)
     const ptsEstimate = (typeof estimateDispatchRotationPointsJS === 'function')
@@ -60957,6 +61366,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
     }
     if (!window.__onDispatchStripPauseOrResumeClick) {
         window.__onDispatchStripPauseOrResumeClick = function (ev) {
+            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
             const lcNow = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
             const lpNow = (lcNow && lcNow.live_punctuality) ? lcNow.live_punctuality : null;
             const pausedNow = Boolean(
@@ -60965,6 +61375,13 @@ function renderDispatchBoardingTray(renderOpts = null) {
             );
             if (pausedNow) {
                 triggerDispatchResumeTurnaroundUI(ev);
+                return;
+            }
+            const phaseU = String((lpNow && lpNow.phase) || '').toUpperCase();
+            const isAirborneNow = Boolean((lcNow && lcNow.is_airborne_now) || phaseU === 'AIRBORNE');
+            if (isAirborneNow) {
+                // 17E: 1-click airborne Pause/Resume toggle (no intermediate single-option modal!)
+                confirmPauseRotationMode('full_sim');
             } else {
                 openPauseRotationModal(ev);
             }
@@ -61023,17 +61440,62 @@ function renderDispatchBoardingTray(renderOpts = null) {
             }
 
             let contextText = '';
+            let contextHtml = '';
+            const _fmtDurCompactUp = (minsVal) => {
+                const m = Math.max(0, Math.round(Number(minsVal) || 0));
+                if (m < 60) return `${m}M`;
+                const h = Math.floor(m / 60);
+                const r = m % 60;
+                return r > 0 ? `${h}H ${String(r).padStart(2, '0')}M` : `${h}H`;
+            };
             if (isFocusedLegCompleted) {
                 const oOut = focusedSrvOooi && (focusedSrvOooi.out_hhmm || focusedSrvOooi.actual_out_zulu);
                 const oIn = focusedSrvOooi && (focusedSrvOooi.in_hhmm || focusedSrvOooi.actual_in_zulu);
-                contextText = (oOut && oIn) ? `Actual OUT ${oOut}Z  IN ${oIn}Z` : `Leg ${focusedIdx + 1} Completed`;
+                contextText = (oOut && oIn) ? `ACTUAL OUT ${oOut}Z  IN ${oIn}Z` : `LEG ${focusedIdx + 1} COMPLETED`;
             } else if (isFocusedLegFuture) {
                 const fStdTxt = (focusedSrvLg && (focusedSrvLg.effective_std_hhmm || focusedSrvLg.scheduled_std_hhmm)) || (legSched && legSched.depHhmm) || '';
-                contextText = fStdTxt ? `Leg ${focusedIdx + 1} Scheduled ${fStdTxt}Z` : `Upcoming Leg ${focusedIdx + 1}`;
+                contextText = fStdTxt ? `LEG ${focusedIdx + 1} SCHED ${fStdTxt}Z` : `UPCOMING LEG ${focusedIdx + 1}`;
             } else if (isOnBreak) {
-                contextText = 'ROTATION PAUSED';
-            } else if (isSimLive && livePunct && livePunct.context_text) {
-                contextText = String(livePunct.context_text).replace(/\s*\|\s*/g, '  ');
+                const pModeStr = String((liveClockState && liveClockState.pause_mode) || (livePunct && livePunct.pause_mode) || '').toLowerCase();
+                if (pModeStr === 'full_sim') contextText = 'SIM FROZEN';
+                else if (pModeStr === 'save_end_duty') contextText = 'DUTY SAVED';
+                else contextText = 'TIMER HELD';
+                contextHtml = `<span class="text-[11px] font-mono font-bold uppercase tracking-wide text-[#FCD34D]">${escapeHtml(contextText)}</span>`;
+            } else if (isSimLive && livePunct) {
+                const lpPh = String(livePunct.phase || '').toUpperCase();
+                const remGateM = (livePunct.gate_remaining_min != null && Number.isFinite(Number(livePunct.gate_remaining_min)))
+                    ? Math.max(0, Math.round(Number(livePunct.gate_remaining_min)))
+                    : null;
+                const remNmV = (livePunct.remaining_nm != null && Number.isFinite(Number(livePunct.remaining_nm)))
+                    ? Math.round(Number(livePunct.remaining_nm))
+                    : null;
+                const valColorCls = (pStatus === 'DELAY')
+                    ? 'text-[#FBBF24]'
+                    : (pStatus === 'EARLY' ? 'text-[#38BDF8]' : 'text-[#34D399]');
+                if (lpPh === 'AIRBORNE' && remGateM !== null) {
+                    const durTok = _fmtDurCompactUp(remGateM);
+                    const nmTok = remNmV !== null ? `${remNmV} NM` : '';
+                    const etaTok = livePunct.est_gate_hhmm ? `${livePunct.est_gate_hhmm}Z` : '';
+                    contextText = `GATE IN ${durTok}${nmTok ? ` ${nmTok}` : ''}${etaTok ? ` (EST ${etaTok})` : ''}`;
+                    contextHtml = `<span class="text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">GATE IN</span>`
+                        + `<span class="text-[15px] font-mono font-black tabular-nums leading-none ${valColorCls}">${escapeHtml(durTok)}</span>`
+                        + (nmTok ? `<span class="px-1.5 py-[1px] rounded-[3px] bg-[#1E293B] text-[#CBD5E1] text-[10.5px] font-mono font-bold tabular-nums">${escapeHtml(nmTok)}</span>` : '')
+                        + (etaTok ? `<span class="text-[10.5px] font-mono font-semibold text-[#94A3B8] tabular-nums">${escapeHtml(etaTok)}</span>` : '');
+                } else if (lpPh === 'TAXI_IN' && remGateM !== null) {
+                    const durTok = `~${Math.max(1, remGateM)}M`;
+                    contextText = `TAXI TO GATE ${durTok}`;
+                    contextHtml = `<span class="text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">TAXI GATE</span>`
+                        + `<span class="text-[14px] font-mono font-black tabular-nums leading-none ${valColorCls}">${escapeHtml(durTok)}</span>`;
+                } else if ((lpPh === 'TURNAROUND' || lpPh === 'PREFLIGHT') && livePunct.active_prep_remaining_min != null && Number.isFinite(Number(livePunct.active_prep_remaining_min))) {
+                    const prepM = Math.round(Number(livePunct.active_prep_remaining_min));
+                    const pLbl = (lpPh === 'TURNAROUND') ? 'TURN' : 'PUSH';
+                    const pVal = prepM > 0 ? _fmtDurCompactUp(prepM) : (prepM === 0 ? 'DUE' : `+${_fmtDurCompactUp(Math.abs(prepM))}`);
+                    contextText = `${pLbl} ${pVal}`;
+                    contextHtml = `<span class="text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">${pLbl}</span>`
+                        + `<span class="text-[14px] font-mono font-black tabular-nums leading-none ${prepM < 0 ? 'text-[#FBBF24]' : valColorCls}">${escapeHtml(pVal)}</span>`;
+                } else if (livePunct.context_text) {
+                    contextText = String(livePunct.context_text).replace(/\s*\|\s*/g, '  ');
+                }
             } else if (isSimPending) {
                 contextText = 'SIM CLOCK (+30M)';
             } else if (legSched && legSched.depHhmm) {
@@ -61048,15 +61510,15 @@ function renderDispatchBoardingTray(renderOpts = null) {
                     || legs.every((_, i) => isDispatchRotationLegCompletedJS(i, liveClockState, rot))
                 )
             );
-            const showSyncBtn = Boolean(!allLegsCompleted && isFocusedLegActive && canSyncClockNow && liveMismatch && liveMismatch.can_sync_to_sim !== false);
+            const showSyncBtn = Boolean(!allLegsCompleted && isFocusedLegActive && !isOnBreak && canSyncClockNow && liveMismatch && liveMismatch.can_sync_to_sim !== false);
             const canReadyNow = Boolean(!allLegsCompleted && isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_ready_now !== false));
             const canPause = Boolean(!allLegsCompleted && isFocusedLegActive && !isOnBreak && (!liveClockState || liveClockState.can_pause !== false));
             const canResumeNow = Boolean(!allLegsCompleted && isFocusedLegActive && isOnBreak && (!liveClockState || liveClockState.can_resume !== false));
             const showPauseOrResume = Boolean(!allLegsCompleted && (canResumeNow || canPause));
             const showBack = Boolean(!allLegsCompleted && isFocusedLegReadOnly && actFlightIdx >= 0 && actFlightIdx < legs.length && !isDispatchRotationLegCompletedJS(actFlightIdx, liveClockState, rot));
             const hasPrimaryOpsBtn = Boolean(showSyncBtn || canReadyNow || showPauseOrResume || showBack);
-            // 15S: Show matching CANCEL button right next to PAUSE ROTATION whenever ops controls (or read-only leg view) are active
-            const showDiscard = Boolean(legs.length > 0 && (hasPrimaryOpsBtn || isFocusedLegReadOnly));
+            // 17E: Hide CANCEL while paused so there is ZERO ambiguity next to RESUME!
+            const showDiscard = Boolean(!isOnBreak && legs.length > 0 && (hasPrimaryOpsBtn || isFocusedLegReadOnly));
             const hasAnyOpsActionBtn = Boolean(hasPrimaryOpsBtn || showDiscard);
 
             const syncBtn = document.getElementById('dispatch-strip-sync-sim-btn');
@@ -61072,17 +61534,19 @@ function renderDispatchBoardingTray(renderOpts = null) {
             const pauseBtn = document.getElementById('dispatch-strip-pause-btn');
             if (pauseBtn) {
                 pauseBtn.classList.toggle('hidden', !showPauseOrResume);
-                const nextPauseTxt = isOnBreak ? 'RESUME ROTATION' : 'PAUSE ROTATION';
+                const nextPauseTxt = isOnBreak ? 'RESUME' : 'PAUSE';
                 if (pauseBtn.dataset.sxRawText !== nextPauseTxt) {
                     pauseBtn.dataset.sxRawText = nextPauseTxt;
                     pauseBtn.textContent = nextPauseTxt;
                 }
                 if (isOnBreak) {
-                    pauseBtn.className = 'h-[26px] px-2.5 rounded-[4px] bg-[#D97706] hover:bg-[#B45309] text-[#FFFFFF] border border-[#D97706] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
-                    pauseBtn.setAttribute('data-sx-tip', 'Resume rotation & compensate paused duration (zero delay penalty)');
+                    pauseBtn.className = 'h-[26px] px-3 rounded-[4px] bg-[#059669] hover:bg-[#047857] text-[#FFFFFF] border border-[#059669] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
+                    pauseBtn.setAttribute('data-sx-tip', 'Resume flight & rotation timers with zero delay penalty');
                 } else {
                     pauseBtn.className = 'h-[26px] px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white border border-[#334155] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
-                    pauseBtn.setAttribute('data-sx-tip', 'Pause rotation timers, freeze MSFS simulation, or save duty snapshot');
+                    pauseBtn.setAttribute('data-sx-tip', isActiveLegAirborneDesktop
+                        ? '1-click freeze MSFS & pause rotation timers (zero delay penalty on resume)'
+                        : 'Pause rotation timers, freeze MSFS simulation, or save duty snapshot');
                 }
             }
             const discBtn = document.getElementById('dispatch-strip-discard-btn');
@@ -61090,15 +61554,24 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 const isRouteIsoOps = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
                 const restoreBusyOps = Boolean(window._dispatchIsolationBusy || (typeof _isSceneryMutationInProgress !== 'undefined' && _isSceneryMutationInProgress));
                 const simLockedOps = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
+                const isAllLegsDoneOps = Boolean(typeof isCurrentRotationFullyCompletedJS === 'function' && isCurrentRotationFullyCompletedJS(rot, liveClockState));
                 const cancelOpsDisabled = Boolean(restoreBusyOps);
-                const cancelOpsTip = (isRouteIsoOps && simLockedOps)
-                    ? 'Cancel current rotation (isolated sceneries will auto-restore when MSFS closes)'
-                    : 'Cancel current rotation';
+                const cancelOpsLabel = isAllLegsDoneOps ? 'NEW ROTATION' : 'CANCEL';
+                const cancelOpsTip = isAllLegsDoneOps
+                    ? 'Rotation complete | all legs logged in Pilot Hub; start a new flight or rotation'
+                    : ((isRouteIsoOps && simLockedOps)
+                        ? 'Cancel current rotation (isolated sceneries will auto-restore when MSFS closes)'
+                        : 'Cancel current rotation');
                 discBtn.classList.toggle('hidden', !showDiscard);
                 discBtn.disabled = cancelOpsDisabled;
-                if (discBtn.dataset.sxRawText !== 'CANCEL') {
-                    discBtn.dataset.sxRawText = 'CANCEL';
-                    discBtn.textContent = 'CANCEL';
+                if (isAllLegsDoneOps) {
+                    discBtn.className = 'h-[26px] px-2.5 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-[#FFFFFF] border border-[#0284C7] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
+                } else {
+                    discBtn.className = 'sx-btn-caution h-[26px] px-2.5 rounded-[4px] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0';
+                }
+                if (discBtn.dataset.sxRawText !== cancelOpsLabel) {
+                    discBtn.dataset.sxRawText = cancelOpsLabel;
+                    discBtn.textContent = cancelOpsLabel;
                 }
                 discBtn.title = cancelOpsTip;
                 discBtn.setAttribute('data-sx-tip', cancelOpsTip);
@@ -61117,9 +61590,14 @@ function renderDispatchBoardingTray(renderOpts = null) {
 
             const ctxEl = document.getElementById('dispatch-strip-context-text');
             if (ctxEl) {
-                if (ctxEl.dataset.sxRawText !== contextText) {
-                    ctxEl.dataset.sxRawText = contextText;
-                    ctxEl.textContent = contextText;
+                const ctxSig = contextHtml ? `H:${contextHtml}` : `T:${contextText}`;
+                if (ctxEl.dataset.sxRawText !== ctxSig) {
+                    ctxEl.dataset.sxRawText = ctxSig;
+                    if (contextHtml) {
+                        ctxEl.innerHTML = contextHtml;
+                    } else {
+                        ctxEl.textContent = contextText;
+                    }
                     ctxEl.setAttribute('title', contextText);
                 }
             }
@@ -61171,9 +61649,24 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 const isRerollLock = isDispatchRerollLockedJS();
                 if (durSelH) durSelH.classList.toggle('hidden', isRerollLock);
                 if (clearBtnH) {
+                    const isAllLegsDoneTop = Boolean(typeof isCurrentRotationFullyCompletedJS === 'function' && isCurrentRotationFullyCompletedJS(rot, liveClockState));
                     const showTopCancel = Boolean(legs.length > 0);
                     clearBtnH.classList.toggle('hidden', !showTopCancel);
                     clearBtnH.classList.toggle('inline-flex', showTopCancel);
+                    const topLbl = isAllLegsDoneTop ? 'NEW ROTATION' : 'CANCEL';
+                    if (clearBtnH.dataset.sxRawText !== topLbl) {
+                        clearBtnH.dataset.sxRawText = topLbl;
+                        clearBtnH.textContent = topLbl;
+                    }
+                    if (isAllLegsDoneTop) {
+                        clearBtnH.className = 'h-[28px] px-3 rounded-[4px] bg-[#0284C7] hover:bg-[#0369A1] text-[#FFFFFF] border border-[#0284C7] font-mono text-[11px] font-extrabold uppercase cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center';
+                        clearBtnH.title = 'Rotation complete | start a new flight or rotation';
+                        clearBtnH.setAttribute('data-sx-tip', 'Rotation complete | start a new flight or rotation');
+                    } else {
+                        clearBtnH.className = 'sx-dispatch-clear-btn sx-btn-caution';
+                        clearBtnH.title = 'Cancel current rotation';
+                        clearBtnH.setAttribute('data-sx-tip', 'Cancel current rotation');
+                    }
                 }
             }
             if (typeof updateDispatchState3RerollButtonUI === 'function') {
@@ -65643,6 +66136,19 @@ function clearMiniWidgetLastLegGradeStateJS() {
 }
 window.clearMiniWidgetLastLegGradeStateJS = clearMiniWidgetLastLegGradeStateJS;
 
+function isCurrentRotationFullyCompletedJS(rot, liveClockState = null) {
+    if (!rot || !Array.isArray(rot.legs) || rot.legs.length === 0) return false;
+    const liveMatches = _isLiveClockMatchingRotationJS(rot, liveClockState);
+    const effLive = liveMatches ? liveClockState : null;
+    const dutySum = (effLive && effLive.duty_summary && typeof effLive.duty_summary === 'object') ? effLive.duty_summary : null;
+    if (dutySum && String(dutySum.duty_status || '').toUpperCase() === 'COMPLETE') {
+        return true;
+    }
+    const completedLegs = _countCurrentRotationCompletedLegsJS(rot, effLive);
+    return completedLegs >= rot.legs.length;
+}
+window.isCurrentRotationFullyCompletedJS = isCurrentRotationFullyCompletedJS;
+
 function openCancelRotationConfirmModal(event = null) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const isRouteIso = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
@@ -65659,6 +66165,11 @@ function openCancelRotationConfirmModal(event = null) {
     const liveClockState = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
     const totalLegs = rot.legs.length;
     const completedLegs = _countCurrentRotationCompletedLegsJS(rot, liveClockState);
+    // Completed rotations are NEVER "cancelled": clear directly back to fresh Dispatch without showing CANCEL ROTATION modal
+    if (isCurrentRotationFullyCompletedJS(rot, liveClockState) || completedLegs >= totalLegs) {
+        confirmCancelRotationModalJS();
+        return;
+    }
     const chainIcaos = [rot.legs[0].dep_icao, ...rot.legs.map(l => l.arr_icao)]
         .map(x => String(x || '').trim().toUpperCase())
         .filter(Boolean);
@@ -65861,6 +66372,129 @@ async function confirmCancelRotationModalJS(event = null) {
 }
 window.confirmCancelRotationModalJS = confirmCancelRotationModalJS;
 
+window._lastAutoCompletedRotationKey = window._lastAutoCompletedRotationKey || '';
+async function autoCompleteAndResetDispatchRotationJS(liveSnap = null) {
+    const rot = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
+    if (!rot || !Array.isArray(rot.legs) || rot.legs.length === 0) return false;
+    const totLegs = rot.legs.length;
+    const rotKey = String(
+        (liveSnap && liveSnap.rotation_id)
+        || rot._rotationId
+        || rot.rotation_id
+        || rot.legs.map(l => `${l.dep_icao || ''}-${l.arr_icao || ''}`).join('|')
+    );
+    if (rotKey && window._lastAutoCompletedRotationKey === rotKey) return false;
+    window._lastAutoCompletedRotationKey = rotKey;
+
+    if (liveSnap && typeof _checkAndCelebrateNewBadgesFromPayloadJS === 'function') {
+        try { _checkAndCelebrateNewBadgesFromPayloadJS(liveSnap, false); } catch (_) {}
+    }
+    if (window.logbookState) {
+        window.logbookState.analyticsData = null;
+        window.logbookState.communityData = null;
+    }
+    if (typeof refreshLogbookCountBadge === 'function') {
+        try { refreshLogbookCountBadge(true); } catch (_) {}
+    }
+    if (typeof clearDispatchSelectionPersistenceJS === 'function') {
+        clearDispatchSelectionPersistenceJS();
+    }
+
+    // Restore route isolation automatically when MSFS is closed (when MSFS is running, deferred auto-restore handles it on sim exit)
+    const isRouteIso = Boolean(typeof isFlightCorridorOptimized !== 'undefined' && isFlightCorridorOptimized);
+    const simLocked = Boolean(typeof isLoadoutSimRunningLocked !== 'undefined' && isLoadoutSimRunningLocked);
+    if (isRouteIso && !simLocked) {
+        try {
+            if (typeof ensureCleanUnisolatedStateIfNeeded === 'function') {
+                ensureCleanUnisolatedStateIfNeeded('rotation_complete', { silentToast: true, skipTrayRender: true, skipMapRefresh: true });
+                if (window._autoRestoreInFlightPromise) {
+                    await window._autoRestoreInFlightPromise;
+                }
+            } else if (typeof restoreDispatchRouteIsolationJS === 'function') {
+                await restoreDispatchRouteIsolationJS();
+            }
+        } catch (e) {
+            console.warn('[DispatchComplete] Isolation auto-restore notice:', e);
+        }
+    }
+
+    // Clear ALL desktop rotation state, route arcs, ALT badges, floating pill & map airport locks immediately
+    if (typeof closeCancelRotationConfirmModal === 'function') closeCancelRotationConfirmModal();
+    if (typeof closePauseRotationModal === 'function') closePauseRotationModal();
+    if (typeof closeDispatchPopovers === 'function') closeDispatchPopovers();
+    _resetFloatingRotationClearArm();
+    clearMiniWidgetLastLegGradeStateJS();
+
+    window.dispatchActiveRotation = null;
+    window.currentDispatchedRotation = null;
+    window.dispatchLiveClockState = null;
+    window._dispatchLiveClockState = null;
+    window.dispatchAddingNextLeg = false;
+    window.dispatchFocusedLegIdx = 0;
+    window._previewedDispatchLegs = null;
+    window._activeDispatchRotationIcaos = null;
+    window._activeDispatchRotationAirports = null;
+    window._activeDispatchSelectedLegIndex = -1;
+    window._lastDispatchMapRouteStyleSig = '';
+    window._dispatchOriginRouteArcs = [];
+    window._dispatchRawHubArcs = [];
+    window._dispatchForcedVisibleIcaos = new Set();
+    if (typeof optimizerOrigin !== 'undefined') optimizerOrigin = null;
+    if (typeof optimizerDest !== 'undefined') optimizerDest = null;
+    if (typeof flightCorridorArrivalAirport !== 'undefined') flightCorridorArrivalAirport = null;
+
+    if (window.globalDispatchFilters) {
+        window.globalDispatchFilters.dep_icao = '';
+        window.globalDispatchFilters.arr_icao = '';
+    }
+    window._dispatchHubSearchResolvedFor = '';
+    window.globalDispatchHubAirlines = [];
+    window.globalDispatchAvailableAirlines = [];
+
+    const depInp = document.getElementById('dispatch-dep-icao-input');
+    const arrInp = document.getElementById('dispatch-arr-icao-input');
+    if (depInp) depInp.value = '';
+    if (arrInp) arrInp.value = '';
+
+    if (typeof activeRouteLinesGroup !== 'undefined' && activeRouteLinesGroup) {
+        activeRouteLinesGroup.clearLayers();
+    }
+    if (window.dispatchRouteLinesGroup) {
+        window.dispatchRouteLinesGroup.clearLayers();
+    }
+    if (typeof flightCorridorLayerGroup !== 'undefined' && flightCorridorLayerGroup && !(typeof isFlightPlanningMode !== 'undefined' && isFlightPlanningMode)) {
+        try { flightCorridorLayerGroup.clearLayers(); } catch (_) {}
+    }
+    if (typeof resetDispatchMapRouteModeStateJS === 'function') {
+        resetDispatchMapRouteModeStateJS();
+    }
+    if (typeof syncActiveDispatchBridgeBannerUI === 'function') syncActiveDispatchBridgeBannerUI();
+    if (typeof syncDispatchFilterButtonsUI === 'function') syncDispatchFilterButtonsUI();
+    if (typeof syncDispatchHudStateUI === 'function') syncDispatchHudStateUI();
+    if (typeof syncHeaderAndClassicLoadoutUI === 'function') syncHeaderAndClassicLoadoutUI();
+    if (typeof syncFloatingRotationWidgetUI === 'function') syncFloatingRotationWidgetUI();
+    if (typeof syncMapRotationLockStateJS === 'function') syncMapRotationLockStateJS();
+
+    if (window.isDispatchModeActive && typeof syncDispatchIsolatedMapState === 'function') {
+        syncDispatchIsolatedMapState(false);
+        if (typeof runGlobalDispatchSearch === 'function') runGlobalDispatchSearch(false);
+    } else if (typeof filterAirports === 'function') {
+        filterAirports();
+    }
+    if (window.globeEngine && typeof window.globeEngine.requestRender === 'function') {
+        window.globeEngine.requestRender();
+    }
+    if (typeof refreshLogbookData === 'function') {
+        try { refreshLogbookData(true); } catch (_) {}
+    }
+    if (typeof showToast === 'function') {
+        const legWord = totLegs === 1 ? 'leg' : 'legs';
+        showToast(`Rotation complete (${totLegs}/${totLegs} ${legWord} logged in Pilot Hub) | Map unlocked & ready for your next flight`, 'success', 5000);
+    }
+    return true;
+}
+window.autoCompleteAndResetDispatchRotationJS = autoCompleteAndResetDispatchRotationJS;
+
 if (typeof document !== 'undefined' && !window._scxCancelRotationEscBound) {
     window._scxCancelRotationEscBound = true;
     document.addEventListener('keydown', (ev) => {
@@ -65900,6 +66534,15 @@ function syncFloatingRotationWidgetUI() {
     const liveClockState = liveMatchesRot ? rawLiveClockState : null;
     const liveLegs = (liveClockState && Array.isArray(liveClockState.legs)) ? liveClockState.legs : [];
     const completedLegsCount = _countCurrentRotationCompletedLegsJS(rot, liveClockState);
+    // Once all legs of the rotation are complete (e.g. 3/3 COMPLETE), permanently hide the floating pill!
+    if (isCurrentRotationFullyCompletedJS(rot, liveClockState) || completedLegsCount >= legs.length) {
+        _resetFloatingRotationClearArm();
+        widgetEl.classList.add('hidden');
+        if (typeof closeCancelRotationConfirmModal === 'function') {
+            closeCancelRotationConfirmModal();
+        }
+        return;
+    }
     const srvActIdx = (liveClockState && Number.isFinite(Number(liveClockState.active_flight_leg_index)))
         ? Number(liveClockState.active_flight_leg_index)
         : (Number.isFinite(Number(window.dispatchFocusedLegIdx)) ? Number(window.dispatchFocusedLegIdx) : 0);
@@ -66055,7 +66698,8 @@ function syncFloatingRotationWidgetUI() {
     if (isDutyCompleteWd) {
         statusText = `DUTY ${dutySumWd.completed_legs || legs.length}/${dutySumWd.planned_legs || legs.length} LEGS`;
     } else if (isOnBreak) {
-        statusText = (livePunct && livePunct.context_text) ? String(livePunct.context_text).toUpperCase() : 'ROTATION PAUSED';
+        const pmWd = String((liveClockState && liveClockState.pause_mode) || (livePunct && livePunct.pause_mode) || '').toLowerCase();
+        statusText = (pmWd === 'full_sim') ? 'SIM FROZEN' : ((pmWd === 'save_end_duty') ? 'DUTY SAVED' : 'TIMER HELD');
     } else if (isSimLive && livePunct && livePunct.context_text) {
         statusText = String(livePunct.context_text).replace(/\s*[\u00B7\u2022]\s*/g, ' ').toUpperCase();
     } else if (rot._anchoredSchedule && rot._anchoredSchedule.simClockPending) {
@@ -66360,51 +67004,34 @@ function syncFloatingRotationWidgetProgressUI(progressPctOverride = null) {
     const fillEl = document.getElementById('scx-float-rot-progress-fill');
     const pctEl = document.getElementById('scx-float-rot-progress-pct');
     const row2El = document.getElementById('scx-float-rot-row2');
-    if (!trackEl || !fillEl) return;
+    // Always keep bottom accent bar hidden for clean Flat Matte framing
+    if (trackEl) trackEl.classList.add('hidden');
+    if (fillEl) fillEl.style.width = '0%';
+    if (row2El) row2El.classList.add('rounded-b-[7px]');
 
     const rot = window.dispatchActiveRotation || window.currentDispatchedRotation || null;
     const liveClock = window.dispatchLiveClockState || window._dispatchLiveClockState || null;
     if (!rot || !Array.isArray(rot.legs) || rot.legs.length === 0) {
-        trackEl.classList.add('hidden');
         if (pctEl) pctEl.classList.add('hidden');
-        if (row2El) row2El.classList.add('rounded-b-[7px]');
         return;
     }
 
-    const dutySum = (liveClock && liveClock.duty_summary && typeof liveClock.duty_summary === 'object') ? liveClock.duty_summary : null;
-    const isDutyDone = Boolean(dutySum && String(dutySum.duty_status || '').toUpperCase() === 'COMPLETE');
     const actIdx = (liveClock && Number.isFinite(Number(liveClock.active_flight_leg_index)))
         ? Math.max(0, Math.min(rot.legs.length - 1, Math.trunc(Number(liveClock.active_flight_leg_index))))
         : 0;
     const st = resolveViewedDispatchLegProgressStateJS(rot, actIdx, liveClock, progressPctOverride);
 
-    if (isDutyDone || st.mode === 'COMPLETED') {
-        trackEl.classList.remove('hidden');
-        fillEl.style.width = '100%';
-        fillEl.style.backgroundColor = '#10B981';
-        if (pctEl) {
-            pctEl.textContent = '100%';
-            pctEl.classList.remove('hidden');
-        }
-        if (row2El) row2El.classList.remove('rounded-b-[7px]');
-    } else if (st.mode === 'LIVE') {
+    if (st.mode === 'LIVE') {
         const pctRound = Math.round(st.pct);
-        trackEl.classList.remove('hidden');
-        fillEl.style.width = `${Number(st.pct.toFixed(1))}%`;
-        fillEl.style.backgroundColor = '#3B82F6';
         if (pctEl) {
             pctEl.textContent = `${pctRound}%`;
             pctEl.classList.remove('hidden');
         }
-        if (row2El) row2El.classList.remove('rounded-b-[7px]');
     } else {
-        trackEl.classList.add('hidden');
-        fillEl.style.width = '0%';
         if (pctEl) {
             pctEl.textContent = '';
             pctEl.classList.add('hidden');
         }
-        if (row2El) row2El.classList.add('rounded-b-[7px]');
     }
 }
 
@@ -66414,20 +67041,32 @@ function updateLiveAircraftTelemetryJS(telemetryPayload) {
         ? telemetryPayload.dispatch_rotation
         : null;
     if (rotSnap) {
-        window.dispatchLiveClockState = rotSnap;
-        if (rotSnap.active_leg_navlog && Array.isArray(rotSnap.active_leg_navlog.waypoints) && rotSnap.active_leg_navlog.waypoints.length >= 2) {
-            window._scxActiveLegNavlog = rotSnap.active_leg_navlog;
-        } else if (rotSnap.active_leg_navlog === null) {
-            window._scxActiveLegNavlog = null;
-        }
-        if (typeof syncDesktopEfbReimportBannerUI === 'function') {
-            syncDesktopEfbReimportBannerUI(rotSnap);
-        }
-        if (typeof evaluateAutoMapRouteModeJS === 'function') {
-            evaluateAutoMapRouteModeJS({ fitBounds: false });
-        }
-        if (typeof refreshDispatchMapRouteStylingJS === 'function') {
-            refreshDispatchMapRouteStylingJS(false);
+        const snapTot = Number(rotSnap.total_legs || (Array.isArray(rotSnap.legs) ? rotSnap.legs.length : 0) || 0);
+        const snapComp = Number(rotSnap.completed_legs_count || 0);
+        const snapDutyDone = Boolean(rotSnap.duty_summary && String(rotSnap.duty_summary.duty_status || '').toUpperCase() === 'COMPLETE');
+        const snapAllDone = Boolean(snapTot > 0 && (snapDutyDone || snapComp >= snapTot));
+        if (snapAllDone) {
+            if (window.dispatchActiveRotation || window.currentDispatchedRotation) {
+                if (typeof autoCompleteAndResetDispatchRotationJS === 'function') {
+                    autoCompleteAndResetDispatchRotationJS(rotSnap);
+                }
+            }
+        } else {
+            window.dispatchLiveClockState = rotSnap;
+            if (rotSnap.active_leg_navlog && Array.isArray(rotSnap.active_leg_navlog.waypoints) && rotSnap.active_leg_navlog.waypoints.length >= 2) {
+                window._scxActiveLegNavlog = rotSnap.active_leg_navlog;
+            } else if (rotSnap.active_leg_navlog === null) {
+                window._scxActiveLegNavlog = null;
+            }
+            if (typeof syncDesktopEfbReimportBannerUI === 'function') {
+                syncDesktopEfbReimportBannerUI(rotSnap);
+            }
+            if (typeof evaluateAutoMapRouteModeJS === 'function') {
+                evaluateAutoMapRouteModeJS({ fitBounds: false });
+            }
+            if (typeof refreshDispatchMapRouteStylingJS === 'function') {
+                refreshDispatchMapRouteStylingJS(false);
+            }
         }
     }
 
@@ -68082,7 +68721,18 @@ async function launchGateFinderBridge(event) {
 }
 
 async function browseGateFinderExeFromSettings() {
-    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.browse_gatefinder_exe) return;
+    if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.browse_gatefinder_exe !== 'function') {
+        if (typeof showToast === 'function') {
+            showToast('File browser is only available in the SceneryX desktop app.', 'warning');
+        }
+        return;
+    }
+    const browseBtn = document.getElementById('cfg-gatefinder-browse-btn');
+    if (browseBtn && browseBtn.dataset.busy === '1') return;
+    if (browseBtn) {
+        browseBtn.dataset.busy = '1';
+        browseBtn.disabled = true;
+    }
     try {
         const raw = await window.pywebview.api.browse_gatefinder_exe();
         const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -68090,6 +68740,12 @@ async function browseGateFinderExeFromSettings() {
         if (res.status === 'invalid') {
             if (typeof showToast === 'function') {
                 showToast(res.message || 'Please select a valid GateFinder.exe executable.', 'error');
+            }
+            return;
+        }
+        if (res.status === 'error') {
+            if (typeof showToast === 'function') {
+                showToast(res.message || 'Could not open GateFinder file browser.', 'error');
             }
             return;
         }
@@ -68104,6 +68760,14 @@ async function browseGateFinderExeFromSettings() {
         }
     } catch (e) {
         console.error('[GateFinder Bridge] Browse error:', e);
+        if (typeof showToast === 'function') {
+            showToast('Could not open GateFinder file browser: ' + (e.message || String(e)), 'error');
+        }
+    } finally {
+        if (browseBtn) {
+            browseBtn.dataset.busy = '0';
+            browseBtn.disabled = false;
+        }
     }
 }
 

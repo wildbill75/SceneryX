@@ -2302,11 +2302,11 @@ if (typeof checkAutoload === "function") {
         };
         xhr.onerror = function () {
             isPauseActionInFlight = false;
-            if (btn) btn.textContent = "PAUSE ROTATION";
+            if (btn) btn.textContent = "PAUSE";
         };
         xhr.ontimeout = function () {
             isPauseActionInFlight = false;
-            if (btn) btn.textContent = "PAUSE ROTATION";
+            if (btn) btn.textContent = "PAUSE";
         };
         xhr.send(JSON.stringify({ mode: cleanMode }));
     };
@@ -2340,11 +2340,11 @@ if (typeof checkAutoload === "function") {
         };
         xhr.onerror = function () {
             isPauseActionInFlight = false;
-            if (btn) btn.textContent = "RESUME ROTATION";
+            if (btn) btn.textContent = "RESUME";
         };
         xhr.ontimeout = function () {
             isPauseActionInFlight = false;
-            if (btn) btn.textContent = "RESUME ROTATION";
+            if (btn) btn.textContent = "RESUME";
         };
         xhr.send("{}");
     };
@@ -2363,6 +2363,13 @@ if (typeof checkAutoload === "function") {
         let isPausedNow = Boolean(rot.on_break || rot.rotation_paused || stU === "PAUSED" || stU === "ON_HOLD");
         if (isPausedNow) {
             window.onDispatchResumeClick(e);
+            return;
+        }
+        let phU = String(lp.phase || "").toUpperCase();
+        let isAirNow = Boolean(rot.is_airborne_now || phU === "AIRBORNE");
+        if (isAirNow) {
+            // 17E: 1-click airborne Pause/Resume toggle (no intermediate modal!)
+            window.onConfirmPanelPauseMode("full_sim", e);
         } else {
             syncPanelPauseModalVisibility(!isPanelPauseModalOpen);
         }
@@ -3227,6 +3234,9 @@ if (typeof checkAutoload === "function") {
                         } else {
                             statusHtml = SCX_SVG_CHECK_SM + escapeHtmlSafe(dmLbl);
                         }
+                    } else if (isActLeg && isOnBreakNow) {
+                        statusCls += " is-paused";
+                        statusHtml = "PAUSED";
                     } else if (isActLeg && (curPhaseUp === "AIRBORNE" || curPhaseUp === "TAXI_OUT" || curPhaseUp === "TAXI_IN")) {
                         statusCls += " is-live";
                         statusHtml = '<span class="rot-live-dot"></span>LIVE';
@@ -3368,11 +3378,33 @@ if (typeof checkAutoload === "function") {
         let heroCdEl = document.getElementById("dispatch-hero-countdown");
         if (heroCdEl) {
             let safePhase = sanitizeCoherentText(cardPhaseText);
-            let mNm = safePhase.match(/^(.+?)\s*\((\d+\s*NM)\)$/i);
-            if (mNm) {
-                heroCdEl.innerHTML = '<span>' + escapeHtmlSafe(mNm[1].trim()) + '</span><span class="alh-phase-nm">' + escapeHtmlSafe(mNm[2].trim().toUpperCase()) + '</span>';
+            if (isViewingActiveLeg && isOnBreakNow) {
+                let pmStr = String(rot.pause_mode || (lpObj && lpObj.pause_mode) || "").toLowerCase();
+                let modeSub = (pmStr === "full_sim") ? "SIM FROZEN" : ((pmStr === "save_end_duty") ? "DUTY SAVED" : "TIMER HELD");
+                heroCdEl.innerHTML = '<span class="alh-cd-label">STATUS</span><span class="alh-cd-value">' + escapeHtmlSafe(modeSub) + '</span>';
             } else {
-                heroCdEl.textContent = safePhase;
+                let nmBadgeHtml = "";
+                let corePhase = safePhase;
+                let mNm = safePhase.match(/^(.+?)\s*\((\d+\s*NM)\)$/i);
+                if (mNm) {
+                    corePhase = mNm[1].trim();
+                    nmBadgeHtml = '<span class="alh-phase-nm">' + escapeHtmlSafe(mNm[2].trim().toUpperCase()) + '</span>';
+                }
+                let mGate = corePhase.match(/^(GATE IN|PUSHBACK IN|TAXI TO GATE)\s+(.+)$/i);
+                let mTurn = corePhase.match(/^TURNAROUND\s*[-:]?\s*(.+?)\s*(LEFT)?$/i);
+                let mOver = corePhase.match(/^(PUSHBACK|TURNAROUND)\s+OVERDUE\s+(.+)$/i);
+                let mSched = corePhase.match(/^(TARGET PUSHBACK|SCHEDULED)\s+(.+)$/i);
+                if (mGate) {
+                    heroCdEl.innerHTML = '<span class="alh-cd-label">' + escapeHtmlSafe(mGate[1].toUpperCase()) + '</span><span class="alh-cd-value">' + escapeHtmlSafe(mGate[2].replace(/[()]/g, "").trim().toUpperCase()) + '</span>' + nmBadgeHtml;
+                } else if (mOver) {
+                    heroCdEl.innerHTML = '<span class="alh-cd-label">' + escapeHtmlSafe(mOver[1].toUpperCase() + ' OVERDUE') + '</span><span class="alh-cd-value">' + escapeHtmlSafe(mOver[2].trim().toUpperCase()) + '</span>' + nmBadgeHtml;
+                } else if (mTurn) {
+                    heroCdEl.innerHTML = '<span class="alh-cd-label">TURNAROUND</span><span class="alh-cd-value">' + escapeHtmlSafe(mTurn[1].trim().toUpperCase()) + '</span>' + nmBadgeHtml;
+                } else if (mSched) {
+                    heroCdEl.innerHTML = '<span class="alh-cd-label">' + escapeHtmlSafe(mSched[1].toUpperCase()) + '</span><span class="alh-cd-value">' + escapeHtmlSafe(mSched[2].trim().toUpperCase()) + '</span>' + nmBadgeHtml;
+                } else {
+                    heroCdEl.innerHTML = '<span class="alh-cd-value">' + escapeHtmlSafe(corePhase.toUpperCase()) + '</span>' + nmBadgeHtml;
+                }
             }
         }
 
@@ -3434,15 +3466,15 @@ if (typeof checkAutoload === "function") {
                 if (pauseBtnEl.className !== "dispatch-vr-pause-btn is-paused") {
                     pauseBtnEl.className = "dispatch-vr-pause-btn is-paused";
                 }
-                if (!isPauseActionInFlight && pauseBtnEl.textContent !== "RESUME ROTATION") {
-                    pauseBtnEl.textContent = "RESUME ROTATION";
+                if (!isPauseActionInFlight && pauseBtnEl.textContent !== "RESUME") {
+                    pauseBtnEl.textContent = "RESUME";
                 }
             } else {
                 if (pauseBtnEl.className !== "dispatch-vr-pause-btn") {
                     pauseBtnEl.className = "dispatch-vr-pause-btn";
                 }
-                if (!isPauseActionInFlight && pauseBtnEl.textContent !== "PAUSE ROTATION") {
-                    pauseBtnEl.textContent = "PAUSE ROTATION";
+                if (!isPauseActionInFlight && pauseBtnEl.textContent !== "PAUSE") {
+                    pauseBtnEl.textContent = "PAUSE";
                 }
             }
         }

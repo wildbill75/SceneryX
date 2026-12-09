@@ -77,38 +77,41 @@
                         <!-- TIER 2: CENTERED HERO ACTIVE / INSPECTED LEG FLIGHT HEADER CARD -->
                         <div class="active-leg-hero-card is-standby" id="dispatch-vr-punct-strip">
                             <!-- Row 1: Read-Only Status Indicators (Left, INCLUDING ON TIME) | Tactile Action Buttons ONLY (Right) -->
-                            <div class="active-leg-hero-top">
-                                <div class="active-leg-status-left">
-                                    <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
-                                    <span class="active-leg-phase-text" id="dispatch-hero-countdown">PREFLIGHT</span>
-                                    <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
-                                    <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
-                                    <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
+                            <!-- 17E: 2-Column Upper Hero Header (Left = Prominent Flight Identity | Right = Status Pills, Pause/Resume & Huge Scannable Countdown) -->
+                            <div class="active-leg-hero-split" id="active-leg-identity-row">
+                                <div class="alh-split-left">
+                                    <div class="alh-left-brand-row">
+                                        <span class="active-leg-logo-badge hidden" id="active-leg-airline-logo-wrap">
+                                            <img class="active-leg-logo-img hidden" id="active-leg-airline-logo-img" alt="" />
+                                            <span class="active-leg-logo-fallback hidden" id="active-leg-airline-logo-fallback">---</span>
+                                        </span>
+                                        <div class="alh-left-callsign-col">
+                                            <span class="alh-flight-callsign" id="active-leg-callsign">--</span>
+                                            <span class="alh-airline-name hidden" id="active-leg-airline-name"></span>
+                                        </div>
+                                    </div>
+                                    <div class="alh-left-aircraft-row" id="active-leg-meta-left">
+                                        <span class="alh-aircraft-model hidden" id="active-leg-aircraft-model"></span>
+                                        <span class="alh-reg-pill hidden" id="active-leg-reg-pill"></span>
+                                    </div>
                                 </div>
-                                <div class="active-leg-controls-right">
-                                    <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
-                                    <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
-                                    <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE ROTATION</button>
-                                    <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>
+                                <div class="alh-split-right">
+                                    <div class="alh-right-pills-row">
+                                        <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
+                                        <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
+                                        <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
+                                        <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
+                                        <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
+                                        <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
+                                        <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE</button>
+                                        <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>
+                                    </div>
+                                    <div class="alh-right-countdown-row">
+                                        <span class="active-leg-phase-text" id="dispatch-hero-countdown">PREFLIGHT</span>
+                                    </div>
                                 </div>
                             </div>
-
-                            <!-- Row 2: Centered Hero Airline Logo Pill + Centered Sub-Line + Crisp White Divider -->
-                            <div class="active-leg-hero-identity-stack" id="active-leg-identity-row">
-                                <div class="alh-logo-center-row">
-                                    <span class="active-leg-logo-badge hidden" id="active-leg-airline-logo-wrap">
-                                        <img class="active-leg-logo-img hidden" id="active-leg-airline-logo-img" alt="" />
-                                        <span class="active-leg-logo-fallback hidden" id="active-leg-airline-logo-fallback">---</span>
-                                    </span>
-                                </div>
-                                <div class="alh-identity-subline" id="active-leg-meta-left">
-                                    <span class="alh-flight-callsign" id="active-leg-callsign">--</span>
-                                    <span class="alh-airline-name hidden" id="active-leg-airline-name"></span>
-                                    <span class="alh-aircraft-model hidden" id="active-leg-aircraft-model"></span>
-                                    <span class="alh-reg-pill hidden" id="active-leg-reg-pill"></span>
-                                </div>
-                                <div class="alh-white-divider" id="active-leg-white-divider"></div>
-                            </div>
+                            <div class="alh-white-divider" id="active-leg-white-divider"></div>
 
                             <!-- Row 3: Desktop-Parity 3-Column Route Stage (DEP | Center Track + EST PTS | ARR) + Hover/Click METAR Popover -->
                             <div class="active-leg-route-stage" id="active-leg-route-stage">
@@ -189,7 +192,7 @@
                                 <div id="scx-pause-airborne-note" class="scx-pause-airborne-note hidden">Hold Timer Only and Save &amp; End Duty are available on the ground between legs.</div>
                             </div>
                             <div class="scx-pause-modal-ftr">
-                                <button type="button" class="scx-pause-cancel-btn" onclick="window.onClosePanelPauseModal && window.onClosePanelPauseModal(event)">CANCEL</button>
+                                <button type="button" class="scx-pause-cancel-btn" onclick="window.onClosePanelPauseModal && window.onClosePanelPauseModal(event)">CLOSE</button>
                             </div>
                         </div>
 

@@ -12,8 +12,8 @@
     },
     {
       "path": "manifest.json",
-      "size": 382,
-      "date": 134408614180000000
+      "size": 399,
+      "date": 134412992298021120
     },
     {
       "path": "html_ui/icons/toolbar/ICON_TOOLBAR_SCENERYX-OFF.svg",
@@ -47,18 +47,18 @@
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.css",
-      "size": 93637,
-      "date": 134408614180000000
+      "size": 96004,
+      "date": 134412465621965488
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.html",
-      "size": 69197,
-      "date": 134408614180000000
+      "size": 69556,
+      "date": 134412465621965488
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.js",
-      "size": 259222,
-      "date": 134408614180000000
+      "size": 261733,
+      "date": 134412465621965488
     },
     {
       "path": "html_ui/Textures/Menu/toolbar/ICON_TOOLBAR_SCENERYX-OFF.svg",

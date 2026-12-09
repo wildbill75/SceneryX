@@ -1528,26 +1528,47 @@ def detect_dlss_version() -> Dict[str, Any]:
             conn = sqlite3.connect(swapper_db)
             cur = conn.cursor()
             
-            # Recherche de la dernière version nvngx_dlss.dll
+            # Recherche de la dernière version nvngx_dlss.dll (calée sur le simulateur actif)
+            target_ed_dlss = _detect_running_msfs_edition() or _get_configured_active_sim()
             cur.execute("""
-                SELECT asset_version FROM game_history 
+                SELECT asset_version, asset_path FROM game_history 
                 WHERE asset_path LIKE '%Limitless%nvngx_dlss.dll%' OR asset_path LIKE '%Flight%nvngx_dlss.dll%'
-                ORDER BY rowid DESC LIMIT 1
+                ORDER BY rowid DESC
             """)
-            row = cur.fetchone()
-            if row and row[0]:
-                result["version"] = row[0]
-                result["source"] = "DLSS Swapper (MSFS 2024)"
+            rows_dlss = cur.fetchall()
+            chosen_row = None
+            for r_v, r_p in rows_dlss:
+                p_low = str(r_p or "").lower()
+                is_24_p = ("limitless" in p_low) or ("2024" in p_low)
+                if (target_ed_dlss == "2024" and is_24_p) or (target_ed_dlss == "2020" and not is_24_p):
+                    chosen_row = (r_v, r_p)
+                    break
+            if chosen_row is None and rows_dlss:
+                chosen_row = rows_dlss[0]
+            if chosen_row and chosen_row[0]:
+                result["version"] = chosen_row[0]
+                p_low = str(chosen_row[1] or "").lower()
+                ed_lbl = "MSFS 2024" if ("limitless" in p_low or "2024" in p_low) else "MSFS 2020"
+                result["source"] = f"DLSS Swapper ({ed_lbl})"
 
             # Recherche de la version Frame Generation nvngx_dlssg.dll
             cur.execute("""
-                SELECT asset_version FROM game_history 
+                SELECT asset_version, asset_path FROM game_history 
                 WHERE asset_path LIKE '%Limitless%nvngx_dlssg.dll%' OR asset_path LIKE '%Flight%nvngx_dlssg.dll%'
-                ORDER BY rowid DESC LIMIT 1
+                ORDER BY rowid DESC
             """)
-            row_g = cur.fetchone()
-            if row_g and row_g[0]:
-                result["frame_gen_version"] = row_g[0]
+            rows_dlssg = cur.fetchall()
+            chosen_g = None
+            for r_v, r_p in rows_dlssg:
+                p_low = str(r_p or "").lower()
+                is_24_p = ("limitless" in p_low) or ("2024" in p_low)
+                if (target_ed_dlss == "2024" and is_24_p) or (target_ed_dlss == "2020" and not is_24_p):
+                    chosen_g = (r_v, r_p)
+                    break
+            if chosen_g is None and rows_dlssg:
+                chosen_g = rows_dlssg[0]
+            if chosen_g and chosen_g[0]:
+                result["frame_gen_version"] = chosen_g[0]
 
             conn.close()
         except Exception:
@@ -2293,8 +2314,20 @@ def launch_ofxr_bridge() -> Dict[str, Any]:
         }
 
 
+def _get_configured_active_sim() -> str:
+    """Returns SceneryX's configured active simulator ('2020' or '2024'), defaulting safely to '2024'."""
+    try:
+        from scanner import get_active_sim
+        sv = get_active_sim()
+        if sv in ("2020", "2024"):
+            return sv
+    except Exception:
+        pass
+    return "2024"
+
+
 def get_user_cfg_path() -> Optional[str]:
-    """Finds the active UserCfg.opt file, prioritizing the active running simulator edition first."""
+    """Finds the active UserCfg.opt file, prioritizing the running simulator, then SceneryX's active_sim."""
     paths_2024 = [
         os.path.expandvars(r"%LOCALAPPDATA%\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\UserCfg.opt"),
         os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator 2024\UserCfg.opt"),
@@ -2304,7 +2337,8 @@ def get_user_cfg_path() -> Optional[str]:
         os.path.expandvars(r"%APPDATA%\Microsoft Flight Simulator\UserCfg.opt"),
     ]
     running_ed = _detect_running_msfs_edition()
-    candidate_paths = (paths_2020 + paths_2024) if running_ed == "2020" else (paths_2024 + paths_2020)
+    target_ed = running_ed if running_ed in ("2020", "2024") else _get_configured_active_sim()
+    candidate_paths = (paths_2020 + paths_2024) if target_ed == "2020" else (paths_2024 + paths_2020)
     for p in candidate_paths:
         if os.path.exists(p):
             return p
@@ -4246,12 +4280,17 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
         else:
             content = re.sub(r'(\}\s*\{Graphics)', rf'\tFrameLimiter {limiter_val}\n\1', content, count=1)
 
-    # 3. Frame Generation Technology
+    # 3. Frame Generation Technology (MSFS 2024 FrameGeneration vs MSFS 2020 native DLSSG)
     elif setting_key in ['frame_generation', 'FrameGeneration']:
         k = 'FrameGeneration' if mode == '2D' else 'FrameGenerationVR'
         val_up = str(new_value).upper()
         clean_val = 'DLSSG' if 'DLSSG' in val_up else ('FSR3' if ('FSR3' in val_up or 'FSR 3' in val_up) else 'NONE')
-        if re.search(rf'({k}\s+)[^\r\n]+', content, flags=re.IGNORECASE):
+        has_24_fg_key = bool(re.search(rf'({k}\s+)[^\r\n]+', content, flags=re.IGNORECASE))
+        has_20_dlssg_key = (mode == '2D') and bool(re.search(r'(?m)^\s*DLSSG\s+\d+', content, flags=re.IGNORECASE))
+        if has_20_dlssg_key and not has_24_fg_key:
+            dlssg_num = '1' if clean_val == 'DLSSG' else '0'
+            content = re.sub(r'(?m)^(\s*DLSSG\s+)[^\r\n]+', rf'\g<1>{dlssg_num}', content, flags=re.IGNORECASE)
+        elif has_24_fg_key:
             content = re.sub(rf'({k}\s+)[^\r\n]+', rf'\g<1>{clean_val}', content, flags=re.IGNORECASE)
         else:
             v_start = content.find('{Video')
@@ -4260,7 +4299,7 @@ def apply_setting_to_content(content: str, mode: str, setting_key: str, new_valu
                 if v_end != -1:
                     content = content[:v_end] + f"\t{k} {clean_val}\n" + content[v_end:]
         # Ensure NBFramesToGenerate is at least 1 (2X) if Frame Generation is enabled while NBFramesToGenerate was 0
-        if clean_val in ('DLSSG', 'FSR3'):
+        if clean_val in ('DLSSG', 'FSR3') and not (has_20_dlssg_key and not has_24_fg_key):
             k_nb = 'NBFramesToGenerate' if mode == '2D' else 'NBFramesToGenerateVR'
             m_nb = re.search(rf'{k_nb}\s+(\d+)', content, flags=re.IGNORECASE)
             if m_nb and m_nb.group(1) == '0':
@@ -9646,8 +9685,11 @@ def build_msfs_settings_matrix(user_cfg_path: Optional[str] = None, gpu_info: Op
     fps_2d = get_block_val(r'TargetFrameRate\s+(\d+)', video, '0')
     fps_vr = get_block_val(r'TargetFrameRateVR\s+(\d+)', video, '0')
 
-    # 4. Frame Generation Technology
-    fg_2d_raw = get_block_val(r'FrameGeneration\s+(\w+)', video, 'NONE')
+    # 4. Frame Generation Technology (supports both MSFS 2024 FrameGeneration and MSFS 2020 DLSSG)
+    fg_2d_raw = get_block_val(r'FrameGeneration\s+(\w+)', video, '')
+    if not fg_2d_raw:
+        dlssg_20_raw = get_block_val(r'DLSSG\s+(\d+)', video, '0')
+        fg_2d_raw = 'DLSSG' if dlssg_20_raw == '1' else 'NONE'
     fg_2d = "NVIDIA DLSSG" if fg_2d_raw.upper() in ["DLSSG", "1", "ON"] else ("AMD FSR 3" if fg_2d_raw.upper() == "FSR3" else "OFF")
     fg_vr_raw = get_block_val(r'FrameGenerationVR\s+(\w+)', video, 'NONE')
     fg_vr = "NVIDIA DLSSG" if fg_vr_raw.upper() in ["DLSSG", "1", "ON"] else "OFF"
@@ -12062,12 +12104,20 @@ def _get_msfs_localcache_dirs_by_edition() -> Dict[str, List[str]]:
     return out
 
 
-def _get_all_msfs_localcache_dirs() -> List[str]:
-    """Returns all existing MSFS 2024 / 2020 LocalCache / Roaming root directories on this machine,
-    prioritizing the active running simulator edition first."""
+def _get_all_msfs_localcache_dirs(active_sim_only: bool = True) -> List[str]:
+    """Returns MSFS LocalCache / Roaming root directories scoped strictly to the active simulator
+    (running sim > configured active_sim) so dual-sim maintenance never touches the inactive simulator."""
     by_ed = _get_msfs_localcache_dirs_by_edition()
     running_ed = _detect_running_msfs_edition()
-    ordered = (by_ed["2020"] + by_ed["2024"]) if running_ed == "2020" else (by_ed["2024"] + by_ed["2020"])
+    target_ed = running_ed if running_ed in ("2020", "2024") else _get_configured_active_sim()
+
+    if active_sim_only:
+        ordered = list(by_ed.get(target_ed) or [])
+        if not ordered:
+            other_ed = "2020" if target_ed == "2024" else "2024"
+            ordered = list(by_ed.get(other_ed) or [])
+    else:
+        ordered = (by_ed["2020"] + by_ed["2024"]) if target_ed == "2020" else (by_ed["2024"] + by_ed["2020"])
 
     cfg_path = get_user_cfg_path()
     if cfg_path and os.path.exists(cfg_path):
@@ -12407,16 +12457,10 @@ def _collect_rolling_cache_files(active_sim_only: bool = False) -> Tuple[int, in
     running_ed = _detect_running_msfs_edition()
 
     if active_sim_only:
-        if running_ed == "2024":
-            lc_dirs = by_ed["2024"]
-        elif running_ed == "2020":
-            lc_dirs = by_ed["2020"]
-        elif by_ed["2024"]:
-            lc_dirs = by_ed["2024"]
-        else:
-            lc_dirs = by_ed["2020"]
+        target_ed_rc = running_ed if running_ed in ("2020", "2024") else _get_configured_active_sim()
+        lc_dirs = by_ed.get(target_ed_rc) or (by_ed["2024"] if by_ed["2024"] else by_ed["2020"])
     else:
-        lc_dirs = _get_all_msfs_localcache_dirs()
+        lc_dirs = _get_all_msfs_localcache_dirs(active_sim_only=True)
 
     candidates: List[str] = []
     for lc in lc_dirs:
@@ -12596,6 +12640,11 @@ def get_sim_maintenance_status() -> Dict[str, Any]:
             "is_clean": bak_count == 0
         }
     ]
+
+    # Hide MSFS 2024-only StreamedPackages cache card when operating in MSFS 2020 workspace with 0 streamed files
+    active_sim_maint = _detect_running_msfs_edition() or _get_configured_active_sim()
+    if active_sim_maint == "2020" and strm_count == 0:
+        items = [it for it in items if it["id"] != "streamed_modellib"]
 
     # Exclude rolling_cache from 1-click PURGE ALL CACHES summary (manual DELETE only)
     purge_all_items = [it for it in items if it["id"] != "rolling_cache"]

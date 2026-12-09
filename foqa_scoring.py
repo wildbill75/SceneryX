@@ -215,9 +215,12 @@ def evaluate_leg_foqa(
             _deduct("DEEP_LANDING", 5.0, "DEEP LANDING", f"{tdz_pct:.0f}% runway" if tdz_pct is not None else "")
 
     # 1D. 1000 ft RA Stabilized Approach Gate, Airborne Go-Around & Balked Landing (Touch & Go)
+    glidepath_dev_only = bool(ft.get("glidepath_deviation", False) and not unstab_forced and not good_ga)
     if unstab_forced:
         reasons = ft.get("unstabilized_reasons") or []
         _deduct("UNSTABILIZED_FORCED", 30.0, "UNSTABILIZED FORCED LANDING", ", ".join(str(r) for r in reasons))
+    elif glidepath_dev_only:
+        _deduct("GLIDEPATH_DEV", 6.0, "GLIDEPATH DEVIATION", "Minor glidepath drift on final")
     elif good_ga:
         bonuses.append({"code": "GOOD_DECISION_GA", "points": 3.0, "label": "GOOD DECISION: GO-AROUND"})
         air_score += 3.0
@@ -484,11 +487,15 @@ def evaluate_leg_foqa(
         "rollout_max_centerline_m": ft.get("rollout_max_centerline_m"),
         "rollout_max_cl_gs_kt": ft.get("rollout_max_cl_gs_kt"),
         "runway_geometry_available": rwy_geom_ok,
+        "matched_runway_ident": ft.get("matched_runway_ident") if rwy_geom_ok else None,
+        "matched_runway_length_m": ft.get("matched_runway_length_m") if rwy_geom_ok else None,
         "centerline_m": round(cl_m, 2) if cl_m is not None else None,
         "centerline_side": ft.get("centerline_side") if rwy_geom_ok else None,
         "tdz_pct": round(tdz_pct, 1) if tdz_pct is not None else None,
         "tdz_class": tdz_class or None,
         "stabilized_1000ft": stab_1000,
+        "unstabilized_reasons": list(ft.get("unstabilized_reasons") or []),
+        "glidepath_deviation": bool(glidepath_dev_only),
         "go_arounds": airborne_go_arounds,
         "airborne_go_arounds": airborne_go_arounds,
         "good_decision_go_around": good_ga,
@@ -1036,6 +1043,7 @@ def evaluate_operational_tag_challenges(
     dep_max_rwy_m: Optional[float] = None,
     arr_max_rwy_m: Optional[float] = None,
     weather_tags: Optional[List[str]] = None,
+    planned_arr_runway: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Evaluates every active contextual operational briefing tag on the leg at Gate IN
@@ -1138,15 +1146,46 @@ def evaluate_operational_tag_challenges(
                 _add(code, "DEP", dep_ic, lbl, rt["label"], True, 20, 20, "Clean rotation & safe climb liftoff within envelope")
 
     # 2. ARRIVAL-ONLY AIRPORT TAGS (Mini-Batch 17B: STRICTLY requires valid touchdown_fpm telemetry; NEVER award PASSED with None!)
+    # Runway-aware evaluation: prefer actual landed runway (foqa_telemetry.matched_runway_ident) so any runway change
+    # in flight (e.g. LFRB 07R -> ILS 25L, or vice versa) is evaluated on the exact runway flown; fallback to SimBrief dest_rwy.
     if has_td_telemetry and not is_diverted_flight:
-        for rt in challenging_airports.get_contextual_airport_tags(arr_ic, role="ARR", elevation_ft=arr_elevation_ft, max_runway_m=arr_max_rwy_m):
+        actual_landed_rwy = str(
+            ft.get("matched_runway_ident")
+            or fr.get("matched_runway_ident")
+            or planned_arr_runway
+            or ft.get("planned_arr_runway")
+            or fr.get("planned_arr_runway")
+            or ""
+        ).strip().upper()
+        eff_arr_rwy_len_m = _fval("matched_runway_length_m", "matched_runway_length_m")
+        if eff_arr_rwy_len_m is None or eff_arr_rwy_len_m <= 0.0:
+            eff_arr_rwy_len_m = arr_max_rwy_m
+        unstab_reasons_raw = list(ft.get("unstabilized_reasons") or fr.get("unstabilized_reasons") or [])
+        _reason_map = {
+            "GEAR_NOT_DOWN": "gear not down",
+            "FLAPS_NOT_LANDING": "flaps not in landing config",
+            "HIGH_SINK_RATE": "high sink rate",
+            "FAST_APPROACH": "excessive approach speed",
+            "EXCESSIVE_BANK": "excessive bank on final",
+            "GLIDEPATH_DEV": "glidepath deviation",
+        }
+        unstab_human = ", ".join(_reason_map.get(str(r).upper(), str(r).lower().replace("_", " ")) for r in unstab_reasons_raw if r)
+        for rt in challenging_airports.get_contextual_airport_tags(
+            arr_ic,
+            role="ARR",
+            elevation_ft=arr_elevation_ft,
+            max_runway_m=eff_arr_rwy_len_m,
+            active_runway=actual_landed_rwy or None,
+        ):
             code = rt["code"]
-            lbl = f"{rt['label']} ({arr_ic})"
+            rt_rwy = str(rt.get("runway") or "").strip().upper()
+            base_short = "CAT C BRIEF" if code == "CAT_C_BRIEF" else ("CAT B / TECH APP" if code == "CAT_B_TECH_APP" else rt["label"])
+            lbl = f"{base_short} ({arr_ic} {rt_rwy})" if rt_rwy else f"{rt['label']} ({arr_ic})"
             if code in ("CAT_C_BRIEF", "CAT_B_TECH_APP", "STEEP_APP"):
                 pass_pts = 45 if code == "CAT_C_BRIEF" else 35
                 fail_bits = []
                 if unstab_forced:
-                    fail_bits.append("unstabilized rush below 500 ft AGL")
+                    fail_bits.append(f"unstabilized approach ({unstab_human})" if unstab_human else "unstabilized approach below 1,000 ft RA")
                 if min_vs_500 is not None and min_vs_500 < -1200.0:
                     fail_bits.append(f"excessive sink below 500 ft ({int(round(min_vs_500))} fpm)")
                 if abs_fpm is not None and abs_fpm > 380.0:
@@ -1160,7 +1199,8 @@ def evaluate_operational_tag_challenges(
                     reason_str = "Failed: " + (fail_bits[0][0].upper() + fail_bits[0][1:]) + ((" & " + " & ".join(fail_bits[1:])) if len(fail_bits) > 1 else "")
                     _add(code, "ARR", arr_ic, lbl, rt["label"], False, pass_pts, 20, reason_str)
                 else:
-                    _add(code, "ARR", arr_ic, lbl, rt["label"], True, pass_pts, 20, f"Stabilized final, {fpm_txt}{cl_txt}")
+                    rwy_ok_txt = f" on Rwy {rt_rwy}" if rt_rwy else ""
+                    _add(code, "ARR", arr_ic, lbl, rt["label"], True, pass_pts, 20, f"Stabilized final{rwy_ok_txt}, {fpm_txt}{cl_txt}")
             elif code in ("SHORT_LDG", "HIGH_ALT_LDG"):
                 fail_bits = []
                 if tdz_class in ("DEEP_LANDING", "LONG_LANDING", "SHORT_LANDING") or long_ga_missed:

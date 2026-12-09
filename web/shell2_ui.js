@@ -1547,6 +1547,7 @@
     function classifySettingsChild(el) {
         if (!el || el.nodeType !== 1) return 'diagnostics';
         const id = el.id || '';
+        if (id === 'cfg-sim-detector-section') return 'paths';
         if (id === 'cfg-simbrief-section' || id === 'cfg-pilot-callsign-section') return 'pilot';
         if (id === 'settings-nav-style-section') return 'map';
         if (id === 'settings-interactive-tour-section' || id === 'sx-settings-reset-section') return 'diagnostics';

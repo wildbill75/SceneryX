@@ -1016,6 +1016,14 @@ def compute_actual_leg_points(
         )
     )
 
+    planned_arr_rwy = str(
+        (foqa_telemetry.get("planned_arr_runway") if isinstance(foqa_telemetry, dict) else "")
+        or eff_foqa_res.get("planned_arr_runway")
+        or flight.get("dest_rwy")
+        or flight.get("planned_arr_runway")
+        or ""
+    ).strip().upper() or None
+
     chal_eval = (
         foqa_scoring.evaluate_operational_tag_challenges(
             dep_icao=dep_icao,
@@ -1027,6 +1035,7 @@ def compute_actual_leg_points(
             dep_solar_phase=dep_phase,
             arr_solar_phase=arr_phase,
             weather_tags=wx_tags_list,
+            planned_arr_runway=planned_arr_rwy,
         )
         if (foqa_scoring is not None and hasattr(foqa_scoring, "evaluate_operational_tag_challenges"))
         else {"challenges": [], "net_pts": 0, "passed_count": 0, "failed_count": 0}
@@ -1831,6 +1840,7 @@ def _build_clean_telemetry_pills(
     role: str = "ARR",
     elevation_ft: Optional[float] = None,
     max_runway_m: Optional[float] = None,
+    active_runway: Optional[str] = None,
 ) -> List[Dict[str, str]]:
     """
     Builds strict role-aware solid-opaque pill descriptors for /api/telemetry (NO '·' middle-dot separators, ZERO +PTS spoilers!).
@@ -1967,7 +1977,7 @@ def _build_clean_telemetry_pills(
 
     # Strict role-filtered DEP vs ARR airport tags (NEVER emits CAT B/C approach tags on DEP!)
     role_tags = challenging_airports.get_contextual_airport_tags(
-        icao, role=norm_role, elevation_ft=elevation_ft, max_runway_m=max_runway_m
+        icao, role=norm_role, elevation_ft=elevation_ft, max_runway_m=max_runway_m, active_runway=active_runway
     )
     for rt in role_tags:
         pills.append({
@@ -2155,8 +2165,21 @@ def build_telemetry_dispatch_parity_fields(
     act_eff_std_hhmm = str(act_par.get("effective_std_hhmm") or "")
     act_eff_sta_hhmm = str(act_par.get("effective_sta_hhmm") or "")
 
+    act_ofp_map = rot_snap.get("ofp_by_leg") if isinstance(rot_snap.get("ofp_by_leg"), dict) else {}
+    act_leg_ofp = act_ofp_map.get(str(act_idx)) if isinstance(act_ofp_map.get(str(act_idx)), dict) else None
+    if not act_leg_ofp and isinstance(rot_snap.get("active_ofp"), dict):
+        _ao = rot_snap["active_ofp"]
+        if str(_ao.get("dest_icao") or "").strip().upper() == arr_ic_act:
+            act_leg_ofp = _ao
+    act_arr_rwy = str(
+        (act_lg.get("foqa_result") or {}).get("matched_runway_ident")
+        or (act_leg_ofp or {}).get("dest_rwy")
+        or act_lg.get("dest_rwy")
+        or ""
+    ).strip().upper() or None
+
     dep_pills = _build_clean_telemetry_pills(dep_ic_act, act_dep_wx, act_dep_solar, role="DEP")
-    arr_pills = _build_clean_telemetry_pills(arr_ic_act, act_arr_wx, act_arr_solar, role="ARR")
+    arr_pills = _build_clean_telemetry_pills(arr_ic_act, act_arr_wx, act_arr_solar, role="ARR", active_runway=act_arr_rwy)
 
     est = estimate_rotation_points(est_legs_input, db_path=db_path)
     focused_leg_pts = (est["per_leg"][act_idx]["leg_total_pts"] if est.get("per_leg") and act_idx < len(est["per_leg"]) else est.get("total_pts", 0))

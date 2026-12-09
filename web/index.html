@@ -1599,8 +1599,8 @@
             top: 12px;
             left: 14px;
             z-index: 420;
-            min-width: 410px;
-            max-width: min(460px, calc(100% - 24px));
+            min-width: 495px;
+            max-width: min(560px, calc(100% - 24px));
             padding: 14px 18px;
             background-color: #0F172A;
             border: 1px solid #263244;
@@ -4158,7 +4158,7 @@
 
             <!-- Bottom Right Version & Copyright -->
             <div class="w-full flex justify-end pt-1">
-                <span class="text-[10px] text-[#64748B] font-medium tracking-wide">PRO_2.0.1 • &copy; 2026 Sidestick Priority</span>
+                <span class="text-[10px] text-[#64748B] font-medium tracking-wide">PRO_2.0.2 • &copy; 2026 Sidestick Priority</span>
             </div>
 
         </div>
@@ -4170,7 +4170,7 @@
         <div class="flex items-center gap-3 shrink-0 min-w-0">
             <div class="flex items-center gap-2 shrink-0">
                 <img src="header_logo.png?v=4" alt="SceneryX" class="h-6 w-auto object-contain select-none pointer-events-none" />
-                <span id="sx-topbar-edition-badge" class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.1">PRO 2.0.1</span>
+                <span id="sx-topbar-edition-badge" class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.2">PRO 2.0.2</span>
                 <button type="button" id="sx-topbar-lite-upgrade-btn" onclick="openSceneryXProGumroad(event)" data-i18n-title="lite.topbar_upgrade_tip" title="Unlock Smart Dispatch, Pilot Hub, My Hangar &amp; Performance Suite on Gumroad" class="hidden items-center gap-1 h-[22px] px-2 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#334155] hover:border-[#0284C7] font-mono text-[10px] font-bold uppercase tracking-wider text-[#38BDF8] hover:text-white leading-none cursor-pointer transition-colors whitespace-nowrap">
                     <span data-i18n="lite.topbar_upgrade_btn">Pro &#8599;</span>
                 </button>
@@ -4794,7 +4794,7 @@
                             <img id="scx-float-rot-logo-img" alt="" class="h-[18px] max-w-full object-contain" onerror="if(typeof onSceneryXLogoError==='function')onSceneryXLogoError(this, 'sibling')" />
                             <span id="scx-float-rot-logo-fallback" class="hidden font-mono text-[10.5px] font-black text-[#0F172A] uppercase leading-none">---</span>
                         </div>
-                        <span id="scx-float-rot-callsign" class="font-mono text-[15px] font-extrabold text-[#F8FAFC] tracking-tight truncate">FLIGHT</span>
+                        <span id="scx-float-rot-callsign" class="font-mono text-[15px] font-extrabold text-[#F8FAFC] tracking-tight whitespace-nowrap shrink-0">FLIGHT</span>
                         <span id="scx-float-rot-leg-badge" class="px-2 py-[2px] rounded-[4px] bg-[#1E293B] border-0 font-mono text-[11.5px] font-bold text-[#CBD5E1] uppercase shrink-0">1L</span>
                         <span id="scx-float-rot-score-slot" class="hidden" style="display: none;"></span>
                     </div>
@@ -4828,9 +4828,9 @@
                         <span id="scx-float-rot-punct-badge" class="px-2 py-[3px] rounded-[4px] bg-[#1E293B] border-0 text-[#94A3B8] font-mono text-[11px] font-extrabold uppercase shrink-0">STANDBY</span>
                     </div>
                 </div>
-                <!-- Row 3: Sleek 3px Flat Matte Live Flight Progress Bar Along Bottom Edge (Shown Only While Live / Complete) -->
-                <div id="scx-float-rot-progress-track" class="hidden absolute left-0 right-0 bottom-0 h-[3px] bg-[#1E293B] overflow-hidden">
-                    <div id="scx-float-rot-progress-fill" class="h-full bg-[#3B82F6]" style="width: 0%; transition: width 400ms linear;"></div>
+                <!-- Bottom progress bar permanently disabled for clean Flat Matte border -->
+                <div id="scx-float-rot-progress-track" class="hidden" style="display: none !important;">
+                    <div id="scx-float-rot-progress-fill" class="h-full" style="width: 0%;"></div>
                 </div>
             </div>
 
@@ -5796,6 +5796,26 @@
 
         <!-- Scrollable Content Body -->
         <div id="sx-settings-body" class="modal-body flex-1 min-w-0 p-4 overflow-y-auto custom-scrollbar space-y-4">
+                <!-- DETECTED SIMULATOR & WORKSPACE ISOLATION (OPTION 1) -->
+                <div id="cfg-sim-detector-section" class="p-3 rounded-[6px] bg-[#090D16] border border-[#263244] space-y-2.5">
+                    <div class="flex items-center justify-between gap-3 flex-wrap">
+                        <div class="min-w-0 flex-1 space-y-0.5">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span id="cfg-sim-detector-kicker" class="text-[10px] font-sans font-bold uppercase tracking-wider text-[#94A3B8]">DETECTED SIMULATOR</span>
+                                <span id="cfg-sim-detector-badge" class="text-[11px] font-mono font-bold text-[#F8FAFC]">Detecting...</span>
+                            </div>
+                            <p id="cfg-sim-detector-sub" class="text-[11px] font-sans text-[#94A3B8] leading-snug truncate">Reading MSFS UserCfg.opt configuration...</p>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <div id="cfg-sim-switcher-group" class="hidden inline-flex items-center rounded-[4px] bg-[#131C2B] border border-[#263244] p-0.5 gap-0.5">
+                                <button type="button" id="cfg-sim-btn-2020" onclick="switchActiveSimulatorFromUI('2020')" class="px-2.5 py-1 rounded-[3px] text-[11px] font-sans font-bold transition-colors cursor-pointer bg-[#131C2B] text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white border-0">MSFS 2020</button>
+                                <button type="button" id="cfg-sim-btn-2024" onclick="switchActiveSimulatorFromUI('2024')" class="px-2.5 py-1 rounded-[3px] text-[11px] font-sans font-bold transition-colors cursor-pointer bg-[#0EA5E9] text-[#090D16] border-0">MSFS 2024</button>
+                            </div>
+                            <button type="button" id="cfg-sim-autodetect-btn" onclick="autoDetectActiveSimPathsFromUI()" title="Re-detect folders from MSFS UserCfg.opt" class="px-2.5 py-1.5 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] text-[#CBD5E1] hover:text-white border border-[#263244] text-[11px] font-sans font-semibold transition-colors cursor-pointer shrink-0">Auto-Detect</button>
+                        </div>
+                    </div>
+                </div>
+
                 <div class="flex items-center justify-between">
                     <label data-i18n="settings.auto_scan" class="typo-setting-label text-slate-300">Auto Scan on Startup</label>
                     <input type="checkbox" id="cfg-auto-scan" class="w-4 h-4 accent-slate-400 rounded">
@@ -5804,7 +5824,7 @@
                 <div class="space-y-2">
                     <div class="flex items-center justify-between">
                         <label data-i18n="settings.scenery_paths" class="typo-section-title text-slate-400">Configured Scenery Paths</label>
-                        <button onclick="addCustomPathRow()" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/60 font-semibold typo-action-btn flex items-center gap-1 transition-colors cursor-pointer shadow-sm">
+                        <button type="button" onclick="addCustomPathRow()" class="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/60 font-semibold typo-action-btn flex items-center gap-1 transition-colors cursor-pointer shadow-sm">
                             <span data-i18n="settings.add_path">Add Path</span>
                         </button>
                     </div>
@@ -5819,10 +5839,10 @@
                     <label data-i18n="settings.gsx_directory" class="typo-section-title text-slate-400 block">GSX Profile Directory (.ini)</label>
                     <div class="flex items-center gap-2">
                         <input type="text" id="cfg-gsx-path" placeholder="C:\Users\...\AppData\Roaming\Virtuali\GSX\MSFS" class="flex-1 bg-slate-900 border border-slate-700/60 rounded-md px-3.5 py-2 typo-input-val text-slate-200 focus:outline-none focus:border-slate-400 focus:bg-slate-800">
-                        <button onclick="browseGsxFolder()" class="px-3.5 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 typo-action-btn font-semibold transition-colors flex items-center shrink-0 cursor-pointer" title="Browse / Change Folder">
+                        <button type="button" onclick="browseGsxFolder()" class="px-3.5 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 typo-action-btn font-semibold transition-colors flex items-center shrink-0 cursor-pointer" title="Browse / Change Folder">
                             <span data-i18n="settings.browse">Browse</span>
                         </button>
-                        <button onclick="openGsxFolderInExplorer()" class="px-3 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 text-xs font-semibold transition-colors flex items-center justify-center shrink-0 cursor-pointer" title="Open in Windows Explorer">
+                        <button type="button" onclick="openGsxFolderInExplorer()" class="px-3 py-2 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/60 text-xs font-semibold transition-colors flex items-center justify-center shrink-0 cursor-pointer" title="Open in Windows Explorer">
                             Explorer
                         </button>
                     </div>
@@ -6140,8 +6160,8 @@
                                 </div>
                                 <div class="flex items-center gap-2 min-w-0">
                                     <div id="cfg-gatefinder-path-display" class="flex-1 min-w-0 bg-slate-900/90 border border-slate-700/60 rounded px-2.5 py-1.5 text-[11px] font-mono text-slate-300 truncate select-all">Auto-detecting...</div>
-                                    <button type="button" id="cfg-gatefinder-browse-btn" onclick="browseGateFinderExeFromSettings()" data-i18n="settings.gatefinder_browse_btn" class="sx-btn-flat h-7 px-2.5 text-[10px] font-mono font-bold uppercase shrink-0">Browse...</button>
-                                    <button type="button" id="cfg-gatefinder-reset-btn" onclick="resetGateFinderPathToAuto()" data-i18n="settings.gatefinder_reset_auto_btn" title="Clear custom path and revert to automatic detection" class="hidden sx-btn-flat h-7 px-2 text-[10px] font-mono font-bold uppercase text-slate-400 shrink-0">Auto</button>
+                                    <button type="button" id="cfg-gatefinder-browse-btn" onclick="browseGateFinderExeFromSettings()" data-i18n="settings.gatefinder_browse_btn" class="sx-btn-flat h-7 px-2.5 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer">Browse...</button>
+                                    <button type="button" id="cfg-gatefinder-reset-btn" onclick="resetGateFinderPathToAuto()" data-i18n="settings.gatefinder_reset_auto_btn" title="Clear custom path and revert to automatic detection" class="hidden sx-btn-flat h-7 px-2 text-[10px] font-mono font-bold uppercase text-slate-400 shrink-0 cursor-pointer">Auto</button>
                                 </div>
                             </div>
                         </div>
@@ -8944,7 +8964,7 @@
                     <div id="dispatch-itinerary-summary-meta" class="flex items-center gap-2 shrink-0"></div>
                     <div id="dispatch-toolbar-live-status" class="hidden items-center gap-2 min-w-0 cursor-default select-none">
                         <span id="dispatch-strip-gsx-badge" class="hidden px-2 py-0.5 rounded-[4px] border border-[#334155] bg-[#1E293B] text-[#F59E0B] text-[10.5px] font-mono font-bold uppercase truncate max-w-[260px] shrink-0">GSX DEBOARDING IN PROGRESS - WAIT BEFORE NEXT OFP</span>
-                        <span id="dispatch-strip-context-text" class="font-mono text-[11.5px] font-semibold text-[#CBD5E1] truncate"></span>
+                        <span id="dispatch-strip-context-text" class="inline-flex items-center gap-1.5 font-mono text-[11.5px] font-semibold text-[#CBD5E1] whitespace-nowrap truncate"></span>
                         <span id="dispatch-live-simrate-badge" class="hidden px-2 py-0.5 rounded-[4px] border border-[#334155] bg-[#1E293B] text-[#38BDF8] text-[10.5px] font-mono font-extrabold uppercase whitespace-nowrap shrink-0 cursor-default"></span>
                         <span id="dispatch-live-punctuality-badge" class="px-2 py-0.5 rounded-[4px] border-0 text-[10.5px] font-mono font-extrabold uppercase whitespace-nowrap shrink-0 cursor-default"></span>
                     </div>
@@ -9015,8 +9035,8 @@
                         <button type="button"
                                 id="dispatch-strip-pause-btn"
                                 onclick="window.__onDispatchStripPauseOrResumeClick && window.__onDispatchStripPauseOrResumeClick(event)"
-                                class="hidden sx-btn-caution h-[26px] px-2.5 rounded-[4px] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
-                            PAUSE ROTATION
+                                class="hidden h-[26px] px-2.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] text-[#CBD5E1] hover:text-white border border-[#334155] text-[10.5px] font-mono font-extrabold uppercase cursor-pointer transition-colors shrink-0">
+                            PAUSE
                         </button>
                         <button type="button"
                                 id="dispatch-strip-discard-btn"
@@ -11508,7 +11528,7 @@
                     id="pause-rotation-cancel-btn"
                     onclick="closePauseRotationModal()"
                     class="h-8 px-3.5 bg-[#131C2B] hover:bg-[#1E293B] border border-[#263244] rounded-[5px] text-[11px] font-mono font-bold uppercase tracking-wider text-[#CBD5E1] hover:text-white cursor-pointer transition-colors">
-                Cancel
+                Close
             </button>
         </div>
     </div>

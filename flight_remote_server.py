@@ -1085,6 +1085,8 @@ _DISPATCH_ROTATION_STATE: Dict[str, Any] = {
     "last_completed_leg_debrief": None,
     "turnaround_started_zulu_min": None,
     "turnaround_for_leg_index": -1,
+    "turnaround_last_zulu_min": None,
+    "inter_leg_clock_rebalance_armed": False,
     "ready_now_snapped_leg_index": -1,
     "on_break": False,
     "break_started_ts": None,
@@ -1092,6 +1094,10 @@ _DISPATCH_ROTATION_STATE: Dict[str, Any] = {
     "pause_context": "",
     "paused_at_epoch": None,
     "paused_prep_remaining_min": None,
+    "post_resume_grace_until_ts": None,
+    "post_resume_zulu_anchor_sec": None,
+    "post_resume_wall_elapsed_sec": 0.0,
+    "post_resume_was_airborne": False,
     "total_paused_sec": 0.0,
     "last_native_pause_accum_sec": None,
     "native_pause_pending_sec": 0.0,
@@ -1143,6 +1149,7 @@ _ACTIVE_ROTATION_PERSIST_KEYS = (
     "total_block_min", "total_turnaround_min", "total_rotation_min", "total_rotation_str",
     "legs", "oooi_by_leg", "foqa_by_leg", "foqa_result_by_leg", "points_result_by_leg", "foqa_debrief_by_leg", "duty_summary",
     "last_completed_foqa_result", "last_completed_leg_debrief", "turnaround_started_zulu_min", "turnaround_for_leg_index",
+    "turnaround_last_zulu_min", "inter_leg_clock_rebalance_armed",
     "ready_now_snapped_leg_index", "on_break", "break_started_ts",
     "pause_mode", "pause_context", "paused_at_epoch", "paused_prep_remaining_min", "total_paused_sec",
     "end_of_leg_fuel_kg", "saved_fuel_kg",
@@ -2226,6 +2233,8 @@ def _reset_rotation_state_unlocked():
         "duty_summary": None,
         "turnaround_started_zulu_min": None,
         "turnaround_for_leg_index": -1,
+        "turnaround_last_zulu_min": None,
+        "inter_leg_clock_rebalance_armed": False,
         "ready_now_snapped_leg_index": -1,
         "on_break": False,
         "break_started_ts": None,
@@ -2233,6 +2242,10 @@ def _reset_rotation_state_unlocked():
         "pause_context": "",
         "paused_at_epoch": None,
         "paused_prep_remaining_min": None,
+        "post_resume_grace_until_ts": None,
+        "post_resume_zulu_anchor_sec": None,
+        "post_resume_wall_elapsed_sec": 0.0,
+        "post_resume_was_airborne": False,
         "total_paused_sec": 0.0,
         "last_native_pause_accum_sec": None,
         "native_pause_pending_sec": 0.0,
@@ -3596,16 +3609,91 @@ def _apply_simbrief_ofp_block_time_unlocked(
             eff_ref,
             preserve_original_std=False,
         )
-    elif cur_std is not None and state.get("schedule_anchored"):
-        eff_ref = ref_dt or datetime.now(timezone.utc)
-        _reanchor_from_leg_unlocked(
-            state,
-            leg_idx,
-            int(cur_std),
-            eff_ref,
-            preserve_original_std=True,
-        )
-    elif new_blk != prev_blk or sb_std_min is not None:
+    elif not leg_has_pushed_back and cur_std is not None and state.get("schedule_anchored"):
+        if new_blk != prev_blk or lg.get("effective_sta_min") is None:
+            eff_ref = ref_dt or datetime.now(timezone.utc)
+            _reanchor_from_leg_unlocked(
+                state,
+                leg_idx,
+                int(cur_std),
+                eff_ref,
+                preserve_original_std=True,
+            )
+    elif leg_has_pushed_back and new_blk != prev_blk and prev_blk > 0 and state.get("schedule_anchored"):
+        # CRITICAL (17E P0): Leg has already pushed back / taken off -> NEVER re-anchor from cur_std + block
+        # (which wipes airborne pause compensation & Sim-Rate x2/x4 time compression and wraps dates past midnight!).
+        # Apply ONLY the incremental block-time delta to STA and subsequent uncompleted legs k+1..N.
+        blk_delta_sec = float(new_blk - prev_blk) * 60.0
+        for _bi in range(leg_idx, len(legs)):
+            if _is_leg_completed_unlocked(state, _bi):
+                continue
+            _blg = legs[_bi]
+            if _bi > leg_idx:
+                if _blg.get("sched_std_epoch") is not None:
+                    try:
+                        _nstd_ep = int(round(float(_blg["sched_std_epoch"]) + blk_delta_sec))
+                        _nstd_dt = datetime.fromtimestamp(_nstd_ep, tz=timezone.utc)
+                        _ndep_m = _nstd_dt.hour * 60 + _nstd_dt.minute
+                        _ndep_hh = f"{_nstd_dt.hour:02d}"
+                        _ndep_mm = f"{_nstd_dt.minute:02d}"
+                        _ndep_hhmm = f"{_ndep_hh}:{_ndep_mm}"
+                        _blg["sched_std_epoch"] = _nstd_ep
+                        if _blg.get("_sched_std_epoch_exact") is not None:
+                            _blg["_sched_std_epoch_exact"] = float(_blg["_sched_std_epoch_exact"]) + blk_delta_sec
+                        _blg["effective_std_min"] = _ndep_m
+                        _blg["scheduled_std_min"] = _ndep_m
+                        _blg["effective_std_hhmm"] = _ndep_hhmm
+                        _blg["scheduled_std_hhmm"] = _ndep_hhmm
+                        _blg["sched_dep_hh"] = _ndep_hh
+                        _blg["sched_dep_mm"] = _ndep_mm
+                        _blg["sched_dep_hhmm"] = _ndep_hhmm
+                        _blg["sched_date_str"] = _fmt_sb_date(_nstd_dt)
+                    except Exception:
+                        pass
+                else:
+                    _cm = _blg.get("effective_std_min") if _blg.get("effective_std_min") is not None else _blg.get("scheduled_std_min")
+                    if _cm is not None:
+                        _ndep_m = (int(_cm) + (new_blk - prev_blk)) % 1440
+                        _ndep_hhmm = _fmt_hhmm(_ndep_m)
+                        _blg["effective_std_min"] = _ndep_m
+                        _blg["scheduled_std_min"] = _ndep_m
+                        _blg["effective_std_hhmm"] = _ndep_hhmm
+                        _blg["scheduled_std_hhmm"] = _ndep_hhmm
+                        _blg["sched_dep_hh"] = _ndep_hhmm[:2]
+                        _blg["sched_dep_mm"] = _ndep_hhmm[3:5]
+                        _blg["sched_dep_hhmm"] = _ndep_hhmm
+            if _blg.get("sched_sta_epoch") is not None:
+                try:
+                    _nsta_ep = int(round(float(_blg["sched_sta_epoch"]) + blk_delta_sec))
+                    _nsta_dt = datetime.fromtimestamp(_nsta_ep, tz=timezone.utc)
+                    _narr_m = _nsta_dt.hour * 60 + _nsta_dt.minute
+                    _narr_hhmm = f"{_nsta_dt.hour:02d}:{_nsta_dt.minute:02d}"
+                    _blg["sched_sta_epoch"] = _nsta_ep
+                    if _blg.get("_sched_sta_epoch_exact") is not None:
+                        _blg["_sched_sta_epoch_exact"] = float(_blg["_sched_sta_epoch_exact"]) + blk_delta_sec
+                    _blg["effective_sta_min"] = _narr_m
+                    _blg["scheduled_sta_min"] = _narr_m
+                    _blg["effective_sta_hhmm"] = _narr_hhmm
+                    _blg["scheduled_sta_hhmm"] = _narr_hhmm
+                except Exception:
+                    pass
+            else:
+                _ca = _blg.get("effective_sta_min") if _blg.get("effective_sta_min") is not None else _blg.get("scheduled_sta_min")
+                if _ca is not None:
+                    _narr_m = (int(_ca) + (new_blk - prev_blk)) % 1440
+                    _narr_hhmm = _fmt_hhmm(_narr_m)
+                    _blg["effective_sta_min"] = _narr_m
+                    _blg["scheduled_sta_min"] = _narr_m
+                    _blg["effective_sta_hhmm"] = _narr_hhmm
+                    _blg["scheduled_sta_hhmm"] = _narr_hhmm
+        state["total_block_min"] = sum(_parse_duration_min(x) for x in legs)
+        t_m = int(state.get("turnaround_min") or DEFAULT_TURNAROUND_MIN)
+        tot_t = sum(t_m if i > 0 else 0 for i in range(len(legs)))
+        state["total_turnaround_min"] = tot_t
+        state["total_rotation_min"] = state["total_block_min"] + tot_t
+        state["total_rotation_str"] = _fmt_dur_hm(state["total_rotation_min"])
+        state["schedule_revision"] = int(state.get("schedule_revision") or 0) + 1
+    elif new_blk != prev_blk or (not leg_has_pushed_back and sb_std_min is not None):
         state["total_block_min"] = sum(_parse_duration_min(x) for x in legs)
         t_m = int(state.get("turnaround_min") or DEFAULT_TURNAROUND_MIN)
         tot_t = sum(t_m if i > 0 else 0 for i in range(len(legs)))
@@ -3983,7 +4071,15 @@ def _finalize_completed_leg_to_logbook_unlocked(
             prev_o = (state.get("oooi_by_leg") or {}).get(str(int(leg_idx) - 1)) or {}
             if prev_o.get("final_delta_min") is not None:
                 prev_delay = max(0.0, float(prev_o.get("final_delta_min") or 0.0))
-        ofp_min_res = foqa_scoring.extract_ofp_min_reserve_kg(_resolve_leg_ofp_dict(state, leg_idx))
+        leg_ofp_dict = _resolve_leg_ofp_dict(state, leg_idx)
+        ofp_min_res = foqa_scoring.extract_ofp_min_reserve_kg(leg_ofp_dict)
+        planned_arr_rwy_ofp = str(
+            (leg_ofp_dict or {}).get("dest_rwy")
+            or lg.get("dest_rwy")
+            or ""
+        ).strip().upper()
+        if planned_arr_rwy_ofp and not foqa_telem.get("planned_arr_runway"):
+            foqa_telem["planned_arr_runway"] = planned_arr_rwy_ofp
         ac_icao_str = str(state.get("icao_type") or state.get("basetype") or "").strip().upper()
         ac_title_str = str(oooi.get("last_aircraft_title") or state.get("aircraft_name") or "").strip()
         is_wb = None
@@ -4008,6 +4104,8 @@ def _finalize_completed_leg_to_logbook_unlocked(
         foqa_result["leg_index"] = int(leg_idx)
         foqa_result["dep_icao"] = dep_icao
         foqa_result["arr_icao"] = actual_arr
+        if planned_arr_rwy_ofp:
+            foqa_result["planned_arr_runway"] = planned_arr_rwy_ofp
         # Informational x2/x4 Sim-Rate tagging ONLY (Mini-Batch 16D: requires >= 60.0 cumulative confirmed seconds!) — ZERO FOQA or Punctuality deduction!
         max_sr_used = int(oooi.get("max_sim_rate_used") or 1)
         acc_sec_used = float(oooi.get("accelerated_seconds") or 0.0)
@@ -4691,6 +4789,7 @@ def _refresh_rotation_clock_and_oooi_unlocked(
     delta_sim_sec = 0.0
     dz_zulu_tick = 0.0
     active_sim_rate_now = 1
+    on_ground = telem.get("on_ground")
 
     # Mini-Batch 17B: If SimConnect disconnected mid-flight before a verified real touchdown + slowdown,
     # roll back the unfinished leg cleanly so a future reconnect at a gate NEVER falsely logs DIVERTED!
@@ -4779,6 +4878,34 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         else:
             if cur_abs_sec is not None:
                 cur_oooi["last_abs_time_sec"] = cur_abs_sec
+            # Post-resume MSFS Live-Time snap compensation (17E):
+            # When resuming from `full_sim` pause while MSFS Zulu was frozen, Live Time may snap forward
+            # by the wall-clock pause duration 1-15s after `set_sim_pause(False)`. Shift schedule cleanly once!
+            _pr_grace = state.get("post_resume_grace_until_ts")
+            if _pr_grace is not None:
+                _now_wall = time.time()
+                if _now_wall > float(_pr_grace):
+                    state["post_resume_grace_until_ts"] = None
+                    state["post_resume_zulu_anchor_sec"] = None
+                    state["post_resume_wall_elapsed_sec"] = 0.0
+                elif cur_z_sec is not None and not state.get("on_break") and state.get("schedule_anchored"):
+                    _pr_anchor = state.get("post_resume_zulu_anchor_sec")
+                    _pr_wall = float(state.get("post_resume_wall_elapsed_sec") or 0.0)
+                    if _pr_anchor is not None:
+                        _pr_jump = (float(cur_z_sec) - float(_pr_anchor)) % 86400.0
+                        if 15.0 <= _pr_jump <= min(28800.0, max(180.0, _pr_wall + 180.0)):
+                            _shift_schedule_forward_unlocked(
+                                state,
+                                act_flt_idx,
+                                _pr_jump,
+                                shift_std=(not bool(state.get("post_resume_was_airborne"))),
+                                ref_dt=ref_dt,
+                            )
+                            state["total_paused_sec"] = float(state.get("total_paused_sec") or 0.0) + _pr_jump
+                            state["post_resume_grace_until_ts"] = None
+                            state["post_resume_zulu_anchor_sec"] = None
+                            state["post_resume_wall_elapsed_sec"] = 0.0
+                            _save_active_rotation_to_disk_unlocked(state)
             # Real-time x2/x4 time-compression schedule compensation (OUT -> IN, NOT paused):
             # STRICTLY gated on confirmed active_sim_rate_now >= 2 (NEVER triggered by 1x stutter spikes!)
             if (
@@ -5201,6 +5328,8 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                             state["turnaround_started_zulu_min"] = sim_zulu_min
                             state["turnaround_for_leg_index"] = next_uncomp
                             state["active_flight_leg_index"] = next_uncomp
+                            state["turnaround_last_zulu_min"] = sim_zulu_min
+                            state["inter_leg_clock_rebalance_armed"] = bool(zulu_comp_min_in > 0)
                             if zulu_comp_min_in > 0:
                                 _reanchor_from_leg_unlocked(
                                     state,
@@ -5217,7 +5346,59 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                             _save_active_rotation_to_disk_unlocked(state)
                         else:
                             # Final leg N reached IN -> rotation complete, delete active_rotation.json
+                            state["inter_leg_clock_rebalance_armed"] = False
                             _delete_active_rotation_file(state=state)
+
+    # Inter-leg ground clock rebalance (e.g. after Sim Rate x2/x4 on Leg k, user resets MSFS back to Live/Real Time
+    # or resumes MSFS later on ground before Leg k+1 pushback -> seamlessly realigns Leg k+1..N STD/STA with zero penalty!)
+    if (
+        act_flt_idx >= 1
+        and is_sim_clock
+        and sim_zulu_min is not None
+        and in_cockpit
+        and not effective_paused
+        and on_ground is True
+        and active_sim_rate_now == 1
+        and not state.get("on_break")
+        and cur_oooi.get("out_min") is None
+        and cur_oooi.get("off_min") is None
+        and not cur_oooi.get("in_triggered")
+    ):
+        prev_turn_z = state.get("turnaround_last_zulu_min")
+        cur_leg_std_m = cur_lg.get("effective_std_min") if cur_lg.get("effective_std_min") is not None else cur_lg.get("scheduled_std_min")
+        clock_jump_min = _circular_min_diff(int(sim_zulu_min), int(prev_turn_z)) if prev_turn_z is not None else 0
+        # Trigger rebalance if MSFS Zulu jumped backward >10m or forward >20m during turnaround,
+        # OR if inter-leg rebalance was armed after x4 and MSFS clock is now back near Real UTC while next STD is far off.
+        returned_to_real_after_x4 = bool(
+            state.get("inter_leg_clock_rebalance_armed")
+            and abs(_circular_min_diff(int(sim_zulu_min), int(sys_utc_min))) <= 15
+            and cur_leg_std_m is not None
+            and abs(_circular_min_diff(int(cur_leg_std_m), (int(sim_zulu_min) + turn_min) % 1440)) > 20
+        )
+        discrete_ground_jump = bool(
+            prev_turn_z is not None
+            and (clock_jump_min < -10 or clock_jump_min > 20)
+        )
+        if discrete_ground_jump or returned_to_real_after_x4:
+            # Compute sensible remaining turnaround lead (at least 15m, capped at turn_min)
+            t_start_prev = state.get("turnaround_started_zulu_min")
+            elapsed_t = 0
+            if t_start_prev is not None and prev_turn_z is not None:
+                elapsed_t = max(0, _circular_min_diff(int(prev_turn_z), int(t_start_prev)))
+            rem_lead = max(15, min(turn_min, turn_min - min(elapsed_t, max(0, turn_min - 15))))
+            new_next_std = (int(sim_zulu_min) + rem_lead) % 1440
+            _reanchor_from_leg_unlocked(
+                state,
+                act_flt_idx,
+                new_next_std,
+                ref_dt,
+                turnaround_min=turn_min,
+            )
+            state["turnaround_started_zulu_min"] = int(sim_zulu_min)
+            state["turnaround_for_leg_index"] = act_flt_idx
+            state["inter_leg_clock_rebalance_armed"] = False
+            _save_active_rotation_to_disk_unlocked(state)
+        state["turnaround_last_zulu_min"] = int(sim_zulu_min)
 
     # Process one-shot ground fuel restoration + 3s Fenix override verification on resumed rotations
     if state.get("fuel_restore_pending") or state.get("fuel_restored_status") == "verifying":
@@ -6113,6 +6294,9 @@ def pause_dispatch_rotation(
         _DISPATCH_ROTATION_STATE["pause_context"] = "airborne" if is_airborne else "ground"
         _DISPATCH_ROTATION_STATE["paused_at_epoch"] = now_ep
         _DISPATCH_ROTATION_STATE["paused_prep_remaining_min"] = int(frozen_prep) if (not is_airborne and frozen_prep is not None) else None
+        _DISPATCH_ROTATION_STATE["post_resume_grace_until_ts"] = None
+        _DISPATCH_ROTATION_STATE["post_resume_zulu_anchor_sec"] = None
+        _DISPATCH_ROTATION_STATE["post_resume_wall_elapsed_sec"] = 0.0
         _DISPATCH_ROTATION_STATE["schedule_revision"] = int(_DISPATCH_ROTATION_STATE.get("schedule_revision", 0) or 0) + 1
         _refresh_rotation_clock_and_oooi_unlocked(_DISPATCH_ROTATION_STATE, sim_telem=telem, now_utc=now_utc)
         _save_active_rotation_to_disk_unlocked(_DISPATCH_ROTATION_STATE)
@@ -6183,8 +6367,9 @@ def resume_dispatch_rotation(
         was_mode = str(_DISPATCH_ROTATION_STATE.get("pause_mode") or "").strip().lower()
         was_ctx = str(_DISPATCH_ROTATION_STATE.get("pause_context") or "").strip().lower()
         paused_at = _DISPATCH_ROTATION_STATE.get("paused_at_epoch")
+        prev_break_ts = _DISPATCH_ROTATION_STATE.get("break_started_ts")
         restored_disk = bool(_DISPATCH_ROTATION_STATE.get("restored_from_disk", False))
-        send_sim_unpause = (was_mode == "full_sim")
+        send_sim_unpause = bool(was_mode == "full_sim" or telem.get("is_paused"))
 
         ref_dt, is_sim_clock, sim_zulu_min, _ = _resolve_sim_zulu_clock(telem, now_utc)
         cur_zulu_min = sim_zulu_min if (is_sim_clock and sim_zulu_min is not None) else (ref_dt.hour * 60 + ref_dt.minute)
@@ -6222,6 +6407,16 @@ def resume_dispatch_rotation(
                     ref_dt=ref_dt,
                 )
                 _DISPATCH_ROTATION_STATE["total_paused_sec"] = float(_DISPATCH_ROTATION_STATE.get("total_paused_sec") or 0.0) + shifted_sec
+                _DISPATCH_ROTATION_STATE["post_resume_grace_until_ts"] = None
+                _DISPATCH_ROTATION_STATE["post_resume_zulu_anchor_sec"] = None
+                _DISPATCH_ROTATION_STATE["post_resume_wall_elapsed_sec"] = 0.0
+            elif was_mode == "full_sim" and is_sim_clock and telem.get("zulu_time_sec") is not None:
+                # Arm one-shot 15s Live-Time snap guard in case MSFS Live Time jumps forward right after unpausing
+                _wall_el = max(0.0, time.time() - float(prev_break_ts)) if prev_break_ts is not None else 0.0
+                _DISPATCH_ROTATION_STATE["post_resume_zulu_anchor_sec"] = float(telem["zulu_time_sec"]) % 86400.0
+                _DISPATCH_ROTATION_STATE["post_resume_wall_elapsed_sec"] = _wall_el
+                _DISPATCH_ROTATION_STATE["post_resume_grace_until_ts"] = time.time() + 15.0
+                _DISPATCH_ROTATION_STATE["post_resume_was_airborne"] = (was_ctx == "airborne")
             act_lg = legs[act_flt_idx]
             resumed_hhmm = str(act_lg.get("effective_std_hhmm") or act_lg.get("scheduled_std_hhmm") or "")
         else:

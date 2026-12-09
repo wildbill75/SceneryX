@@ -23,7 +23,29 @@ import hangar_scanner
 import dispatch_engine
 import msfs_lifecycle
 import gatefinder_bridge
-from scanner import run_scan, get_settings, save_settings, load_ratings, save_rating, save_custom_price, save_custom_category, load_custom_prices, get_estimated_price, get_default_gsx_path, load_airport_database, SPECIAL_BUNDLE_MAP, OUTPUT_JSON_PATH, compute_scan_delta, build_library_snapshot, SNAPSHOT_JSON_PATH, get_resource_file_path, audit_all_gsx_profiles, audit_single_airport_gsx, extract_icao_from_gsx_filename, find_bundled_gsx, bundle_gsx_files, _normalize_gsx_stem, USER_DATA_DIR, IS_LITE, APP_VERSION, apply_user_scenery_audit_override, reconcile_cached_addons_metadata
+from scanner import run_scan, get_settings, save_settings, load_ratings, save_rating, save_custom_price, save_custom_category, load_custom_prices, get_estimated_price, get_default_gsx_path, load_airport_database, SPECIAL_BUNDLE_MAP, OUTPUT_JSON_PATH, compute_scan_delta, build_library_snapshot, SNAPSHOT_JSON_PATH, get_resource_file_path, audit_all_gsx_profiles, audit_single_airport_gsx, extract_icao_from_gsx_filename, find_bundled_gsx, bundle_gsx_files, _normalize_gsx_stem, USER_DATA_DIR, IS_LITE, APP_VERSION, apply_user_scenery_audit_override, reconcile_cached_addons_metadata, get_active_sim, get_simulator_environment_summary, switch_active_sim_workspace, auto_detect_default_paths, is_content_xml_2020, is_content_xml_package_active, invalidate_content_xml_cache, _detect_running_sim_version_fast
+
+def _xml_active_value(enabled_bool, is_2020=False):
+    if is_2020:
+        return 'true' if enabled_bool else 'false'
+    return 'Activated' if enabled_bool else 'UserDisabled'
+
+def _xml_is_disabled(elem, is_2020=False):
+    return not is_content_xml_package_active(elem, is_2020=is_2020)
+
+def _xml_is_system_disabled(elem):
+    return str(elem.get('active') or '').strip().lower() == 'systemdisabled'
+
+def _expand_store_sub_dirs(dp):
+    """Expands MSFS 2020 Official root into OneStore / Steam subdirectories when present."""
+    if not dp or not os.path.exists(dp):
+        return []
+    subs = []
+    for sub_name in ('OneStore', 'Steam'):
+        cand = os.path.join(dp, sub_name)
+        if os.path.isdir(cand):
+            subs.append(cand)
+    return subs if subs else [dp]
 
 try:
     import webview.platforms.winforms as wf
@@ -168,12 +190,15 @@ def auto_resolve_known_conflicts():
         enforced_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in enforced_sec_lower}
 
         for cfg in settings.get("scan_paths", []):
+            if not cfg.get('enabled', True):
+                continue
             dp = cfg.get('path', '')
             if dp and os.path.exists(dp):
                 comm_dirs.append(dp)
-                onestore = os.path.join(dp, 'OneStore')
-                if os.path.exists(onestore):
-                    comm_dirs.append(onestore)
+                for store_sub in ('OneStore', 'Steam'):
+                    sub_dir = os.path.join(dp, store_sub)
+                    if os.path.isdir(sub_dir):
+                        comm_dirs.append(sub_dir)
 
         # 1. Physical folders on disk (Community)
         for cd in comm_dirs:
@@ -196,12 +221,13 @@ def auto_resolve_known_conflicts():
                         except Exception as e:
                             print(f"Error ensuring manifest/layout disabled on {dis_path}: {e}")
 
-        # 2. MSFS Content.xml
+        # 2. MSFS Content.xml (dialect-aware, strictly scoped to active simulator)
         for xml_path in get_content_xml_paths():
             if not os.path.exists(xml_path):
                 continue
             try:
                 import xml.etree.ElementTree as ET
+                is_2020_xml = is_content_xml_2020(xml_path)
                 tree = ET.parse(xml_path)
                 root = tree.getroot()
                 changed = False
@@ -210,10 +236,10 @@ def auto_resolve_known_conflicts():
                     clean_name = (name[:-9] if name.endswith('.disabled') else name).lower()
                     clean_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', clean_name)
                     if clean_name in enforced_sec_lower or clean_norm in enforced_norm_lower:
-                        if p.get('active') != 'UserDisabled':
-                            p.set('active', 'UserDisabled')
+                        if not _xml_is_disabled(p, is_2020=is_2020_xml):
+                            p.set('active', _xml_active_value(False, is_2020=is_2020_xml))
                             changed = True
-                            print(f"[CONFLICT SAFEGUARD] Set secondary package to UserDisabled in Content.xml: {name}")
+                            print(f"[CONFLICT SAFEGUARD] Set secondary package disabled in Content.xml: {name}")
                 if changed:
                     tree.write(xml_path, encoding='utf-8', xml_declaration=True)
             except Exception as e:
@@ -476,73 +502,96 @@ def get_folder_to_icaos_map(airports=None):
     return folder_to_icaos, third_party_airport_pkgs
 
 _CACHED_CONTENT_XML_PATH = None
+_CACHED_CONTENT_XML_SIM = None
 
-def get_content_xml_paths():
+def get_content_xml_paths(sim_version=None):
+    """
+    Returns Content.xml paths strictly scoped to the active simulator ('2020' or '2024')
+    so dual-sim users never cross-contaminate MSFS 2020 and MSFS 2024 configurations.
+    """
     local_appdata = os.getenv('LOCALAPPDATA', '')
     appdata = os.getenv('APPDATA', '')
     limitless_cache = os.path.join(local_appdata, r'Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache')
     msfs24_steam = os.path.join(appdata, r'Microsoft Flight Simulator 2024')
+    msfs20_store_xml = os.path.join(local_appdata, r'Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Content.xml')
+    msfs20_steam_xml = os.path.join(appdata, r'Microsoft Flight Simulator\Content.xml')
+
+    target_sim = str(sim_version or '').strip().lower()
+    if target_sim not in ('2020', '2024', 'all'):
+        try:
+            target_sim = get_active_sim()
+        except Exception:
+            target_sim = '2024'
 
     paths = []
 
-    # 1. MSFS 2024 Store / Game Pass (Limitless) - Dynamically discover Xbox Gamertag profile folder and root LocalCache
-    if os.path.exists(limitless_cache):
-        main_limitless_xml = os.path.join(limitless_cache, 'Content.xml')
-        sub_xmls = []
-        try:
-            for item in os.listdir(limitless_cache):
-                sub = os.path.join(limitless_cache, item)
-                if os.path.isdir(sub) and item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects'):
-                    sub_xml = os.path.join(sub, 'Content.xml')
-                    if os.path.exists(sub_xml):
-                        sub_xmls.append(sub_xml)
-        except Exception:
-            pass
+    def _add_path(p_str):
+        if not p_str:
+            return
+        np = os.path.normpath(p_str)
+        if not any(os.path.normcase(x) == os.path.normcase(np) for x in paths):
+            paths.append(np)
 
-        # Synchronization guarantee: If sub_xml exists but main_limitless_xml does not, copy it over!
-        if sub_xmls and not os.path.exists(main_limitless_xml):
+    if target_sim in ('2024', 'all'):
+        # 1. MSFS 2024 Store / Game Pass (Limitless) - Dynamically discover Xbox Gamertag profile folder and root LocalCache
+        if os.path.exists(limitless_cache):
+            main_limitless_xml = os.path.join(limitless_cache, 'Content.xml')
+            sub_xmls = []
             try:
-                import shutil
-                shutil.copy2(sub_xmls[0], main_limitless_xml)
+                for item in os.listdir(limitless_cache):
+                    sub = os.path.join(limitless_cache, item)
+                    if os.path.isdir(sub) and item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects'):
+                        sub_xml = os.path.join(sub, 'Content.xml')
+                        if os.path.exists(sub_xml):
+                            sub_xmls.append(sub_xml)
             except Exception:
                 pass
-        # Conversely, if main_limitless_xml exists, ensure all sub profile folders have it synchronized
-        elif os.path.exists(main_limitless_xml):
+
+            # Synchronization guarantee: If sub_xml exists but main_limitless_xml does not, copy it over!
+            if sub_xmls and not os.path.exists(main_limitless_xml):
+                try:
+                    import shutil
+                    shutil.copy2(sub_xmls[0], main_limitless_xml)
+                except Exception:
+                    pass
+            # Conversely, if main_limitless_xml exists, ensure all sub profile folders have it synchronized
+            elif os.path.exists(main_limitless_xml):
+                for s_xml in sub_xmls:
+                    if not os.path.exists(s_xml):
+                        try:
+                            import shutil
+                            shutil.copy2(main_limitless_xml, s_xml)
+                        except Exception:
+                            pass
+
             for s_xml in sub_xmls:
-                if not os.path.exists(s_xml):
-                    try:
-                        import shutil
-                        shutil.copy2(main_limitless_xml, s_xml)
-                    except Exception:
-                        pass
+                _add_path(s_xml)
+            _add_path(main_limitless_xml)
 
-        for s_xml in sub_xmls:
-            if s_xml not in paths:
-                paths.append(s_xml)
-        if main_limitless_xml not in paths:
-            paths.append(main_limitless_xml)
+        # 2. MSFS 2024 Steam - Dynamically discover user profile folder
+        if os.path.exists(msfs24_steam):
+            try:
+                for item in os.listdir(msfs24_steam):
+                    sub = os.path.join(msfs24_steam, item)
+                    if os.path.isdir(sub):
+                        sub_xml = os.path.join(sub, 'Content.xml')
+                        if os.path.exists(sub_xml):
+                            _add_path(sub_xml)
+            except Exception:
+                pass
+            _add_path(os.path.join(msfs24_steam, 'Content.xml'))
 
-    # 2. MSFS 2024 Steam - Dynamically discover user profile folder
-    if os.path.exists(msfs24_steam):
-        try:
-            for item in os.listdir(msfs24_steam):
-                sub = os.path.join(msfs24_steam, item)
-                if os.path.isdir(sub):
-                    sub_xml = os.path.join(sub, 'Content.xml')
-                    if os.path.exists(sub_xml):
-                        paths.append(sub_xml)
-        except Exception:
-            pass
-        paths.append(os.path.join(msfs24_steam, 'Content.xml'))
+    if target_sim in ('2020', 'all'):
+        # 3. MSFS 2020 Store & Steam
+        _add_path(msfs20_store_xml)
+        _add_path(msfs20_steam_xml)
 
-    # 3. MSFS 2020 Store & Steam
-    paths.append(os.path.join(local_appdata, r'Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Content.xml'))
-    paths.append(os.path.join(appdata, r'Microsoft Flight Simulator\Content.xml'))
-
-    # 4. Dynamically discover Content.xml relative to any user-configured Community/Packages scan_paths
+    # 4. Dynamically discover Content.xml relative to enabled Community/Packages scan_paths (respecting target_sim)
     try:
         st_data = get_settings()
         for sp_cfg in st_data.get('scan_paths', []):
+            if not isinstance(sp_cfg, dict) or not sp_cfg.get('enabled', True):
+                continue
             sp_dir = sp_cfg.get('path', '')
             if not sp_dir or not os.path.exists(sp_dir):
                 continue
@@ -550,53 +599,60 @@ def get_content_xml_paths():
                 if not cand_root or not os.path.isdir(cand_root):
                     continue
                 c_xml = os.path.join(cand_root, 'Content.xml')
-                if os.path.exists(c_xml) and c_xml not in paths:
-                    paths.append(c_xml)
-                try:
-                    for sub_item in os.listdir(cand_root):
-                        sub_dir = os.path.join(cand_root, sub_item)
-                        if os.path.isdir(sub_dir) and sub_item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects', 'Community', 'Official', 'StreamedPackages'):
-                            sub_c_xml = os.path.join(sub_dir, 'Content.xml')
-                            if os.path.exists(sub_c_xml) and sub_c_xml not in paths:
-                                paths.append(sub_c_xml)
-                except Exception:
-                    pass
+                if os.path.exists(c_xml):
+                    is_20_cand = is_content_xml_2020(c_xml)
+                    if target_sim == 'all' or (target_sim == '2020' and is_20_cand) or (target_sim == '2024' and not is_20_cand):
+                        _add_path(c_xml)
+                if target_sim != '2020':
+                    try:
+                        for sub_item in os.listdir(cand_root):
+                            sub_dir = os.path.join(cand_root, sub_item)
+                            if os.path.isdir(sub_dir) and sub_item not in ('Packages', 'PC', '$PC$', 'ModelLibCache', 'SceneryIndexes', 'SimObjects', 'Community', 'Official', 'StreamedPackages'):
+                                sub_c_xml = os.path.join(sub_dir, 'Content.xml')
+                                if os.path.exists(sub_c_xml) and not is_content_xml_2020(sub_c_xml):
+                                    _add_path(sub_c_xml)
+                    except Exception:
+                        pass
     except Exception:
         pass
 
     return paths
 
 
-def get_existing_content_xml_paths():
-    return [p for p in get_content_xml_paths() if os.path.exists(p)]
+def get_existing_content_xml_paths(sim_version=None):
+    return [p for p in get_content_xml_paths(sim_version=sim_version) if os.path.exists(p)]
 
-def get_content_xml_path():
-    global _CACHED_CONTENT_XML_PATH
-    if _CACHED_CONTENT_XML_PATH and os.path.exists(_CACHED_CONTENT_XML_PATH):
+def get_content_xml_path(sim_version=None):
+    global _CACHED_CONTENT_XML_PATH, _CACHED_CONTENT_XML_SIM
+    eff_sim = str(sim_version or '').strip().lower() or get_active_sim()
+    if _CACHED_CONTENT_XML_PATH and _CACHED_CONTENT_XML_SIM == eff_sim and os.path.exists(_CACHED_CONTENT_XML_PATH):
         return _CACHED_CONTENT_XML_PATH
 
-    paths = get_content_xml_paths()
+    paths = get_content_xml_paths(sim_version=eff_sim)
     for p in paths:
         if os.path.exists(p):
             _CACHED_CONTENT_XML_PATH = p
+            _CACHED_CONTENT_XML_SIM = eff_sim
             return p
-    _CACHED_CONTENT_XML_PATH = paths[0]
+    _CACHED_CONTENT_XML_PATH = paths[0] if paths else ''
+    _CACHED_CONTENT_XML_SIM = eff_sim
     return _CACHED_CONTENT_XML_PATH
 
-def sanitize_msfs_content_xml():
+def sanitize_msfs_content_xml(sim_version=None):
     """
-    Enforces absolute immunity and integrity in MSFS Content.xml files:
-    1. Unconditionally restores ANY aircraft, livery, utility, model library, or instrument to 'Activated'.
+    Enforces absolute immunity and integrity in MSFS Content.xml files for the active simulator:
+    1. Unconditionally restores ANY aircraft, livery, utility, model library, or instrument to active.
     2. Strips any corrupt or invalid .disabled elements.
     3. Removes duplicates.
     """
-    content_xml_paths = get_content_xml_paths()
+    content_xml_paths = get_content_xml_paths(sim_version=sim_version)
     for xml_path in content_xml_paths:
         if not os.path.exists(xml_path):
             continue
         try:
             import xml.etree.ElementTree as ET
-            with open(xml_path, 'r', encoding='utf-8', errors='ignore') as f:
+            is_2020_xml = is_content_xml_2020(xml_path)
+            with open(xml_path, 'r', encoding='utf-8-sig', errors='ignore') as f:
                 content = f.read()
             tree = ET.fromstring(content)
             changed = False
@@ -611,14 +667,14 @@ def sanitize_msfs_content_xml():
                     changed = True
                     continue
 
-                if re.search(r'[-_\s.](copy|copie|backup|bak)(\b|\d*)', name.lower()) and elem.get('active') != 'UserDisabled':
+                if re.search(r'[-_\s.](copy|copie|backup|bak)(\b|\d*)', name.lower()) and not _xml_is_disabled(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
 
                 if is_core_or_library_package(name) or is_core_or_library_package(name_clean):
-                    if elem.get('active') == 'UserDisabled':
-                        elem.set('active', 'Activated')
+                    if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem):
+                        elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                         changed = True
 
             if changed:
@@ -958,19 +1014,22 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                     if not full_reset and (name_lower in pre_existing_xml_lower or name_clean_lower in pre_existing_xml_lower):
                         continue
 
-                    # Re-enable all scenery packages to Activated
-                    if elem.get('active') == 'UserDisabled':
-                        elem.set('active', 'Activated')
+                    # Re-enable all scenery packages using native Content.xml dialect
+                    is_2020_xml = is_content_xml_2020(xml_path)
+                    if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem):
+                        elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                         changed = True
 
-                # Always guarantee all aircraft, liveries, instruments and core tools are Activated
+                # Always guarantee all aircraft, liveries, instruments and core tools are active
+                is_2020_xml = is_content_xml_2020(xml_path)
                 for elem in tree.findall('Package'):
                     name = elem.get('name', '')
                     if is_core_or_library_package(name):
-                        if elem.get('active') == 'UserDisabled':
-                            elem.set('active', 'Activated')
+                        if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem):
+                            elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                             changed = True
             else:
+                is_2020_xml = is_content_xml_2020(xml_path)
                 seen_xml_names = set()
                 for elem in tree.findall('Package'):
                     name = elem.get('name', '')
@@ -981,8 +1040,8 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
 
                     # STRICT IMMUNITY: Never touch or disable aircraft, liveries, instruments or tools
                     if is_core_or_library_package(name):
-                        if elem.get('active') == 'UserDisabled':
-                            elem.set('active', 'Activated')
+                        if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem):
+                            elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                             changed = True
                         continue
 
@@ -990,24 +1049,24 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                     if pkg_icaos:
                         is_keep = any(k in target_icaos for k in pkg_icaos)
                         if not is_keep:
-                            if elem.get('active') not in ('UserDisabled', 'SystemDisabled'):
-                                elem.set('active', 'UserDisabled')
+                            if not _xml_is_disabled(elem, is_2020=is_2020_xml):
+                                elem.set('active', _xml_active_value(False, is_2020=is_2020_xml))
                                 disabled_xml_packages.add(name)
                                 changed = True
                         else:
                             all_conflict_sec_lower = _get_enforced_conflict_secondary_packages_lower(airports_cache=all_airports)
                             all_conflict_norm_lower = {re.sub(r'^(community|official)?(fs20|fs24)?-?', '', k) for k in all_conflict_sec_lower}
-                            if elem.get('active') == 'UserDisabled' and clean_lower not in all_conflict_sec_lower and norm not in all_conflict_norm_lower:
-                                elem.set('active', 'Activated')
+                            if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem) and clean_lower not in all_conflict_sec_lower and norm not in all_conflict_norm_lower:
+                                elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                                 changed = True
                     elif name.endswith('.disabled') and not is_core_or_library_package(name):
-                        if elem.get('active') not in ('UserDisabled', 'SystemDisabled'):
-                            elem.set('active', 'UserDisabled')
+                        if not _xml_is_disabled(elem, is_2020=is_2020_xml):
+                            elem.set('active', _xml_active_value(False, is_2020=is_2020_xml))
                             disabled_xml_packages.add(name)
                             changed = True
 
-                # Proactive injection: any real streamed/official airport package on disk not yet in Content.xml must be explicitly added as UserDisabled
-                if all_airports:
+                # Proactive injection: MSFS 2024 streamed/official airport packages on disk not yet in Content.xml
+                if all_airports and not is_2020_xml:
                     for ap in all_airports:
                         ap_ic = (ap.get('icao') or '').upper()
                         if not ap_ic or ap_ic in target_icaos:
@@ -1022,18 +1081,18 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                             if fn_c not in seen_xml_names and fn_n not in seen_xml_names:
                                 if fn_c.startswith(('fs20-', 'fs24-', 'asobo-', 'microsoft-')) and pkg_p and os.path.exists(pkg_p):
                                     if not is_core_or_library_package(fn_c):
-                                        ET.SubElement(tree, 'Package', {'name': fn_c, 'active': 'UserDisabled'})
+                                        ET.SubElement(tree, 'Package', {'name': fn_c, 'active': _xml_active_value(False, is_2020=is_2020_xml)})
                                         seen_xml_names.add(fn_c)
                                         seen_xml_names.add(fn_n)
                                         added_xml_packages.add(fn_c)
                                         changed = True
 
-                # Final immunity sweep: Guarantee ALL aircraft and liveries remain Activated
+                # Final immunity sweep: Guarantee ALL aircraft and liveries remain active
                 for elem in tree.findall('Package'):
                     name = elem.get('name', '')
                     if is_core_or_library_package(name):
-                        if elem.get('active') == 'UserDisabled':
-                            elem.set('active', 'Activated')
+                        if _xml_is_disabled(elem, is_2020=is_2020_xml) and not _xml_is_system_disabled(elem):
+                            elem.set('active', _xml_active_value(True, is_2020=is_2020_xml))
                             changed = True
 
             if changed or not os.path.exists(xml_path):
@@ -1152,14 +1211,15 @@ def fast_update_airport_cache(icao_target, target_pkg_name=None, toggle_all=Fals
         else:
             content_xml_path = get_content_xml_path()
             content_xml_status = {}
-            if os.path.exists(content_xml_path):
+            if content_xml_path and os.path.exists(content_xml_path):
                 try:
                     import xml.etree.ElementTree as ET
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
                     tree = ET.parse(content_xml_path)
                     for p in tree.getroot().findall('Package'):
                         p_name = p.get('name', '')
                         p_clean = p_name[:-9] if p_name.lower().endswith('.disabled') else p_name
-                        content_xml_status[p_clean.lower()] = (p.get('active') == 'Activated')
+                        content_xml_status[p_clean.lower()] = is_content_xml_package_active(p, is_2020=is_2020_xml)
                 except Exception:
                     pass
 
@@ -1661,8 +1721,18 @@ class Api:
             payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
             auto_send = bool(payload.get("auto_send_crash_reports", True))
             telemetry = bool(payload.get("send_anonymous_telemetry", True))
-            ok = flight_bug_reporter.save_privacy_settings(auto_send, telemetry)
-            return json.dumps({"status": "ok" if ok else "error"}, ensure_ascii=False)
+            save_settings({
+                "auto_send_crash_reports": auto_send,
+                "send_anonymous_telemetry": telemetry,
+            }, partial=True)
+            try:
+                flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
+                    "auto_send_crash_reports": auto_send,
+                    "send_anonymous_telemetry": telemetry,
+                })
+            except Exception:
+                pass
+            return json.dumps({"status": "ok"}, ensure_ascii=False)
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
@@ -1860,8 +1930,7 @@ class Api:
             post_dir_fp = Api._compute_scan_dirs_fingerprint(scan_paths_cfg) if scan_paths_cfg else dir_fp
             if post_dir_fp:
                 try:
-                    settings["_last_scan_dir_fingerprint"] = post_dir_fp
-                    save_settings(settings)
+                    save_settings({"_last_scan_dir_fingerprint": post_dir_fp}, partial=True)
                 except Exception:
                     pass
             if os.path.exists(OUTPUT_JSON_PATH):
@@ -1895,8 +1964,7 @@ class Api:
         self._startup_scanned = True
         if dir_fp:
             try:
-                settings["_last_scan_dir_fingerprint"] = dir_fp
-                save_settings(settings)
+                save_settings({"_last_scan_dir_fingerprint": dir_fp}, partial=True)
             except Exception:
                 pass
         if os.path.exists(OUTPUT_JSON_PATH):
@@ -3536,11 +3604,13 @@ class Api:
                 return json.dumps({"status": "error", "message": "Asobo base airports cannot be disabled."})
 
             curr_disabled = ap.get('is_disabled', False)
-            new_active_val = 'UserDisabled' if not curr_disabled else 'Activated'
+            should_enable_ap = bool(curr_disabled)
 
             import xml.etree.ElementTree as ET
             for content_xml_path in target_xml_paths:
                 try:
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
+                    new_active_val = _xml_active_value(should_enable_ap, is_2020=is_2020_xml)
                     tree = ET.parse(content_xml_path)
                     root = tree.getroot()
                     changed = False
@@ -3603,6 +3673,10 @@ class Api:
                 import leaderboard_sync
                 ident = leaderboard_sync.load_local_identity()
                 cfg["pilot_callsign"] = str(ident.get("callsign") or "")
+            except Exception:
+                pass
+            try:
+                cfg["sim_env"] = get_simulator_environment_summary(cfg)
             except Exception:
                 pass
             return json.dumps(cfg, ensure_ascii=False)
@@ -3841,9 +3915,7 @@ class Api:
     def set_app_language(self, lang):
         try:
             norm = "fr" if str(lang or "").strip().lower().startswith("fr") else "en"
-            st = get_settings()
-            st["language"] = norm
-            updated = save_settings(st)
+            updated = save_settings({"language": norm}, partial=True)
             try:
                 import flight_remote_server
                 flight_remote_server.set_remote_panel_language(norm)
@@ -3867,10 +3939,31 @@ class Api:
     def save_settings(self, settings_json):
         try:
             data = json.loads(settings_json)
-            updated = save_settings(data)
-            if isinstance(data, dict) and any(k in data for k in ("scan_paths", "community_path", "official_path", "sim_type", "gsx_profile_path")):
+            is_partial = False
+            if isinstance(data, dict):
+                data.pop("sim_env", None)
+                is_partial = bool(data.pop("_partial", False))
+            paths_touched = isinstance(data, dict) and any(
+                k in data for k in ("scan_paths", "community_path", "official_path", "sim_type", "active_sim", "gsx_profile_path")
+            )
+            if paths_touched:
+                data["_last_scan_dir_fingerprint"] = ""
+            updated = save_settings(data, partial=is_partial)
+            if paths_touched:
+                global _CACHED_CONTENT_XML_PATH, _CACHED_CONTENT_XML_SIM
+                _CACHED_CONTENT_XML_PATH = None
+                _CACHED_CONTENT_XML_SIM = None
+                invalidate_content_xml_cache()
                 Api._invalidate_scenery_caches()
                 Api._invalidate_hangar_caches()
+            if isinstance(data, dict) and ("auto_send_crash_reports" in data or "send_anonymous_telemetry" in data):
+                try:
+                    flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
+                        "auto_send_crash_reports": bool(updated.get("auto_send_crash_reports", True)),
+                        "send_anonymous_telemetry": bool(updated.get("send_anonymous_telemetry", True)),
+                    })
+                except Exception:
+                    pass
             callsign_sync_res = None
             if isinstance(data, dict) and "pilot_callsign" in data:
                 try:
@@ -3973,29 +4066,10 @@ class Api:
         try:
             if is_core_or_library_package(package_path):
                 return json.dumps({"status": "error", "message": "Protected aircraft/livery/utility package cannot be modified."})
-            content_xml_path = get_content_xml_path()
+            target_xml_paths = get_existing_content_xml_paths()
             pkg_name = os.path.basename(package_path)
             clean_pkg = pkg_name[:-9] if pkg_name.endswith('.disabled') else pkg_name
             p_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', clean_pkg.lower())
-
-            is_enabled = True
-            if os.path.exists(content_xml_path):
-                import xml.etree.ElementTree as ET
-                tree = ET.parse(content_xml_path)
-                root = tree.getroot()
-                changed = False
-                for p in root.findall('Package'):
-                    name = p.get('name', '')
-                    clean = name[:-9] if name.endswith('.disabled') else name
-                    s_norm = re.sub(r'^(community|official)?(fs20|fs24)?-?', '', clean.lower())
-                    if clean.lower() == clean_pkg.lower() or p_norm == s_norm:
-                        curr = p.get('active', 'Activated')
-                        new_val = 'UserDisabled' if curr == 'Activated' else 'Activated'
-                        p.set('active', new_val)
-                        is_enabled = (new_val == 'Activated')
-                        changed = True
-                if changed:
-                    tree.write(content_xml_path, encoding='utf-8', xml_declaration=True)
 
             target_path = package_path
             if not os.path.exists(target_path):
@@ -4005,8 +4079,9 @@ class Api:
                     dp = cfg.get('path', '')
                     if not dp or not os.path.exists(dp):
                         continue
-                    onestore = os.path.join(dp, 'OneStore')
-                    dirs = [onestore, dp] if os.path.exists(onestore) else [dp]
+                    dirs = _expand_store_sub_dirs(dp)
+                    if dp not in dirs:
+                        dirs.append(dp)
                     cand_list = [pkg_name, clean_pkg + '.disabled', clean_pkg] if pkg_name.endswith('.disabled') else [pkg_name, clean_pkg, clean_pkg + '.disabled']
                     found = False
                     for d in dirs:
@@ -4035,19 +4110,25 @@ class Api:
                         return True
                 return False
 
-            # Determine whether we are ENABLING or DISABLING
+            # Determine whether we are ENABLING or DISABLING (single clean pass, dialect-aware)
             is_currently_disabled = False
 
-            if os.path.exists(content_xml_path):
-                import xml.etree.ElementTree as ET
-                tree = ET.parse(content_xml_path)
-                root = tree.getroot()
-                for p in root.findall('Package'):
-                    name = p.get('name', '')
-                    if is_xml_match(clean_pkg, name, icao):
-                        if p.get('active') == 'UserDisabled' or name.lower().endswith('.disabled'):
-                            is_currently_disabled = True
-                            break
+            import xml.etree.ElementTree as ET
+            for content_xml_path in target_xml_paths:
+                try:
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
+                    tree = ET.parse(content_xml_path)
+                    root = tree.getroot()
+                    for p in root.findall('Package'):
+                        name = p.get('name', '')
+                        if is_xml_match(clean_pkg, name, icao):
+                            if _xml_is_disabled(p, is_2020=is_2020_xml) or name.lower().endswith('.disabled'):
+                                is_currently_disabled = True
+                                break
+                except Exception:
+                    pass
+                if is_currently_disabled:
+                    break
 
             if os.path.exists(target_path):
                 if target_path.endswith('.disabled') or os.path.exists(os.path.join(target_path, 'manifest.json.disabled')):
@@ -4068,55 +4149,57 @@ class Api:
                             pkg_p = src.get('package_path', '')
                             other_packages_to_disable.append((fn_clean, pkg_p))
 
-            # 1. Update Content.xml for target package AND other conflicting packages for this ICAO
-            if os.path.exists(content_xml_path):
-                import xml.etree.ElementTree as ET
-                tree = ET.parse(content_xml_path)
-                root = tree.getroot()
-                changed = False
-                seen_packages = set()
-                to_remove = []
+            # 1. Update active simulator's Content.xml for target package AND other conflicting packages for this ICAO
+            for content_xml_path in target_xml_paths:
+                try:
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
+                    tree = ET.parse(content_xml_path)
+                    root = tree.getroot()
+                    changed = False
+                    seen_packages = set()
+                    to_remove = []
 
-                for p in list(root.findall('Package')):
-                    name = p.get('name', '')
-                    clean = name[:-9] if name.lower().endswith('.disabled') else name
-                    p.set('name', clean)
+                    for p in list(root.findall('Package')):
+                        name = p.get('name', '')
+                        clean = name[:-9] if name.lower().endswith('.disabled') else name
+                        p.set('name', clean)
 
-                    if clean.lower() in seen_packages:
-                        to_remove.append(p)
-                        changed = True
-                        continue
-                    seen_packages.add(clean.lower())
-                    
-                    if is_xml_match(clean_pkg, name, icao):
-                        new_val = 'Activated' if should_enable else 'UserDisabled'
-                        p.set('active', new_val)
-                        changed = True
-                    elif should_enable and icao and icao.lower() in clean.lower():
-                        p.set('active', 'UserDisabled')
-                        changed = True
+                        if clean.lower() in seen_packages:
+                            to_remove.append(p)
+                            changed = True
+                            continue
+                        seen_packages.add(clean.lower())
+                        
+                        if is_xml_match(clean_pkg, name, icao):
+                            p.set('active', _xml_active_value(should_enable, is_2020=is_2020_xml))
+                            changed = True
+                        elif should_enable and icao and icao.lower() in clean.lower():
+                            p.set('active', _xml_active_value(False, is_2020=is_2020_xml))
+                            changed = True
 
-                for p in to_remove:
-                    root.remove(p)
+                    for p in to_remove:
+                        root.remove(p)
 
-                # If target or other packages for this ICAO weren't in Content.xml, add them
-                if clean_pkg.lower() not in seen_packages:
-                    new_p = ET.SubElement(root, 'Package')
-                    new_p.set('name', clean_pkg)
-                    new_p.set('active', 'Activated' if should_enable else 'UserDisabled')
-                    seen_packages.add(clean_pkg.lower())
-                    changed = True
-
-                for fn_other, p_other in other_packages_to_disable:
-                    if fn_other.lower() not in seen_packages:
+                    # If target or other packages for this ICAO weren't in Content.xml, add them
+                    if clean_pkg.lower() not in seen_packages:
                         new_p = ET.SubElement(root, 'Package')
-                        new_p.set('name', fn_other)
-                        new_p.set('active', 'UserDisabled')
-                        seen_packages.add(fn_other.lower())
+                        new_p.set('name', clean_pkg)
+                        new_p.set('active', _xml_active_value(should_enable, is_2020=is_2020_xml))
+                        seen_packages.add(clean_pkg.lower())
                         changed = True
 
-                if changed:
-                    tree.write(content_xml_path, encoding='utf-8', xml_declaration=True)
+                    for fn_other, p_other in other_packages_to_disable:
+                        if fn_other.lower() not in seen_packages:
+                            new_p = ET.SubElement(root, 'Package')
+                            new_p.set('name', fn_other)
+                            new_p.set('active', _xml_active_value(False, is_2020=is_2020_xml))
+                            seen_packages.add(fn_other.lower())
+                            changed = True
+
+                    if changed:
+                        tree.write(content_xml_path, encoding='utf-8', xml_declaration=True)
+                except Exception as ex:
+                    print(f"Error updating {content_xml_path}: {ex}")
 
             # 2. Update physical disk files for target package AND other conflicting packages
             if should_enable:
@@ -4148,6 +4231,8 @@ class Api:
             import xml.etree.ElementTree as ET
             for content_xml_path in target_xml_paths:
                 try:
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
+                    dis_val = _xml_active_value(False, is_2020=is_2020_xml)
                     tree = ET.parse(content_xml_path)
                     root = tree.getroot()
                     changed = False
@@ -4158,7 +4243,7 @@ class Api:
                         p.set('name', clean)
                         seen_dis.add(clean.lower())
                         if icao.lower() in clean.lower():
-                            p.set('active', 'UserDisabled')
+                            p.set('active', dis_val)
                             changed = True
 
                     if ap_obj and ap_obj.get('all_sources'):
@@ -4168,7 +4253,7 @@ class Api:
                             if fn_clean.lower() not in seen_dis:
                                 new_p = ET.SubElement(root, 'Package')
                                 new_p.set('name', fn_clean)
-                                new_p.set('active', 'UserDisabled')
+                                new_p.set('active', dis_val)
                                 seen_dis.add(fn_clean.lower())
                                 changed = True
 
@@ -4257,10 +4342,8 @@ class Api:
                                 or clean_norm == target_norm
                                 or ((clean_lower.startswith('fs20-asobo-') or clean_lower.startswith('fs24-asobo-') or clean_lower.startswith('fs20-microsoft-') or clean_lower.startswith('fs24-microsoft-')) and ('asobo' in target_clean.lower() or 'microsoft' in target_clean.lower()))
                             )
-                            if is_target:
-                                p.set('active', 'Activated')
-                            else:
-                                p.set('active', 'UserDisabled')
+                            is_2020_xml = is_content_xml_2020(content_xml_path)
+                            p.set('active', _xml_active_value(bool(is_target), is_2020=is_2020_xml))
                             changed = True
 
                     for p in to_remove:
@@ -4268,6 +4351,7 @@ class Api:
 
                     # Ensure all sources for this airport (including streamed/Asobo) are represented in Content.xml
                     if ap_obj and ap_obj.get('all_sources'):
+                        is_2020_xml = is_content_xml_2020(content_xml_path)
                         for src in ap_obj['all_sources']:
                             if src.get('is_fix_patch') or src.get('is_addon'):
                                 continue
@@ -4285,7 +4369,7 @@ class Api:
                             if fn_clean_lower not in seen and fn_norm not in seen_norms:
                                 new_p = ET.SubElement(root, 'Package')
                                 new_p.set('name', fn_clean)
-                                new_p.set('active', 'Activated' if is_target else 'UserDisabled')
+                                new_p.set('active', _xml_active_value(bool(is_target), is_2020=is_2020_xml))
                                 seen.add(fn_clean_lower)
                                 seen_norms.add(fn_norm)
                                 changed = True
@@ -4422,7 +4506,8 @@ class Api:
                                 break
 
                         if matched_fix is not None:
-                            p.set('active', 'Activated' if matched_fix[1] else 'UserDisabled')
+                            is_2020_xml = is_content_xml_2020(content_xml_path)
+                            p.set('active', _xml_active_value(bool(matched_fix[1]), is_2020=is_2020_xml))
                             changed = True
                             continue
 
@@ -4435,13 +4520,15 @@ class Api:
                                     or clean_norm == target_norm
                                     or ((clean_lower.startswith('fs20-asobo-') or clean_lower.startswith('fs24-asobo-') or clean_lower.startswith('fs20-microsoft-') or clean_lower.startswith('fs24-microsoft-')) and ('asobo' in target_clean.lower() or 'microsoft' in target_clean.lower()))
                                 )
-                                p.set('active', 'Activated' if is_target else 'UserDisabled')
+                                is_2020_xml = is_content_xml_2020(content_xml_path)
+                                p.set('active', _xml_active_value(bool(is_target), is_2020=is_2020_xml))
                                 changed = True
 
                     for p in to_remove:
                         root.remove(p)
 
                     if target_clean and ap_obj and ap_obj.get('all_sources'):
+                        is_2020_xml = is_content_xml_2020(content_xml_path)
                         for src in ap_obj['all_sources']:
                             if src.get('is_fix_patch') or src.get('is_addon'):
                                 continue
@@ -4459,7 +4546,7 @@ class Api:
                             if fn_clean_lower not in seen and fn_norm not in seen_norms:
                                 new_p = ET.SubElement(root, 'Package')
                                 new_p.set('name', fn_clean)
-                                new_p.set('active', 'Activated' if is_target else 'UserDisabled')
+                                new_p.set('active', _xml_active_value(bool(is_target), is_2020=is_2020_xml))
                                 seen.add(fn_clean_lower)
                                 seen_norms.add(fn_norm)
                                 changed = True
@@ -4607,6 +4694,7 @@ class Api:
             import xml.etree.ElementTree as ET
             for content_xml_path in target_xml_paths:
                 try:
+                    is_2020_xml = is_content_xml_2020(content_xml_path)
                     tree = ET.parse(content_xml_path)
                     root = tree.getroot()
                     changed = False
@@ -4615,7 +4703,7 @@ class Api:
                         clean = name[:-9] if name.lower().endswith('.disabled') else name
                         p.set('name', clean)
                         if clean.lower() == clean_name.lower() or clean_name.lower() in clean.lower() or clean.lower() in clean_name.lower():
-                            p.set('active', 'Activated' if should_enable else 'UserDisabled')
+                            p.set('active', _xml_active_value(bool(should_enable), is_2020=is_2020_xml))
                             changed = True
                     if changed:
                         tree.write(content_xml_path, encoding='utf-8', xml_declaration=True)
@@ -4720,8 +4808,7 @@ class Api:
                     dp = cfg.get('path', '')
                     if not os.path.exists(dp):
                         continue
-                    onestore = os.path.join(dp, 'OneStore')
-                    target_dirs = [onestore] if os.path.exists(onestore) else [dp]
+                    target_dirs = _expand_store_sub_dirs(dp)
                     for td in target_dirs:
                         if not os.path.exists(td):
                             continue
@@ -4737,9 +4824,10 @@ class Api:
                     if os.path.exists(xml_path):
                         try:
                             import xml.etree.ElementTree as ET
+                            is_2020_xml = is_content_xml_2020(xml_path)
                             tree = ET.parse(xml_path)
                             for elem in tree.getroot().findall('Package'):
-                                if elem.get('active') == 'UserDisabled':
+                                if _xml_is_disabled(elem, is_2020=is_2020_xml):
                                     pre_existing_disabled_xml.append(elem.get('name', ''))
                         except Exception:
                             pass
@@ -4757,8 +4845,7 @@ class Api:
                     dp_lower = dp.lower()
                     is_community = 'community' in dp_lower
 
-                    onestore = os.path.join(dp, 'OneStore')
-                    target_dirs = [onestore] if os.path.exists(onestore) else [dp]
+                    target_dirs = _expand_store_sub_dirs(dp)
 
                     for td in target_dirs:
                         if not os.path.exists(td):
@@ -4766,7 +4853,7 @@ class Api:
                         try:
                             for item in os.listdir(td):
                                 item_p = os.path.join(td, item)
-                                if not os.path.isdir(item_p) or item == 'OneStore':
+                                if not os.path.isdir(item_p) or item.lower() in ('onestore', 'steam'):
                                     continue
 
                                 item_lower = item.lower()
@@ -5076,8 +5163,7 @@ class Api:
                 is_community = "community" in dp.lower()
                 if not is_community:
                     continue
-                onestore = os.path.join(dp, "OneStore")
-                target_dirs = [onestore] if os.path.exists(onestore) else [dp]
+                target_dirs = _expand_store_sub_dirs(dp)
 
                 for td in target_dirs:
                     if not os.path.exists(td):
@@ -5089,7 +5175,7 @@ class Api:
 
                     for item in entries:
                         item_p = os.path.join(td, item)
-                        if not os.path.isdir(item_p) or item == "OneStore":
+                        if not os.path.isdir(item_p) or item.lower() in ("onestore", "steam"):
                             continue
                         is_disk_disabled = item.lower().endswith(".disabled")
                         item_clean = item[:-9] if is_disk_disabled else item
@@ -5446,8 +5532,7 @@ class Api:
                     if not os.path.exists(dp):
                         continue
 
-                    onestore = os.path.join(dp, 'OneStore')
-                    target_dirs = [onestore] if os.path.exists(onestore) else [dp]
+                    target_dirs = _expand_store_sub_dirs(dp)
 
                     for td in target_dirs:
                         if not os.path.exists(td):
@@ -5666,9 +5751,10 @@ class Api:
                 valid_dir = os.path.expanduser("~")
 
             valid_dir = os.path.abspath(valid_dir)
-            result = window.create_file_dialog(webview.FOLDER_DIALOG, directory=valid_dir)
+            folder_dlg_type = getattr(getattr(webview, "FileDialog", None), "FOLDER", webview.FOLDER_DIALOG)
+            result = window.create_file_dialog(folder_dlg_type, directory=valid_dir)
             if result and len(result) > 0:
-                selected = result[0]
+                selected = result[0] if isinstance(result, (list, tuple)) else str(result)
                 if os.path.isfile(selected):
                     selected = os.path.dirname(selected)
                 return selected
@@ -5714,11 +5800,20 @@ class Api:
                 os.startfile(parent_dir)
                 return True
 
-            # 5. Fallback for StreamedPackages
-            streamed_dir = r'C:\Users\Bertrand\AppData\Local\Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\StreamedPackages'
-            if os.path.exists(streamed_dir):
-                os.startfile(streamed_dir)
-                return True
+            # 5. Fallback for active simulator StreamedPackages or primary Community folder (dynamic, never hardcoded)
+            active_sim_open = get_active_sim()
+            if active_sim_open == "2024":
+                local_appdata = os.getenv('LOCALAPPDATA', '')
+                streamed_dir = os.path.join(local_appdata, r'Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\StreamedPackages')
+                if os.path.exists(streamed_dir):
+                    os.startfile(streamed_dir)
+                    return True
+            for sp_cfg in (get_settings().get('scan_paths') or []):
+                if isinstance(sp_cfg, dict) and sp_cfg.get('enabled', True):
+                    cand_p = sp_cfg.get('path', '')
+                    if cand_p and os.path.isdir(cand_p):
+                        os.startfile(cand_p)
+                        return True
 
             return False
         except Exception as e:
@@ -9079,6 +9174,8 @@ class Api:
         try:
             settings = get_settings()
             for sp in settings.get("scan_paths", []):
+                if not isinstance(sp, dict) or not sp.get("enabled", True):
+                    continue
                 p = sp.get("path", "")
                 if "community" in p.lower() and os.path.exists(p) and p not in paths:
                     paths.append(p)
@@ -9121,19 +9218,21 @@ class Api:
         for p in get_content_xml_paths():
             if os.path.exists(p):
                 try:
-                    with open(p, "r", encoding="utf-8") as f:
+                    with open(p, "r", encoding="utf-8-sig", errors="ignore") as f:
                         cxml = f.read()
                     cxml_new = re.sub(r'\s*<Package name="[^"]*wildbill75-sceneryx"[^>]*/>', '', cxml)
-                    if not has_fs24_only:
-                        cxml_new = re.sub(r'\s*<Package name="communityfs24-sceneryx-ingame-panel"[^>]*/>', '', cxml_new)
-                    needed = []
-                    if has_fs20:
-                        needed.append("communityfs20-sceneryx-ingame-panel")
-                    if has_fs24_only:
-                        needed.append("communityfs24-sceneryx-ingame-panel")
-                    for pk in needed:
-                        if f'<Package name="{pk}"' not in cxml_new and '</Packages>' in cxml_new:
-                            cxml_new = cxml_new.replace('</Packages>', f'\t<Package name="{pk}" active="Activated" />\n</Packages>')
+                    # MSFS 2020 loads Community\sceneryx-ingame-panel directly without communityfs20-/Activated entries
+                    if not is_content_xml_2020(p):
+                        if not has_fs24_only:
+                            cxml_new = re.sub(r'\s*<Package name="communityfs24-sceneryx-ingame-panel"[^>]*/>', '', cxml_new)
+                        needed = []
+                        if has_fs20:
+                            needed.append("communityfs20-sceneryx-ingame-panel")
+                        if has_fs24_only:
+                            needed.append("communityfs24-sceneryx-ingame-panel")
+                        for pk in needed:
+                            if f'<Package name="{pk}"' not in cxml_new and '</Packages>' in cxml_new:
+                                cxml_new = cxml_new.replace('</Packages>', f'\t<Package name="{pk}" active="Activated" />\n</Packages>')
                     if cxml_new != cxml:
                         with open(p, "w", encoding="utf-8") as f:
                             f.write(cxml_new)
@@ -9466,17 +9565,99 @@ class Api:
             sync_only=True,
         )
 
+    def get_simulator_environment(self):
+        """Returns detected MSFS 2020 / MSFS 2024 editions and current active simulator workspace."""
+        try:
+            st = get_settings()
+            summary = get_simulator_environment_summary(st)
+            summary["status"] = "ok"
+            return json.dumps(summary, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def auto_detect_sim_paths(self, sim_version=""):
+        """Re-reads UserCfg.opt for the active (or requested) simulator and returns clean default scan paths."""
+        try:
+            st = get_settings()
+            target_sim = str(sim_version or "").strip()
+            if target_sim not in ("2020", "2024"):
+                target_sim = get_active_sim(st)
+            detected = auto_detect_default_paths(sim_version=target_sim)
+            summary = get_simulator_environment_summary(st)
+            return json.dumps({
+                "status": "ok",
+                "sim_version": target_sim,
+                "paths": detected,
+                "sim_env": summary,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def switch_active_simulator(self, sim_version):
+        """
+        Switches active simulator workspace ('2020' <-> '2024') cleanly without touching MSFS files on disk.
+        Persists outgoing simulator caches/paths and restores (or scans) the target simulator workspace.
+        """
+        try:
+            target = str(sim_version or "").strip()
+            if target not in ("2020", "2024"):
+                return json.dumps({"status": "error", "message": f"Invalid simulator version: {sim_version}"}, ensure_ascii=False)
+            saved_st, cache_restored = switch_active_sim_workspace(target)
+            global AIRPORTS_CACHE, _CACHED_CONTENT_XML_PATH, _CACHED_CONTENT_XML_SIM
+            AIRPORTS_CACHE = None
+            _CACHED_CONTENT_XML_PATH = None
+            _CACHED_CONTENT_XML_SIM = None
+            invalidate_content_xml_cache()
+            Api._invalidate_scenery_caches()
+            Api._invalidate_hangar_caches()
+
+            airports_list = []
+            if cache_restored and os.path.exists(OUTPUT_JSON_PATH):
+                try:
+                    with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
+                        airports_list = json.load(f)
+                except Exception:
+                    airports_list = []
+            if not airports_list:
+                airports_list = run_scan()
+                cache_restored = False
+            AIRPORTS_CACHE = airports_list
+
+            sim_env = get_simulator_environment_summary(saved_st)
+            saved_out = dict(saved_st)
+            saved_out["sim_env"] = sim_env
+            return json.dumps({
+                "status": "ok",
+                "active_sim": target,
+                "cache_restored": bool(cache_restored),
+                "airports_count": len(airports_list),
+                "settings": saved_out,
+                "sim_env": sim_env,
+            }, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     def get_msfs_launch_info(self):
-        """Returns detected MSFS 2024 / MSFS 2020 installation info and current running state."""
+        """Returns detected MSFS 2024 / MSFS 2020 installation info, active workspace, and current running state."""
         try:
             sim_running = bool(self._is_sim_running_guard())
             st = get_settings()
-            editions = msfs_lifecycle.detect_installed_msfs_editions(scan_paths=st.get("scan_paths", []))
+            active_sim = get_active_sim(st)
+            sim_env = get_simulator_environment_summary(st)
+            editions = msfs_lifecycle.detect_installed_msfs_editions(
+                scan_paths=st.get("scan_paths", []),
+                active_sim=active_sim,
+            )
             primary = editions[0] if editions else None
             gf_state = gatefinder_bridge.get_gatefinder_state(st)
             return json.dumps({
                 "status": "ok",
                 "is_sim_running": sim_running,
+                "active_sim": active_sim,
+                "running_sim": sim_env.get("running_sim"),
+                "running_mismatch": bool(sim_env.get("running_mismatch", False)),
+                "is_dual_sim": bool(sim_env.get("is_dual_sim", False)),
+                "detected_versions": sim_env.get("detected_versions") or [],
                 "detected": bool(primary),
                 "primary": primary,
                 "editions": editions,
@@ -9495,10 +9676,12 @@ class Api:
             if IS_LITE:
                 return json.dumps({"status": "locked", "is_lite": True, "message": "1-Click Optimize & Launch MSFS is only available in SceneryX Pro."})
             st = get_settings()
+            active_sim = get_active_sim(st)
             res = msfs_lifecycle.launch_msfs_simulator_fast(
                 is_sim_running_fn=self._is_sim_running_guard,
                 scan_paths=st.get("scan_paths", []),
                 preferred_key=str(preferred_key or "").strip(),
+                active_sim=active_sim,
             )
             if isinstance(res, dict) and res.get("status") in ("ok", "already_running"):
                 if bool(st.get("auto_launch_gatefinder_with_msfs", False)):
@@ -9551,17 +9734,21 @@ class Api:
             st = get_settings()
             curr_custom = str(st.get("gatefinder_exe_path") or "").strip()
             init_dir = os.path.dirname(curr_custom) if curr_custom and os.path.isdir(os.path.dirname(curr_custom)) else ""
+            if not init_dir or not os.path.isdir(init_dir):
+                init_dir = os.path.abspath(os.path.expanduser("~"))
+            else:
+                init_dir = os.path.abspath(init_dir)
+            open_dlg_type = getattr(getattr(webview, "FileDialog", None), "OPEN", webview.OPEN_DIALOG)
             dlg_kwargs = {
                 "allow_multiple": False,
-                "file_types": ("GateFinder Executable (GateFinder*.exe;*.exe)", "All files (*.*)"),
+                "directory": init_dir,
+                "file_types": ("GateFinder Executable (*.exe)", "All files (*.*)"),
             }
-            if init_dir:
-                dlg_kwargs["directory"] = init_dir
-            result = win.create_file_dialog(webview.OPEN_DIALOG, **dlg_kwargs)
+            result = win.create_file_dialog(open_dlg_type, **dlg_kwargs)
             if not result or len(result) == 0:
                 return json.dumps({"status": "cancelled"}, ensure_ascii=False)
 
-            chosen = str(result[0] or "").strip()
+            chosen = str((result[0] if isinstance(result, (list, tuple)) else result) or "").strip()
             if not gatefinder_bridge.is_valid_gatefinder_exe(chosen):
                 return json.dumps({
                     "status": "invalid",
@@ -9569,8 +9756,7 @@ class Api:
                 }, ensure_ascii=False)
 
             abs_chosen = os.path.abspath(chosen)
-            st["gatefinder_exe_path"] = abs_chosen
-            updated = save_settings(st)
+            updated = save_settings({"gatefinder_exe_path": abs_chosen}, partial=True)
             gf_state = gatefinder_bridge.get_gatefinder_state(updated)
             gf_state["settings"] = updated
             return json.dumps(gf_state, ensure_ascii=False)
@@ -9580,9 +9766,7 @@ class Api:
     def clear_gatefinder_custom_path(self):
         """Clears the manual GateFinder.exe path override and reverts to automatic local detection."""
         try:
-            st = get_settings()
-            st["gatefinder_exe_path"] = ""
-            updated = save_settings(st)
+            updated = save_settings({"gatefinder_exe_path": ""}, partial=True)
             gf_state = gatefinder_bridge.get_gatefinder_state(updated)
             gf_state["settings"] = updated
             return json.dumps(gf_state, ensure_ascii=False)

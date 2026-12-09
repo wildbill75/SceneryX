@@ -562,13 +562,25 @@ def get_active_community_directories() -> List[str]:
 
     if not dirs:
         local_appdata = os.environ.get("LOCALAPPDATA", "")
-        for rel in (
-            r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community",
-            r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community2024",
-            r"Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Packages\Community",
-        ):
-            cand = os.path.join(local_appdata, rel)
-            if os.path.isdir(cand):
+        appdata = os.environ.get("APPDATA", "")
+        active_sim_t = "2024"
+        try:
+            import scanner as _sc_t
+            active_sim_t = _sc_t.get_active_sim()
+        except Exception:
+            pass
+        cands_24 = [
+            os.path.join(local_appdata, r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community"),
+            os.path.join(local_appdata, r"Packages\Microsoft.Limitless_8wekyb3d8bbwe\LocalCache\Packages\Community2024"),
+            os.path.join(appdata, r"Microsoft Flight Simulator 2024\Packages\Community"),
+        ]
+        cands_20 = [
+            os.path.join(local_appdata, r"Packages\Microsoft.FlightSimulator_8wekyb3d8bbwe\LocalCache\Packages\Community"),
+            os.path.join(appdata, r"Microsoft Flight Simulator\Packages\Community"),
+        ]
+        ordered_cands = (cands_20 if active_sim_t == "2020" else cands_24)
+        for cand in ordered_cands:
+            if cand and os.path.isdir(cand):
                 norm = os.path.normcase(os.path.abspath(cand))
                 if norm not in seen:
                     seen.add(norm)
@@ -581,7 +593,7 @@ def _read_manifest_meta(folder_path: str) -> Tuple[str, str]:
     if not os.path.isfile(mp):
         return "", ""
     try:
-        with open(mp, "r", encoding="utf-8", errors="ignore") as f:
+        with open(mp, "r", encoding="utf-8-sig", errors="ignore") as f:
             data = json.load(f)
         if isinstance(data, dict):
             return str(data.get("title") or "").strip(), str(data.get("creator") or "").strip()
