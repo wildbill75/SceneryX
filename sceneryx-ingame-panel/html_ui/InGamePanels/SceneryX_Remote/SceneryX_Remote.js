@@ -2492,6 +2492,56 @@ if (typeof checkAutoload === "function") {
         return d;
     }
 
+    function hhmmToMinJs(str) {
+        let m = /^\s*(\d{1,2}):?(\d{2})/.exec(String(str || ""));
+        if (!m) return null;
+        let v = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        return isNaN(v) ? null : (v % 1440);
+    }
+
+    // Local-minus-Zulu offset (minutes) parsed from a "HH:MMZ / HH:MML" string, or null
+    function zuluLocalOffsetJs(fmtStr) {
+        let m = /(\d{1,2}):(\d{2})\s*Z\s*\/\s*(\d{1,2}):(\d{2})\s*L/i.exec(String(fmtStr || ""));
+        if (!m) return null;
+        let z = parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+        let l = parseInt(m[3], 10) * 60 + parseInt(m[4], 10);
+        let off = ((l - z) % 1440 + 1440) % 1440;
+        return (off > 720) ? (off - 1440) : off;
+    }
+
+    // Fills one estimated / actual row under a route-stage airport (DEP or ARR). hhmm empty -> row hidden.
+    function setRouteEstRow(side, lbl, hhmm, schedHhmm, offsetMin) {
+        let rowEl = document.getElementById("active-leg-" + side + "-est-row");
+        if (!rowEl) return;
+        let estMin = hhmmToMinJs(hhmm);
+        if (estMin === null) {
+            rowEl.className = "alh-trow is-est" + (side === "arr" ? " is-right" : "") + " hidden";
+            return;
+        }
+        let txt = fmtUtcMinHhmm(estMin) + "Z";
+        if (offsetMin !== null) {
+            txt += " / " + fmtUtcMinHhmm(estMin + offsetMin) + "L";
+        }
+        let tEl = document.getElementById("active-leg-" + side + "-est-time");
+        if (tEl) tEl.textContent = txt;
+        let lEl = document.getElementById("active-leg-" + side + "-est-lbl");
+        if (lEl) lEl.textContent = lbl;
+        let dEl = document.getElementById("active-leg-" + side + "-est-delta");
+        let schedMin = hhmmToMinJs(schedHhmm);
+        if (dEl) {
+            if (schedMin === null) {
+                dEl.className = "alh-tdelta hidden";
+                dEl.textContent = "";
+            } else {
+                let d = circularMinDiffJs(estMin, schedMin);
+                let cls = (d < -15) ? " is-early" : ((d <= 15) ? " is-ok" : ((d > 30) ? " is-severe" : " is-delay"));
+                dEl.textContent = (d > 0 ? "+" : "") + d + "M";
+                dEl.className = "alh-tdelta" + cls;
+            }
+        }
+        rowEl.className = "alh-trow is-est" + (side === "arr" ? " is-right" : "");
+    }
+
     function haversineNmJs(lat1, lon1, lat2, lon2) {
         let r = 3440.065;
         let toRad = Math.PI / 180;
@@ -2779,6 +2829,20 @@ if (typeof checkAutoload === "function") {
             badgeText = "STANDBY";
         }
 
+        // Route-stage estimated / actual times (DEP = EST or OUT, ARR = EST or IN), compared with scheduled in the render step
+        let actOutH = String(oooi.out_hhmm || oooi.actual_out_zulu || "").trim();
+        let actInH = String(oooi.in_hhmm || oooi.actual_in_zulu || "").trim();
+        let phAirborne = (phase === "AIRBORNE" || phase === "TAXI_IN" || phase === "TAXI_OUT");
+        let phGround = !(phAirborne || phase === "COMPLETED");
+        let estDepOut = actOutH || (phGround ? estHhmm : "");
+        let estArrOut = actInH || ((phAirborne || phase === "COMPLETED") ? estHhmm : "");
+        if (!estArrOut && phGround && estHhmm && schedStdMin !== null && schedStaMin !== null) {
+            let estDepMin = hhmmToMinJs(estHhmm);
+            if (estDepMin !== null) {
+                estArrOut = fmtUtcMinHhmm(schedStaMin + circularMinDiffJs(estDepMin, schedStdMin));
+            }
+        }
+
         heroText = sanitizeCoherentText(heroText || "PREFLIGHT");
         let colSummary = "L" + (actFltIdx + 1) + " " + depIc + " -> " + arrIc + " | " + heroText + " | " + badgeText;
         return {
@@ -2790,6 +2854,10 @@ if (typeof checkAutoload === "function") {
             estLabel: estLabel,
             estHhmm: estHhmm,
             schedHhmm: schedHhmm,
+            estDepOut: estDepOut,
+            estDepIsActual: !!actOutH,
+            estArrOut: estArrOut,
+            estArrIsActual: Boolean(actInH || phase === "COMPLETED"),
             collapsedSummary: sanitizeCoherentText(colSummary)
         };
     }
@@ -2947,14 +3015,17 @@ if (typeof checkAutoload === "function") {
         if (!Array.isArray(pills) || pills.length === 0) return "";
         let effKey = activePopoverHoverKey || activePopoverClickKey || "";
         let normSide = (sideTag === "dep" || sideTag === "arr") ? sideTag : "";
-        let html = "";
+        // One row per category (WEATHER, DAY / NIGHT, APPROACH); pill tone colors are unchanged
+        let buckets = { weather: "", light: "", approach: "" };
         for (let i = 0; i < pills.length; i++) {
+            let html = "";
             let p = pills[i];
             if (!p || typeof p !== "object") continue;
             let kind = String(p.kind || "").toLowerCase();
             let rawLbl = sanitizeCoherentText(p.label || p.text || "").toUpperCase();
             if (!rawLbl) continue;
             if (kind === "solar" && rawLbl === "DAY") continue;
+            let catKey = (kind === "solar") ? "light" : ((kind === "challenging") ? "approach" : "weather");
 
             let dispLbl = rawLbl;
             if (kind === "challenging") {
@@ -3011,8 +3082,15 @@ if (typeof checkAutoload === "function") {
             } else {
                 html += '<span class="alh-pill ' + toneCls + '" title="' + safeTip + '" data-scx-tip="' + safeTip + '">' + escapeHtmlSafe(dispLbl) + '</span>';
             }
+            buckets[catKey] += html;
         }
-        return html;
+        let catDefs = [["weather", "WEATHER"], ["light", "DAY / NIGHT"], ["approach", "APPROACH"]];
+        let out = "";
+        for (let c = 0; c < catDefs.length; c++) {
+            if (!buckets[catDefs[c][0]]) continue;
+            out += '<div class="alh-pill-cat"><span class="alh-pill-cat-lbl">' + catDefs[c][1] + '</span><div class="alh-pill-cat-row">' + buckets[catDefs[c][0]] + '</div></div>';
+        }
+        return out;
     }
 
     function buildFallbackWeatherPillsFromLeg(wxObj, icao) {
@@ -3651,10 +3729,8 @@ if (typeof checkAutoload === "function") {
         let depTimeStr = "";
         let arrTimeStr = "";
         if (isViewingCompletedLeg) {
-            let actOutH = String(focusOooi.out_hhmm || focusOooi.actual_out_zulu || "").trim();
-            let actInH = String(focusOooi.in_hhmm || focusOooi.actual_in_zulu || "").trim();
-            depTimeStr = actOutH ? ("OUT " + actOutH + "Z") : String(focusLg.dep_times_formatted || (focusStd ? (focusStd + "Z") : "--:--Z")).trim();
-            arrTimeStr = actInH ? ("IN " + actInH + "Z") : String(focusLg.arr_times_formatted || (focusSta ? (focusSta + "Z") : "--:--Z")).trim();
+            depTimeStr = String(focusLg.dep_times_formatted || (focusStd ? (focusStd + "Z") : "--:--Z")).trim();
+            arrTimeStr = String(focusLg.arr_times_formatted || (focusSta ? (focusSta + "Z") : "--:--Z")).trim();
         } else if (isViewingActiveLeg) {
             depTimeStr = String(rot.dep_times_formatted || (tRoot && tRoot.dep_times_formatted) || "").trim();
             arrTimeStr = String(rot.arr_times_formatted || (tRoot && tRoot.arr_times_formatted) || "").trim();
@@ -3672,6 +3748,25 @@ if (typeof checkAutoload === "function") {
         if (depTimeEl) depTimeEl.textContent = sanitizeCoherentText(depTimeStr);
         let arrTimeEl = document.getElementById("active-leg-arr-time");
         if (arrTimeEl) arrTimeEl.textContent = sanitizeCoherentText(arrTimeStr);
+
+        // Estimated / actual row under each airport (active leg: EST or OUT/IN live, completed leg: actual OUT/IN, future leg: none)
+        let estDepHhmm = "";
+        let estArrHhmm = "";
+        let estDepLbl = "EST";
+        let estArrLbl = "EST";
+        if (isViewingCompletedLeg) {
+            estDepHhmm = String(focusOooi.out_hhmm || focusOooi.actual_out_zulu || "").trim();
+            estArrHhmm = String(focusOooi.in_hhmm || focusOooi.actual_in_zulu || "").trim();
+            estDepLbl = "OUT";
+            estArrLbl = "IN";
+        } else if (isViewingActiveLeg && !rot.sim_clock_pending) {
+            estDepHhmm = String(hero.estDepOut || "");
+            estArrHhmm = String(hero.estArrOut || "");
+            estDepLbl = hero.estDepIsActual ? "OUT" : "EST";
+            estArrLbl = hero.estArrIsActual ? "IN" : "EST";
+        }
+        setRouteEstRow("dep", estDepLbl, estDepHhmm, focusStd, zuluLocalOffsetJs(depTimeStr));
+        setRouteEstRow("arr", estArrLbl, estArrHhmm, focusSta, zuluLocalOffsetJs(arrTimeStr));
 
         // Dedicated DEP (Left) & ARR (Right) Borderless Opaque Pill Strips (METAR + Solar + Cat B/C)
         let depMetarRaw = sanitizeCoherentText(

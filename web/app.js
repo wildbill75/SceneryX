@@ -48832,7 +48832,13 @@ function _buildDispatchWxPhenomenaPillsJS(wx, side) {
 function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo, alignRight = false, side = 'arr', activeRunway = '') {
     const normSide = String(side || (alignRight ? 'arr' : 'dep')).toLowerCase() === 'dep' ? 'dep' : 'arr';
     const normRole = normSide === 'dep' ? 'DEP' : 'ARR';
-    const pills = [];
+    // Pills are grouped in rows by category (WEATHER, DAY / NIGHT, APPROACH); pill colors are untouched
+    const pillBuckets = { weather: [], light: [], approach: [] };
+    let pillCat = 'weather';
+    const pills = {
+        push: (h) => { pillBuckets[pillCat].push(h); },
+        get length() { return pillBuckets.weather.length + pillBuckets.light.length + pillBuckets.approach.length; }
+    };
     const metarHtml = formatDispatchMetarPillHtmlJS(wx, icao, normSide);
     if (metarHtml) pills.push(metarHtml);
 
@@ -48843,6 +48849,7 @@ function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo
         );
     });
 
+    pillCat = 'light';
     if (solarPhase && solarPhase.phase && solarPhase.phase !== 'DAY') {
         if (solarPhase.phase === 'NIGHT') {
             pills.push(
@@ -48860,6 +48867,7 @@ function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo
     }
 
     // Strict Role-Aware Airport Tags (DEP gets ONLY DEP tags; ARR gets ONLY ARR tags | runway-aware when SimBrief/landed rwy known)
+    pillCat = 'approach';
     const roleTags = getDispatchRoleAirportTagsJS(icao, normRole, chalInfo, null, activeRunway);
     roleTags.forEach(rt => {
         const toneCls = rt.tone === 'red'
@@ -48873,7 +48881,14 @@ function buildDispatchAirportConditionPillsHtmlJS(icao, wx, solarPhase, chalInfo
     });
 
     if (!pills.length) return '';
-    return `<div data-dispatch-cond-row="${escapeHtml(normSide)}" class="mt-1.5 flex items-center flex-wrap gap-1.5 ${alignRight ? 'justify-end' : 'justify-start'}">${pills.join('')}</div>`;
+    const catDefs = [['weather', 'WEATHER'], ['light', 'DAY / NIGHT'], ['approach', 'APPROACH']];
+    const rowsHtml = catDefs
+        .filter(([k]) => pillBuckets[k].length > 0)
+        .map(([k, lbl]) => `<div data-dispatch-cond-cat="${k}" class="flex flex-col ${alignRight ? 'items-end' : 'items-start'} mt-2">`
+            + `<span class="text-[9px] font-mono font-bold uppercase tracking-wider text-[#94A3B8] leading-none mb-1">${lbl}</span>`
+            + `<div class="flex items-center flex-wrap gap-1.5 ${alignRight ? 'justify-end' : 'justify-start'}">${pillBuckets[k].join('')}</div></div>`)
+        .join('');
+    return `<div data-dispatch-cond-row="${escapeHtml(normSide)}" class="mt-1 flex flex-col ${alignRight ? 'items-end' : 'items-start'}">${rowsHtml}</div>`;
 }
 window.buildDispatchAirportConditionPillsHtmlJS = buildDispatchAirportConditionPillsHtmlJS;
 
@@ -61323,7 +61338,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
             : '';
 
         return `
-            <div id="${alignRight ? 'dispatch-boarding-arr-zone' : 'dispatch-boarding-dep-zone'}" class="min-w-[210px] max-w-[310px] flex flex-col ${alignRight ? 'items-end text-right' : 'items-start text-left'} gap-0.5 shrink-0">
+            <div id="${alignRight ? 'dispatch-boarding-arr-zone' : 'dispatch-boarding-dep-zone'}" class="min-w-[260px] max-w-[330px] flex flex-col ${alignRight ? 'items-end text-right' : 'items-start text-left'} gap-0.5 shrink-0">
                 <div onclick="openDispatchContextualAirportModal('${safeIc}', 'details', event)"
                      data-sx-tip="Click to open Airport Details &amp; GSX Profile Inspector for ${safeIc}"
                      class="group cursor-pointer flex flex-col ${alignRight ? 'items-end text-right' : 'items-start text-left'} gap-0.5">
@@ -61419,35 +61434,99 @@ function renderDispatchBoardingTray(renderOpts = null) {
             </div>`;
     }
 
+    // SCHED / EST grid under each airport (fixed slots so both rows line up exactly):
+    //   DEP = [label 44px][time][delta slot 56px]   ARR = [delta slot 56px][label 44px][time]
+    const _dCls = (d) => (d == null) ? 'text-[#94A3B8]' : (d < -15 ? 'text-[#38BDF8]' : (d <= 15 ? 'text-[#34D399]' : (d > 30 ? 'text-[#F59E0B]' : 'text-[#FBBF24]')));
+    const _dTxt = (d) => (d == null) ? '' : `${d > 0 ? '+' : ''}${d}M`;
+    let estDepHhmm = '';
+    let estDepLbl = 'EST';
+    let estDepDelta = null;
+    let estArrHhmm = '';
+    let estArrLbl = 'EST';
+    let estArrDelta = null;
+    if (!isSimPending) {
+        const isActiveFocus = (focusedIdx === activeFltIdxForArr);
+        if (actualOutHhmm) {
+            estDepHhmm = actualOutHhmm;
+            estDepLbl = 'OUT';
+            estDepDelta = _circMinDiffLocal(_parseHhmmMinLocal(actualOutHhmm), schedDepMinVal);
+        } else if (isActiveFocus && livePunctRaw && !['TAXI_OUT', 'AIRBORNE', 'TAXI_IN', 'COMPLETED'].includes(livePhaseNow)) {
+            const eDep = String(livePunctRaw.est_time_hhmm || livePunctRaw.projected_eobt_hhmm || '').trim();
+            if (/^\d{1,2}:\d{2}$/.test(eDep)) {
+                estDepHhmm = eDep;
+                estDepDelta = _circMinDiffLocal(_parseHhmmMinLocal(eDep), schedDepMinVal);
+            }
+        }
+        if (actualInHhmm) {
+            estArrHhmm = actualInHhmm;
+            estArrLbl = 'IN';
+            const srvInD = (srvLegForTime && srvLegForTime.punctuality && Number.isFinite(Number(srvLegForTime.punctuality.delta_min)))
+                ? Number(srvLegForTime.punctuality.delta_min)
+                : null;
+            estArrDelta = (srvInD !== null) ? srvInD : _circMinDiffLocal(_parseHhmmMinLocal(actualInHhmm), schedArrMinVal);
+        } else if (isActiveFocus && actualOutHhmm && livePunct && livePunct.est_gate_hhmm) {
+            estArrHhmm = String(livePunct.est_gate_hhmm).trim();
+            const effStaH = String((srvLegForTime && srvLegForTime.effective_sta_hhmm) || (livePunct && livePunct.effective_sta_hhmm) || arrUtcHhmm || '').trim();
+            const effStaM = _parseHhmmMinLocal(effStaH);
+            estArrDelta = (livePunct.delta_min != null && Number.isFinite(Number(livePunct.delta_min)))
+                ? Number(livePunct.delta_min)
+                : _circMinDiffLocal(_parseHhmmMinLocal(estArrHhmm), effStaM != null ? effStaM : schedArrMinVal);
+        } else if (estDepHhmm && schedArrMinVal != null && schedDepMinVal != null) {
+            const shiftMin = _circMinDiffLocal(_parseHhmmMinLocal(estDepHhmm), schedDepMinVal);
+            if (shiftMin != null) {
+                estArrHhmm = _fmtMinHhmmLocal(schedArrMinVal + shiftMin);
+                estArrDelta = shiftMin;
+            }
+        }
+    }
+    const _gridLbl = (t) => `<span class="w-[44px] mr-2 shrink-0 text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">${t}</span>`;
+    const _gridDelta = (d, right) => `<span class="w-[56px] shrink-0 ${right ? 'pr-2 text-right' : 'pl-2 text-left'} text-[12px] font-mono font-black tabular-nums ${_dCls(d)}">${escapeHtml(_dTxt(d))}</span>`;
+    const _estRowHtml = (lbl, hhmm, delta, icao, lon, right, rowId) => {
+        if (!hhmm) return '';
+        const pr = formatAirportZuluLocalPairJS(hhmm, icao, lon);
+        const tm = buildUnifiedZuluLocalTimeSpanHtmlJS(pr, '');
+        return `<div id="${rowId}" class="mt-0.5 flex items-baseline ${right ? 'justify-end' : ''}">`
+            + (right ? `${_gridDelta(delta, true)}${_gridLbl(lbl)}${tm}` : `${_gridLbl(lbl)}${tm}${_gridDelta(delta, false)}`)
+            + `</div>`;
+    };
+    const depEstRowHtml = _estRowHtml(estDepLbl, estDepHhmm, estDepDelta, activeLeg.dep_icao, activeLeg.dep_lon, false, 'dispatch-boarding-dep-est-row');
+    const arrEstRowHtml = _estRowHtml(estArrLbl, estArrHhmm, estArrDelta, activeLeg.arr_icao, activeLeg.arr_lon, true, 'dispatch-boarding-arr-est-row');
+
     const depTimeUnderHtml = `
-        <button type="button"
-                id="dispatch-boarding-dep-time-btn"
-                onclick="toggleDispatchPopover('state3-time', event)"
-                data-sx-tip="${escapeHtml(depClockTooltip)}"
-                class="mt-1.5 p-0 bg-transparent border-0 inline-flex items-baseline gap-1.5 cursor-pointer group transition-colors">
-            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">DEP</span>
-            ${isSimPending
-                ? `<span class="text-[15px] font-mono font-bold tabular-nums tracking-tight text-amber-400">SIM +30M</span>`
-                : buildUnifiedZuluLocalTimeSpanHtmlJS(depTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
-        </button>
-        ${actualOutSubHtml}
+        <div class="mt-2 flex items-baseline">
+            <button type="button"
+                    id="dispatch-boarding-dep-time-btn"
+                    onclick="toggleDispatchPopover('state3-time', event)"
+                    data-sx-tip="${escapeHtml(depClockTooltip)}"
+                    class="p-0 bg-transparent border-0 inline-flex items-baseline cursor-pointer group transition-colors">
+                ${_gridLbl('SCHED')}
+                ${isSimPending
+                    ? `<span class="text-[15px] font-mono font-bold tabular-nums tracking-tight text-amber-400">SIM +30M</span>`
+                    : buildUnifiedZuluLocalTimeSpanHtmlJS(depTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
+            </button>
+            <span class="w-[56px] shrink-0"></span>
+        </div>
+        ${depEstRowHtml}
     `;
     const mismatchMiniBadgeHtml = liveMismatch
         ? `<span id="dispatch-boarding-clock-mismatch-badge" class="ml-1.5 px-1.5 py-[1px] rounded-[3px] bg-[#D97706] border-0 text-[#FFFFFF] text-[9.5px] font-mono font-extrabold uppercase shrink-0" title="${escapeHtml(liveMismatch.message || 'Sim clock mismatch')}">SYNC</span>`
         : '';
     const arrTimeUnderHtml = `
-        <button type="button"
-                id="dispatch-boarding-time-btn"
-                onclick="toggleDispatchPopover('state3-time', event)"
-                data-sx-tip="${escapeHtml(arrClockTooltip)}"
-                class="mt-1.5 p-0 bg-transparent border-0 inline-flex items-baseline gap-1.5 cursor-pointer group transition-colors">
-            <span class="text-[11px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">ARR</span>
-            ${isSimPending
-                ? `<span class="text-[15px] font-mono font-bold tabular-nums tracking-tight text-amber-400">AUTO</span>`
-                : buildUnifiedZuluLocalTimeSpanHtmlJS(arrTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
-            ${mismatchMiniBadgeHtml}
-        </button>
-        ${actualArrSubHtml}
+        <div class="mt-2 flex items-baseline justify-end">
+            <span class="w-[56px] shrink-0"></span>
+            <button type="button"
+                    id="dispatch-boarding-time-btn"
+                    onclick="toggleDispatchPopover('state3-time', event)"
+                    data-sx-tip="${escapeHtml(arrClockTooltip)}"
+                    class="p-0 bg-transparent border-0 inline-flex items-baseline cursor-pointer group transition-colors">
+                ${_gridLbl('SCHED')}
+                ${isSimPending
+                    ? `<span class="text-[15px] font-mono font-bold tabular-nums tracking-tight text-amber-400">AUTO</span>`
+                    : buildUnifiedZuluLocalTimeSpanHtmlJS(arrTimePair, 'group-hover:text-[#38BDF8] transition-colors')}
+                ${mismatchMiniBadgeHtml}
+            </button>
+        </div>
+        ${arrEstRowHtml}
     `;
 
     // 5. DEP & ARR Condition Pills (METAR + Solar NIGHT/SUNSET/SUNRISE + Cat B/C Challenging | zero center weather pill!)
@@ -61590,7 +61669,8 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const authRotDurStr = computeAuthoritativeRotationDurationStrJS(rot);
     const totalDurStr = String(authRotDurStr || rot.total_duration_str || '').toUpperCase();
     const legCountLbl = `${legs.length} ${legs.length > 1 ? 'LEGS' : 'LEG'}`;
-    const rotSummaryHtml = totalDurStr
+    // One-leg rotations: the L1 tab already says it, so the "1 LEG 2H31" summary is hidden (shown again from 2 legs)
+    const rotSummaryHtml = (legs.length < 2) ? '' : totalDurStr
         ? `<span id="dispatch-itinerary-rot-summary" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[4px] bg-[#1E293B] font-mono text-[11px] font-bold tracking-wide text-[#94A3B8] uppercase whitespace-nowrap shrink-0 cursor-default select-none"><span>${escapeHtml(legCountLbl)}</span><span class="text-[#CBD5E1]">${escapeHtml(totalDurStr)}</span></span>`
         : `<span id="dispatch-itinerary-rot-summary" class="inline-flex items-center px-2 py-0.5 rounded-[4px] bg-[#1E293B] font-mono text-[11px] font-bold tracking-wide text-[#94A3B8] uppercase whitespace-nowrap shrink-0 cursor-default select-none">${escapeHtml(legCountLbl)}</span>`;
     const backendClockBadge = String((livePunctRaw && livePunctRaw.clock_badge_label) || '').trim();
@@ -62344,6 +62424,36 @@ function renderDispatchBoardingTray(renderOpts = null) {
         : `<span id="dispatch-s3-keep-aircraft-btn" role="button" onclick="toggleDispatchKeepLock('aircraft', event)" data-sx-tip="${escapeHtml(isS3AcKeepLocked ? `${acDisplayTitle} locked for Reroll | click to unlock` : `Keep ${acDisplayTitle} locked on Reroll`)}" class="sx-keep-pill ${isS3AcKeepLocked ? 'is-locked' : 'is-unlocked'}">${isS3AcKeepLocked ? 'KEEP &#10003;' : 'KEEP'}</span>`;
 
     const estPointsRowHtml = isFocusedLegCompleted ? '' : estPointsPillHtml;
+
+    // Countdown (PUSHBACK IN 29M / GATE IN 1H 20M / TIMER HELD...) centered under EST. PTS with a thin separator, same as the in-game panel
+    let centerCountdownHtml = '';
+    if (!isFocusedLegCompleted && !isFocusedLegFuture && !isSimPending) {
+        let cdLbl = '';
+        let cdVal = '';
+        if (isOnBreak) {
+            const pmCd = String((liveClockState && liveClockState.pause_mode) || (livePunct && livePunct.pause_mode) || '').toLowerCase();
+            cdLbl = 'STATUS';
+            cdVal = (pmCd === 'full_sim') ? 'SIM FROZEN' : ((pmCd === 'save_end_duty') ? 'DUTY SAVED' : 'TIMER HELD');
+        } else {
+            const heroTitle = String((livePunctRaw && livePunctRaw.hero_title) || '').replace(/\s*\(\d+\s*NM\)\s*$/i, '').trim().toUpperCase();
+            const mGate = heroTitle.match(/^(GATE IN|PUSHBACK IN|TAXI TO GATE)\s+(.+)$/);
+            const mOver = heroTitle.match(/^(PUSHBACK|TURNAROUND)\s+OVERDUE\s+(.+)$/);
+            const mTurn = heroTitle.match(/^TURNAROUND\s*[-:]?\s*(.+?)\s*(LEFT)?$/);
+            if (mGate) { cdLbl = mGate[1]; cdVal = mGate[2].replace(/[()]/g, '').trim(); }
+            else if (mOver) { cdLbl = `${mOver[1]} OVERDUE`; cdVal = mOver[2].trim(); }
+            else if (mTurn) { cdLbl = 'TURNAROUND'; cdVal = mTurn[1].trim(); }
+        }
+        if (cdVal) {
+            const cdSt = String((livePunctRaw && livePunctRaw.status) || '').toUpperCase();
+            const cdColor = isOnBreak ? 'text-[#FCD34D]' : (cdSt === 'DELAY' ? 'text-[#FBBF24]' : (cdSt === 'EARLY' ? 'text-[#38BDF8]' : 'text-[#34D399]'));
+            centerCountdownHtml = `
+                <div id="dispatch-center-countdown" class="flex flex-col items-center select-none">
+                    <div class="w-[150px] h-px bg-[#263244] mt-3 mb-4"></div>
+                    <span class="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#94A3B8] leading-none mb-1">${escapeHtml(cdLbl)}</span>
+                    <span class="text-[30px] font-mono font-black tabular-nums leading-none ${cdColor}">${escapeHtml(cdVal)}</span>
+                </div>`;
+        }
+    }
     const fleetIdentityRowHtml = isFocusedLegReadOnly
         ? `
         <!-- ROW 1 (READ-ONLY PAST/FUTURE LEG): COMPACT 1-LINE FLIGHT IDENTITY SUMMARY (ZERO FAKE/DISABLED DROPDOWNS) -->
@@ -62428,7 +62538,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const routeScheduleInnerHtml = `
             ${buildBorderlessAirportBlockHtml(activeLeg.dep_icao, activeLeg.dep_category, activeLeg.dep_city, activeLeg.dep_name, false, depTimeUnderHtml, depCondPillsHtml)}
 
-            <div id="dispatch-boarding-center-zone" class="flex-1 min-w-[180px] flex flex-col items-center justify-center gap-1.5 px-2">
+            <div id="dispatch-boarding-center-zone" class="flex-1 min-w-[180px] flex flex-col items-center justify-center gap-3 px-2">
                 ${isFocusedLegCompleted ? `
                 <div class="flex items-center justify-center gap-3 whitespace-nowrap">
                     <span class="font-mono text-[16px] font-extrabold tabular-nums text-[#F8FAFC]">${escapeHtml(activeLeg.duration_str || '')}</span>
@@ -62450,6 +62560,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
                            <div class="dispatch-route-line-right flex-1 h-[1.5px] bg-[#334155]"></div>`}
                 </div>
                 ${estPointsRowHtml}
+                ${centerCountdownHtml}
                 `}
             </div>
 
@@ -62517,7 +62628,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
                 trayEl.innerHTML = `
                     ${fleetIdentityRowHtml}
                     <!-- ROW 2: OPEN, SPACIOUS ROUTE & TIMING STAGE (ZERO BOX-IN-BOX, AIRY PADDING) -->
-                    <div id="dispatch-row-route-schedule" class="w-full py-4 mt-4 border-t border-[#1E293B] flex items-center justify-between gap-6 px-2">
+                    <div id="dispatch-row-route-schedule" class="w-full py-4 mt-4 border-t border-[#1E293B] flex items-start justify-between gap-6 px-2">
                         ${routeScheduleInnerHtml}
                     </div>
                 `;
@@ -62532,7 +62643,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
             ${fleetIdentityRowHtml}
 
             <!-- ROW 2: OPEN, SPACIOUS ROUTE & TIMING STAGE (ZERO BOX-IN-BOX, AIRY PADDING) -->
-            <div id="dispatch-row-route-schedule" class="w-full py-4 mt-4 border-t border-[#1E293B] flex items-center justify-between gap-6 px-2">
+            <div id="dispatch-row-route-schedule" class="w-full py-4 mt-4 border-t border-[#1E293B] flex items-start justify-between gap-6 px-2">
                 ${routeScheduleInnerHtml}
             </div>
         `;
