@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import threading
 from datetime import datetime
@@ -31,6 +32,20 @@ _JOURNAL_LOCK = threading.Lock()
 
 # MSFS containers whose parent must not receive our backup folder (Official\OneStore, Official\Steam).
 _NESTED_OFFICIAL_DIRS = {"onestore", "steam"}
+
+
+# A copy / backup marker only at the END of a name: "pkg - Copy", "pkg - Copy (2)", "pkg_backup",
+# "pkg.bak", "pkg-copy2", "pkg (copie)". Words that merely start with those letters (bakersfield,
+# baku, copyright) are NOT copies.
+_COPY_SUFFIX_RE = re.compile(r"[-_\s.(]+(?:copy|copie|backup|bak)[\s_-]*\(?\d*\)?$", re.IGNORECASE)
+
+
+def is_copy_or_backup_name(name: str) -> bool:
+    """True if a package / profile name (without .disabled or file extension) ends with a copy marker."""
+    n = str(name or "").strip()
+    if n.lower().endswith(".disabled"):
+        n = n[:-9]
+    return bool(_COPY_SUFFIX_RE.search(n))
 
 
 def _stamp() -> str:

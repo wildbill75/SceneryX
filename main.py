@@ -350,6 +350,9 @@ def is_core_or_library_package(pkg_path_or_name):
         target_dir = p_str + '.disabled'
 
     if target_dir:
+        # content_type from manifest.json; stays '' when the manifest is missing or unreadable
+        # (it used to be undefined then, which crashed the SimObjects check below with UnboundLocalError)
+        ctype = ''
         # Check manifest.json content_type
         mpath = os.path.join(target_dir, 'manifest.json')
         if not os.path.exists(mpath):
@@ -674,7 +677,7 @@ def sanitize_msfs_content_xml(sim_version=None):
                     changed = True
                     continue
 
-                if re.search(r'[-_\s.](copy|copie|backup|bak)(\b|\d*)', name.lower()) and not _xml_is_disabled(elem, is_2020=is_2020_xml):
+                if package_fs.is_copy_or_backup_name(name) and not _xml_is_disabled(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
@@ -2859,7 +2862,8 @@ class Api:
 
             # Also check if there is a duplicate GSX .ini conflict for this ICAO
             try:
-                gsx_dir = get_gsx_profiles_dir()
+                # (was get_gsx_profiles_dir(), which does not exist: this check never ran)
+                gsx_dir = get_settings().get("gsx_profile_path") or get_default_gsx_path()
                 if gsx_dir and os.path.isdir(gsx_dir):
                     matching_inis = []
                     for fname in os.listdir(gsx_dir):
@@ -2875,7 +2879,7 @@ class Api:
                         matching_inis.sort(key=lambda x: x[0], reverse=True)
                         for _, fname, full_p in matching_inis[1:]:
                             try:
-                                os.replace(full_p, full_p + '.disabled')
+                                safe_rename_path(full_p, full_p + '.disabled')
                                 resolved_actions.append(f"GSX_DISABLED:{fname}")
                             except Exception:
                                 pass
@@ -6398,11 +6402,8 @@ class Api:
                     fp = os.path.join(gsx_dir, f)
                     new_active_name = f[:-9]
                     new_active_path = os.path.join(gsx_dir, new_active_name)
-                    if os.path.exists(new_active_path):
-                        try: os.remove(new_active_path)
-                        except Exception: pass
                     if os.path.exists(fp):
-                        os.replace(fp, new_active_path)
+                        safe_rename_path(fp, new_active_path)
                     keep_bundle.add(new_active_name)
                     if f == active_filename:
                         active_filename = new_active_name
@@ -6415,10 +6416,7 @@ class Api:
                         dis_path = os.path.join(gsx_dir, f)
                         if os.path.exists(dis_path):
                             target_dis = dis_path + '.disabled'
-                            if os.path.exists(target_dis):
-                                try: os.remove(target_dis)
-                                except Exception: pass
-                            os.replace(dis_path, target_dis)
+                            safe_rename_path(dis_path, target_dis)
             else:
                 # Disable all other active profiles for this ICAO (preserving companion .py files of active_filename)
                 if target_icao and len(target_icao) >= 3:
@@ -6431,11 +6429,8 @@ class Api:
                         f_icao = extract_icao_from_gsx_filename(f, valid_icaos={target_icao}, file_path=fp)
                         if f_icao == target_icao:
                             dest_fp = fp + '.disabled'
-                            if os.path.exists(dest_fp):
-                                try: os.remove(dest_fp)
-                                except Exception: pass
                             try:
-                                os.replace(fp, dest_fp)
+                                safe_rename_path(fp, dest_fp)
                             except Exception as e:
                                 print(f"Error disabling GSX file {f}:", e)
 
@@ -6468,11 +6463,8 @@ class Api:
                     f_icao = extract_icao_from_gsx_filename(f, valid_icaos={target_icao}, file_path=fp)
                     if f_icao == target_icao:
                         dest_fp = fp + '.disabled'
-                        if os.path.exists(dest_fp):
-                            try: os.remove(dest_fp)
-                            except Exception: pass
                         try:
-                            os.replace(fp, dest_fp)
+                            safe_rename_path(fp, dest_fp)
                         except Exception as e:
                             print(f"Error disabling GSX file {f}:", e)
 
@@ -6486,11 +6478,8 @@ class Api:
                     if f.lower().endswith('.disabled'):
                         target_name = f[:-9]
                         target_fp = os.path.join(gsx_dir, target_name)
-                        if os.path.exists(target_fp):
-                            try: os.remove(target_fp)
-                            except Exception: pass
                         if os.path.exists(fp):
-                            try: os.replace(fp, target_fp)
+                            try: safe_rename_path(fp, target_fp)
                             except Exception: pass
                         if target_name.lower().endswith('.ini'):
                             target_ini_name = target_name
@@ -6526,10 +6515,7 @@ class Api:
                     fp = os.path.join(gsx_dir, f)
                     if os.path.exists(fp) and not f.lower().endswith('.disabled'):
                         dest_fp = fp + '.disabled'
-                        if os.path.exists(dest_fp):
-                            try: os.remove(dest_fp)
-                            except Exception: pass
-                        try: os.replace(fp, dest_fp)
+                        try: safe_rename_path(fp, dest_fp)
                         except Exception: pass
 
             # Determine remaining active file for target_icao

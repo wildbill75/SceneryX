@@ -133,5 +133,19 @@ class SafeUpdateRestoreTests(unittest.TestCase):
         self.assertTrue(package_fs.restore_parked_community(self.orig, self.bak)["ok"])
 
 
+class CopyNameTests(unittest.TestCase):
+    """P2-1: Bakersfield, Baku or copyright are real sceneries, not copies."""
+
+    def test_real_names_are_not_copies(self):
+        for n in ("orbx-airport-kbfl-bakersfield", "fsdg-ubbb-baku", "devx-copyright-pack",
+                  "ubbb-baku-gsx", "kbfl-bakersfield.disabled", "backupfield-airport"):
+            self.assertFalse(package_fs.is_copy_or_backup_name(n), n)
+
+    def test_copies_are_detected(self):
+        for n in ("pkg - Copy", "pkg - Copy (2)", "pkg_backup", "pkg.bak", "pkg-copy2",
+                  "pkg (copie)", "lfpg - copie (3)", "pkg-bak.disabled", "pkg_BACKUP_1"):
+            self.assertTrue(package_fs.is_copy_or_backup_name(n), n)
+
+
 if __name__ == "__main__":
     unittest.main()

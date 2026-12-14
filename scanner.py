@@ -2,6 +2,7 @@ import os
 import sys
 import json
 import re
+import package_fs
 
 # Edition Configuration Flag (True = SceneryX Lite funnel edition, False = SceneryX Pro full edition)
 IS_LITE = False
@@ -556,7 +557,7 @@ def sanitize_content_xml_files(sim_version=None):
                     tree.remove(elem)
                     changed = True
                     continue
-                if re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', name.lower()) and is_content_xml_package_active(elem, is_2020=is_2020_xml):
+                if package_fs.is_copy_or_backup_name(name) and is_content_xml_package_active(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
@@ -2511,7 +2512,7 @@ def _auto_heal_split_gsx_companion(gsx_dir, file_entries):
         dis_ini = disabled_inis[0]
         old_fn = dis_ini['filename']
         new_fn = old_fn[:-9]
-        if not re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', new_fn.lower()):
+        if not package_fs.is_copy_or_backup_name(os.path.splitext(new_fn)[0]):
             old_p = os.path.join(gsx_dir, old_fn)
             new_p = os.path.join(gsx_dir, new_fn)
             try:
@@ -2543,7 +2544,7 @@ def bundle_gsx_files(file_entries):
         clean = fn[:-9] if fn.lower().endswith('.disabled') else fn
         stem = os.path.splitext(clean)[0].lower()
         norm_stem = _normalize_gsx_stem(stem)
-        is_copy = bool(re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', stem))
+        is_copy = package_fs.is_copy_or_backup_name(stem)
         is_dis = bool(e.get('is_disabled', fn.lower().endswith('.disabled')))
         is_handler = clean.lower().endswith('_handler.py')
         tokens = {
@@ -4145,7 +4146,7 @@ def run_scan():
         for pkg_name, clean_f, is_dis in content_xml_packages:
             p_lower = pkg_name.lower()
             # Ignore uninstalled 3rd-party community packages and user backup copies left over in Content.xml
-            if 'community' in p_lower or re.search(r'[-_\s](copy|copie|backup)(\b|\d*)', p_lower):
+            if 'community' in p_lower or package_fs.is_copy_or_backup_name(p_lower):
                 continue
             # In MSFS 2024, genuine StreamedPackages (both Official Asobo/MS and Marketplace 3rd-party sceneries) are prefixed with fs20-/fs24-/asobo-/microsoft- in Content.xml
             if not p_lower.startswith(('fs20-', 'fs24-', 'asobo-', 'microsoft-')):
