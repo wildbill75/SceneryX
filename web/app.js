@@ -3364,6 +3364,7 @@ async function loadAirportsData() {
         const isAccepted = await checkFirstLaunchDisclaimer();
         if (isAccepted) {
             await new Promise(r => setTimeout(r, 200));
+            await checkPrivacyConsentOnStartup();
             if (typeof checkPostPatchChangelogOnStartup === 'function') {
                 await checkPostPatchChangelogOnStartup();
             }
@@ -3397,6 +3398,7 @@ async function loadAirportsData() {
         const isAccepted = await checkFirstLaunchDisclaimer();
         if (isAccepted) {
             await new Promise(r => setTimeout(r, 200));
+            await checkPrivacyConsentOnStartup();
             if (typeof checkPostPatchChangelogOnStartup === 'function') {
                 await checkPostPatchChangelogOnStartup();
             }
@@ -3426,6 +3428,121 @@ async function loadAirportsData() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// PRIVACY CONSENT (GDPR): leaderboard sharing and automatic crash reports are opt-in.
+// Asked once after the disclaimer; nothing is sent before the user answers.
+// ---------------------------------------------------------------------------
+const SX_PRIVACY_CONSENT_VERSION = 1;
+let _sxPrivacyConsentResolve = null;
+
+async function checkPrivacyConsentOnStartup() {
+    try {
+        if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.get_privacy_consent) return true;
+        const raw = await window.pywebview.api.get_privacy_consent();
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.answered) return true;
+        return await openPrivacyConsentModal();
+    } catch (e) {
+        console.warn('Privacy consent check failed:', e);
+        return true;
+    }
+}
+
+function openPrivacyConsentModal() {
+    const backdrop = document.getElementById('privacy-consent-backdrop');
+    const modal = document.getElementById('privacy-consent-modal');
+    if (!modal) return Promise.resolve(true);
+    const lb = document.getElementById('privacy-consent-leaderboard');
+    const cr = document.getElementById('privacy-consent-crash');
+    if (lb) lb.checked = false;
+    if (cr) cr.checked = false;
+    if (backdrop) backdrop.classList.remove('hidden');
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    if (window.windowManager) {
+        window.windowManager.bringToFront(modal);
+        window.windowManager.registerModal(modal);
+    }
+    return new Promise(resolve => { _sxPrivacyConsentResolve = resolve; });
+}
+
+async function savePrivacyConsentChoices() {
+    const lb = document.getElementById('privacy-consent-leaderboard');
+    const cr = document.getElementById('privacy-consent-crash');
+    const payload = {
+        leaderboard_sharing: Boolean(lb && lb.checked),
+        auto_send_crash_reports: Boolean(cr && cr.checked)
+    };
+    try {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_privacy_consent) {
+            const raw = await window.pywebview.api.save_privacy_consent(JSON.stringify(payload));
+            const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (res && res.status === 'ok' && typeof currentSettings !== 'undefined' && currentSettings) {
+                currentSettings.leaderboard_sharing = payload.leaderboard_sharing;
+                currentSettings.auto_send_crash_reports = payload.auto_send_crash_reports;
+                currentSettings.privacy_consent_version = SX_PRIVACY_CONSENT_VERSION;
+            }
+        }
+    } catch (e) {
+        console.error('Could not save privacy choices:', e);
+    }
+    const backdrop = document.getElementById('privacy-consent-backdrop');
+    const modal = document.getElementById('privacy-consent-modal');
+    if (backdrop) backdrop.classList.add('hidden');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+    const chkLb = document.getElementById('cfg-privacy-leaderboard');
+    if (chkLb) chkLb.checked = payload.leaderboard_sharing;
+    const chkCr = document.getElementById('cfg-privacy-crash-reports');
+    if (chkCr) chkCr.checked = payload.auto_send_crash_reports;
+    if (_sxPrivacyConsentResolve) {
+        const r = _sxPrivacyConsentResolve;
+        _sxPrivacyConsentResolve = null;
+        r(true);
+    }
+}
+window.savePrivacyConsentChoices = savePrivacyConsentChoices;
+
+async function deleteMyLeaderboardData(event = null) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    const run = async () => {
+        let res = null;
+        try {
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.delete_leaderboard_data) {
+                const raw = await window.pywebview.api.delete_leaderboard_data();
+                res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            }
+        } catch (e) {
+            res = { status: 'error', error: String(e) };
+        }
+        const chkLb = document.getElementById('cfg-privacy-leaderboard');
+        if (chkLb) chkLb.checked = false;
+        if (typeof currentSettings !== 'undefined' && currentSettings) currentSettings.leaderboard_sharing = false;
+        if (res && res.deleted) {
+            showToast('Your leaderboard entry was deleted and sharing is now off.', 'success', 5000);
+        } else {
+            const why = (res && res.error) ? res.error : 'Unknown error.';
+            showToast(`Sharing is now off, but the online entry could not be deleted: ${escapeHtml(why)} Contact support to have it removed.`, 'warning', 9000);
+        }
+    };
+    if (typeof showCustomModal === 'function') {
+        showCustomModal({
+            title: 'Delete my leaderboard data',
+            message: 'This removes your callsign and career statistics from the global leaderboard and turns sharing off. Your local logbook is not touched.',
+            type: 'warning',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            showCancel: true,
+            onConfirm: run
+        });
+    } else {
+        await run();
+    }
+}
+window.deleteMyLeaderboardData = deleteMyLeaderboardData;
 
 async function checkFirstLaunchDisclaimer() {
     try {
@@ -3472,6 +3589,9 @@ async function agreeAndContinueApp() {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
     }
+
+    // Privacy choices (opt-in) are asked right after the terms, before anything can be sent.
+    await checkPrivacyConsentOnStartup();
 
     // Launch First-Launch Initial Scan with progress bar!
     await runInitialFirstLaunchScan();
@@ -19326,13 +19446,19 @@ async function openSettingsModal() {
         refreshGateFinderBridgeStatus();
     }
 
+    // Privacy choices are opt-in: they only count once the consent screen was answered.
+    const privacyAnswered = Number(currentSettings.privacy_consent_version || 0) >= SX_PRIVACY_CONSENT_VERSION;
     const chkPrivacyCrash = document.getElementById('cfg-privacy-crash-reports');
     if (chkPrivacyCrash) {
-        chkPrivacyCrash.checked = currentSettings.auto_send_crash_reports !== false;
+        chkPrivacyCrash.checked = privacyAnswered && currentSettings.auto_send_crash_reports === true;
     }
     const chkPrivacyTelem = document.getElementById('cfg-privacy-telemetry-stats');
     if (chkPrivacyTelem) {
-        chkPrivacyTelem.checked = currentSettings.send_anonymous_telemetry !== false;
+        chkPrivacyTelem.checked = privacyAnswered && currentSettings.send_anonymous_telemetry === true;
+    }
+    const chkPrivacyLeaderboard = document.getElementById('cfg-privacy-leaderboard');
+    if (chkPrivacyLeaderboard) {
+        chkPrivacyLeaderboard.checked = privacyAnswered && currentSettings.leaderboard_sharing === true;
     }
 
     if (currentSettings.is_lite !== undefined) {
@@ -20009,6 +20135,14 @@ async function saveSettings() {
         const chkPrivacyTelem = document.getElementById('cfg-privacy-telemetry-stats');
         if (chkPrivacyTelem) {
             currentSettings.send_anonymous_telemetry = chkPrivacyTelem.checked;
+        }
+        const chkPrivacyLeaderboard = document.getElementById('cfg-privacy-leaderboard');
+        if (chkPrivacyLeaderboard) {
+            currentSettings.leaderboard_sharing = chkPrivacyLeaderboard.checked;
+        }
+        // Ticking any privacy box here is an explicit opt-in; leaving all unticked keeps the consent screen pending.
+        if ((chkPrivacyCrash && chkPrivacyCrash.checked) || (chkPrivacyTelem && chkPrivacyTelem.checked) || (chkPrivacyLeaderboard && chkPrivacyLeaderboard.checked)) {
+            currentSettings.privacy_consent_version = SX_PRIVACY_CONSENT_VERSION;
         }
 
         const sbInput = document.getElementById('cfg-simbrief-id');
@@ -75323,6 +75457,8 @@ async function syncPilotHubLeaderboardNow(event = null, opts = {}) {
         }
         if (syncRes && syncRes.synced) {
             _setCommunitySaveNote('Synced', 'success', 2500);
+        } else if (syncRes && syncRes.status === 'disabled') {
+            _setCommunitySaveNote('Sharing off | enable it in Settings > Privacy', 'muted', 4000);
         } else if (syncRes && syncRes.status === 'offline') {
             _setCommunitySaveNote('Offline | cached locally', 'muted', 3000);
         }

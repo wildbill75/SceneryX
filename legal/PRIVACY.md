@@ -1,83 +1,86 @@
-# SCENERYX PRIVACY POLICY & LOCAL DATA COMMITMENT
+# SCENERYX PRIVACY POLICY
 
-**Last Updated: October 2026**  
+**Last Updated: December 2026**  
 **Publisher:** Sidestick Priority  
 **Software:** SceneryX (Desktop Application for Microsoft Windows)
 
-At **Sidestick Priority**, we believe that flight simulation should be an immersive and distraction-free experience. As flight sim enthusiasts ourselves, we respect the privacy of the flight simulation community and uphold a strict **Local-First, Zero-Surveillance** architecture.
+SceneryX is built **local-first**: your scenery library, logbook, settings and benchmarks stay on your computer. Two optional features send data over the Internet, the **global leaderboard** and **automatic crash reports**. Both are **off by default** and are only turned on if you tick them, on the privacy screen shown at first launch or later in **Settings > Privacy**. You can turn them off again at any time.
 
-This Privacy Policy explains how SceneryX handles data on your machine and outlines our technical commitments to your personal privacy.
-
----
-
-### 1. ZERO PERSONAL DATA COLLECTION
-
-1.1. **No Data Harvesting:** SceneryX does **not** collect, scrape, harvest, store, or sell any personal data, personally identifiable information (PII), biometric data, or private user credentials.
-
-1.2. **No Hardware Fingerprinting:** SceneryX does not generate or transmit hardware fingerprints, unique device telemetry identifiers, or Windows registry user profiles to any central tracking server.
-
-1.3. **No Behavioral Tracking:** SceneryX contains zero telemetry trackers, zero tracking pixels, zero analytics SDKs (such as Google Analytics or Mixpanel), and zero third-party advertising frameworks. Your flying habits, favorite airports, and scenery purchase histories remain exclusively on your computer.
+This policy explains what stays on your computer, what is sent and when, and how to delete it.
 
 ---
 
-### 2. LOCAL DATA STORAGE ARCHITECTURE
+### 1. DATA THAT STAYS ON YOUR COMPUTER
 
-All configuration settings, catalog indexes, pricing overrides, and performance benchmarks used by SceneryX are generated locally and stored **strictly on your computer's local storage**:
+1.1. SceneryX stores its data in `%APPDATA%\SceneryX\` on your computer, including:
+- `settings.json`: your preferences (language, currency, paths, privacy choices).
+- `installed_airports.json`, `library_snapshot.json`: the index of sceneries found in your MSFS folders.
+- `ratings.json`, `custom_prices.json`: your own ratings and price overrides.
+- `logbook.db`: your logbook (flights, rotations, landing grades, career points, badges).
+- `leaderboard_profile.json`: your callsign and a random pilot ID (used only if you share on the leaderboard).
+- `crash_reports\`: local error reports, kept on your computer.
+- `custom_profiles\`, benchmark reports and caches.
+- `moved_aside.jsonl`: the list of scenery folders SceneryX kept aside instead of overwriting them.
 
-2.1. **Local Files & Storage Paths:**
-- `%APPDATA%\SceneryX\settings.json`: Stores your user interface preferences, currency choice, startup map coordinates, and camera speeds.
-- `%APPDATA%\SceneryX\installed_airports.json`: The local indexing catalog of sceneries detected in your Community, Marketplace, and Linker folders.
-- `%APPDATA%\SceneryX\ratings.json`: Your personal star ratings (1 to 5 stars) assigned to sceneries.
-- `%APPDATA%\SceneryX\custom_prices.json`: Any custom purchase price overrides you enter for your sceneries.
-- `%APPDATA%\SceneryX\library_snapshot.json`: Local cryptographic hashes and manifests used exclusively for fast startup delta detection.
-- `%APPDATA%\SceneryX\custom_profiles\`: Locally saved graphics and Smart LOD tuning presets.
-
-2.2. **Zero Cloud Sync:** None of these files are ever synced to cloud storage, remote databases, or external analytics endpoints. You maintain full and exclusive ownership over your local data.
-
----
-
-### 3. THIRD-PARTY APIS & EXTERNAL SERVICES
-
-SceneryX integrates with selected third-party flight simulation services strictly when initiated by user actions. Here is how data is handled with each service:
-
-3.1. **SimBrief (Navigraph):**
-- **Purpose:** When you choose to import an active flight plan or corridor, SceneryX queries SimBrief's public API to retrieve your latest Operational Flight Plan (OFP).
-- **Data Used:** Only your public SimBrief **Pilot ID** or **Username** is used to request the active route.
-- **Security:** SceneryX **never** asks for, receives, or stores your Navigraph or SimBrief password. All requests are made via standard encrypted HTTPS.
-
-3.2. **Gumroad (License & Activation):**
-- **Purpose:** If you purchase a license for SceneryX, your license key is validated upon first activation through Gumroad's secure licensing API.
-- **Security:** Communications occur directly over encrypted HTTPS (`api.gumroad.com`). SceneryX **never** touches, receives, processes, or stores your credit card numbers, PayPal credentials, or billing address. All payment processing is handled exclusively by Gumroad acting as Merchant of Record.
-
-3.3. **Store Lookups & Scenery Searches (Flightsim.to, Orbx, Contrail, SimMarket):**
-- **Purpose:** When you click to check for scenery updates or explore catalog listings, SceneryX constructs a search query URL.
-- **Execution:** All web searches open directly inside your computer's default web browser or execute public API requests without transmitting any personal identifiers or tracking telemetry.
+1.2. These files are not synchronized to any cloud service. Only the optional features in section 2 send a part of this data, and only with your consent.
 
 ---
 
-### 4. DATA SECURITY & LOCAL PERMISSIONS
+### 2. OPTIONAL DATA SENT ONLY WITH YOUR CONSENT
 
-4.1. **Local File System Access:** SceneryX requires local file read/write access solely to scan packages in your MSFS Community and Official folders and safely stage temporary `Content.xml` configurations. It never reads or accesses personal files outside of flight simulator packages.
+2.1. **Global leaderboard (off by default)**
+- **What is sent:** a random pilot ID generated on your computer (not linked to your name, e-mail or hardware), the callsign you choose, your career points, number of flights and completed rotations, average landing grade, smoothest touchdown rate, strongest crosswind landing, and the score and route of your best rotation.
+- **When:** after each flight (arrival at the gate), when you change your callsign, or when you press SYNC.
+- **Where:** a database hosted by Supabase (supabase.co), operated for SceneryX.
+- **Purpose:** to show the community standings in the Pilot Hub.
+- **How long:** until you delete it.
+- **Delete it:** **Settings > Privacy > Delete My Leaderboard Data** removes your row from the leaderboard and turns sharing off. Your local logbook is not affected.
 
-4.2. **Optional Crash Reports:** If an unhandled exception or crash occurs, SceneryX provides a diagnostic assistant. Crash logs contain only technical software traces and memory states strictly necessary for debugging; they are never submitted automatically without your explicit manual review and consent.
+2.2. **Automatic crash reports (off by default)**
+- **What is sent:** the error message and technical trace, the recent application log and actions, an anonymous machine ID (a one-way hash, it cannot be turned back into your Windows identifiers) and your hardware specifications (GPU, driver, memory). User names inside file paths are replaced by `USER`.
+- **When:** only when an unexpected error occurs in SceneryX.
+- **Where:** by e-mail to SceneryX support (contact@sidestickpriority.com).
+- **Purpose:** to find and fix bugs.
+
+2.3. **Manual bug reports:** when you use **Report an Issue**, SceneryX prepares a diagnostic package that you review before sending it yourself.
+
+2.4. **Viewing the leaderboard** downloads the public standings without sending your own statistics.
 
 ---
 
-### 5. USER RIGHTS & COMPLETE DATA DELETION
+### 3. OTHER INTERNET CONNECTIONS
 
-You hold absolute control over all data managed by SceneryX:
+Some features need to download information. These requests do not contain your personal data, but like any Internet request they reveal your IP address to the service contacted:
 
-5.1. **In-App Reset:** You can reset your entire local scenery database at any time using the "Reset Database" option in the Settings panel.
-
-5.2. **Manual Deletion:** To completely erase all SceneryX data, simply delete the folder:  
-`%APPDATA%\SceneryX\`  
-This immediately and permanently removes all settings, indexes, ratings, and snapshots from your machine.
+- **SimBrief (Navigraph):** your public SimBrief Pilot ID or user name is used to fetch your flight plan. SceneryX never asks for your password.
+- **Weather and traffic:** aviationweather.gov and open-meteo.com (weather), VATSIM (online traffic).
+- **Scenery price comparison:** the search pages of scenery stores (for example simMarket, Orbx, Aerosoft) when you open a price comparison.
+- **Images and fonts:** airline logos, country flags, Google Fonts and cdnjs (icons) used by the interface.
+- **Updates:** GitHub (raw.githubusercontent.com) to check for and download SceneryX updates.
+- **Hardware advice:** TechPowerUp, to check the latest NVIDIA driver version.
 
 ---
 
-### 6. CONTACT & TRANSPARENCY
+### 4. LICENSE AND PAYMENT
 
-For questions regarding our privacy commitments or technical architecture, you can contact:
+Your license key is checked by the SceneryX installer with Gumroad over HTTPS. Payment is handled by Gumroad as Merchant of Record: SceneryX never receives your card or billing details.
+
+---
+
+### 5. YOUR RIGHTS
+
+5.1. **Withdraw consent:** untick the leaderboard or crash report options in **Settings > Privacy** at any time.
+
+5.2. **Erase leaderboard data:** use **Delete My Leaderboard Data**. If it cannot be completed (for example offline), contact us with your callsign and we will remove it.
+
+5.3. **Erase local data:** "Reset Database" and "Reset Pilot Logbook" in Settings, or delete the folder `%APPDATA%\SceneryX\`.
+
+5.4. **Access, correction, questions:** contact us at the address below.
+
+---
+
+### 6. CONTACT
 
 **Sidestick Priority**  
-Official Project Repository: `https://github.com/wildbill75/SceneryX`
+E-mail: contact@sidestickpriority.com  
+Project repository: `https://github.com/wildbill75/SceneryX`

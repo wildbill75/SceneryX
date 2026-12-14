@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SceneryX - Privacy Policy & Local Data Commitment</title>
+    <title>SceneryX - Privacy Policy</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <style>
         body { background-color: #0b0f19; }
@@ -17,71 +17,90 @@
         <div>
             <div class="flex items-center gap-2 mb-1">
                 <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-slate-800 text-slate-300 border border-slate-700 uppercase tracking-wider">Privacy &amp; Data</span>
-                <span class="text-slate-400 text-xs font-mono font-normal">Last Updated: October 2026</span>
+                <span class="text-slate-400 text-xs font-mono font-normal">Last Updated: December 2026</span>
             </div>
-            <h1 class="text-2xl font-bold text-slate-100 tracking-tight">Privacy Policy &amp; Local Data Commitment</h1>
+            <h1 class="text-2xl font-bold text-slate-100 tracking-tight">Privacy Policy</h1>
             <p class="text-xs text-slate-400 font-mono font-normal mt-0.5">Author &amp; Licensor: Sidestick Priority • Software: SceneryX</p>
         </div>
     </header>
 
     <div class="p-4 rounded-xl bg-slate-900 border border-slate-800 text-xs text-slate-300 mb-8 space-y-2">
-        <p class="font-bold text-slate-100">OUR CORE COMMITMENT: ABSOLUTE PRIVACY FOR FLIGHT SIMULATOR PILOTS.</p>
-        <p class="font-normal text-slate-300">SceneryX operates on a strict <strong class="text-slate-100 font-bold">Local-First, Zero-Surveillance</strong> architecture. We do not track, collect, monetize, or sell your personal data or flight simulator habits.</p>
+        <p class="font-bold text-slate-100">LOCAL-FIRST, OPTIONAL SHARING ONLY WITH YOUR CONSENT.</p>
+        <p class="font-normal text-slate-300">Your scenery library, logbook, settings and benchmarks stay on your computer. The global leaderboard and automatic crash reports are <strong class="text-slate-100 font-bold">off by default</strong> and only turned on if you tick them.</p>
     </div>
 
     <main class="space-y-6 text-sm">
         <section class="space-y-2">
-            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">1. Zero Personal Data Collection</h2>
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">1. DATA THAT STAYS ON YOUR COMPUTER</h2>
+            <p class="text-slate-300 font-normal">1.1. SceneryX stores its data in <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">%APPDATA%\SceneryX\</code> on your computer, including:</p>
             <ul class="list-disc list-inside space-y-1.5 pl-2 text-slate-300 font-normal">
-                <li><strong class="text-slate-100 font-bold">No Data Harvesting:</strong> SceneryX does not collect, scrape, store, or sell any personal data, email addresses, or system identifiers.</li>
-                <li><strong class="text-slate-100 font-bold">No Hardware Fingerprinting:</strong> No unique device IDs or Windows registry user profiles are transmitted to any central tracking servers.</li>
-                <li><strong class="text-slate-100 font-bold">No Behavioral Analytics:</strong> Zero telemetry trackers, zero tracking pixels, and zero third-party advertising SDKs are embedded in the application.</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">settings.json</code>: your preferences (language, currency, paths, privacy choices).</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">installed_airports.json</code>, <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">library_snapshot.json</code>: the index of sceneries found in your MSFS folders.</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">ratings.json</code>, <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">custom_prices.json</code>: your own ratings and price overrides.</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">logbook.db</code>: your logbook (flights, rotations, landing grades, career points, badges).</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">leaderboard_profile.json</code>: your callsign and a random pilot ID (used only if you share on the leaderboard).</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">crash_reports\</code>: local error reports, kept on your computer.</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">custom_profiles\</code>, benchmark reports and caches.</li>
+                <li><code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">moved_aside.jsonl</code>: the list of scenery folders SceneryX kept aside instead of overwriting them.</li>
+            </ul>
+            <p class="text-slate-300 font-normal">1.2. These files are not synchronized to any cloud service. Only the optional features in section 2 send a part of this data, and only with your consent.</p>
+        </section>
+
+        <section class="space-y-2">
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">2. OPTIONAL DATA SENT ONLY WITH YOUR CONSENT</h2>
+            <p class="text-slate-300 font-normal">2.1. <strong class="text-slate-100 font-bold">Global leaderboard (off by default)</strong></p>
+            <ul class="list-disc list-inside space-y-1.5 pl-2 text-slate-300 font-normal">
+                <li><strong class="text-slate-100 font-bold">What is sent:</strong> a random pilot ID generated on your computer (not linked to your name, e-mail or hardware), the callsign you choose, your career points, number of flights and completed rotations, average landing grade, smoothest touchdown rate, strongest crosswind landing, and the score and route of your best rotation.</li>
+                <li><strong class="text-slate-100 font-bold">When:</strong> after each flight (arrival at the gate), when you change your callsign, or when you press SYNC.</li>
+                <li><strong class="text-slate-100 font-bold">Where:</strong> a database hosted by Supabase (supabase.co), operated for SceneryX.</li>
+                <li><strong class="text-slate-100 font-bold">Purpose:</strong> to show the community standings in the Pilot Hub.</li>
+                <li><strong class="text-slate-100 font-bold">How long:</strong> until you delete it.</li>
+                <li><strong class="text-slate-100 font-bold">Delete it:</strong> <strong class="text-slate-100 font-bold">Settings &gt; Privacy &gt; Delete My Leaderboard Data</strong> removes your row from the leaderboard and turns sharing off. Your local logbook is not affected.</li>
+            </ul>
+            <p class="text-slate-300 font-normal">2.2. <strong class="text-slate-100 font-bold">Automatic crash reports (off by default)</strong></p>
+            <ul class="list-disc list-inside space-y-1.5 pl-2 text-slate-300 font-normal">
+                <li><strong class="text-slate-100 font-bold">What is sent:</strong> the error message and technical trace, the recent application log and actions, an anonymous machine ID (a one-way hash, it cannot be turned back into your Windows identifiers) and your hardware specifications (GPU, driver, memory). User names inside file paths are replaced by <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">USER</code>.</li>
+                <li><strong class="text-slate-100 font-bold">When:</strong> only when an unexpected error occurs in SceneryX.</li>
+                <li><strong class="text-slate-100 font-bold">Where:</strong> by e-mail to SceneryX support (contact@sidestickpriority.com).</li>
+                <li><strong class="text-slate-100 font-bold">Purpose:</strong> to find and fix bugs.</li>
+            </ul>
+            <p class="text-slate-300 font-normal">2.3. <strong class="text-slate-100 font-bold">Manual bug reports:</strong> when you use <strong class="text-slate-100 font-bold">Report an Issue</strong>, SceneryX prepares a diagnostic package that you review before sending it yourself.</p>
+            <p class="text-slate-300 font-normal">2.4. <strong class="text-slate-100 font-bold">Viewing the leaderboard</strong> downloads the public standings without sending your own statistics.</p>
+        </section>
+
+        <section class="space-y-2">
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">3. OTHER INTERNET CONNECTIONS</h2>
+            <p class="text-slate-300 font-normal">Some features need to download information. These requests do not contain your personal data, but like any Internet request they reveal your IP address to the service contacted:</p>
+            <ul class="list-disc list-inside space-y-1.5 pl-2 text-slate-300 font-normal">
+                <li><strong class="text-slate-100 font-bold">SimBrief (Navigraph):</strong> your public SimBrief Pilot ID or user name is used to fetch your flight plan. SceneryX never asks for your password.</li>
+                <li><strong class="text-slate-100 font-bold">Weather and traffic:</strong> aviationweather.gov and open-meteo.com (weather), VATSIM (online traffic).</li>
+                <li><strong class="text-slate-100 font-bold">Scenery price comparison:</strong> the search pages of scenery stores (for example simMarket, Orbx, Aerosoft) when you open a price comparison.</li>
+                <li><strong class="text-slate-100 font-bold">Images and fonts:</strong> airline logos, country flags, Google Fonts and cdnjs (icons) used by the interface.</li>
+                <li><strong class="text-slate-100 font-bold">Updates:</strong> GitHub (raw.githubusercontent.com) to check for and download SceneryX updates.</li>
+                <li><strong class="text-slate-100 font-bold">Hardware advice:</strong> TechPowerUp, to check the latest NVIDIA driver version.</li>
             </ul>
         </section>
 
         <section class="space-y-2">
-            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">2. Local Data Storage Architecture</h2>
-            <p class="font-normal text-slate-300">All configuration files, scanned sceneries, and ratings are stored exclusively on your local disk:</p>
-            <div class="space-y-2 my-2 font-mono text-xs">
-                <div class="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <span class="text-slate-200 font-semibold">%APPDATA%\SceneryX\settings.json</span>
-                    <span class="text-slate-400 font-normal">UI preferences, camera speeds, startup region</span>
-                </div>
-                <div class="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <span class="text-slate-200 font-semibold">%APPDATA%\SceneryX\installed_airports.json</span>
-                    <span class="text-slate-400 font-normal">Local scenery index cache</span>
-                </div>
-                <div class="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <span class="text-slate-200 font-semibold">%APPDATA%\SceneryX\ratings.json</span>
-                    <span class="text-slate-400 font-normal">User star ratings (1 to 5 stars)</span>
-                </div>
-                <div class="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <span class="text-slate-200 font-semibold">%APPDATA%\SceneryX\custom_prices.json</span>
-                    <span class="text-slate-400 font-normal">Manual price overrides</span>
-                </div>
-                <div class="p-2.5 rounded bg-slate-950 border border-slate-800 flex items-center justify-between">
-                    <span class="text-slate-200 font-semibold">%APPDATA%\SceneryX\library_snapshot.json</span>
-                    <span class="text-slate-400 font-normal">Delta tracking hashes for fast startup</span>
-                </div>
-            </div>
-            <p class="text-xs text-slate-400 font-mono font-normal">None of these files are ever synced to external servers or cloud repositories.</p>
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">4. LICENSE AND PAYMENT</h2>
+            <p class="text-slate-300 font-normal">Your license key is checked by the SceneryX installer with Gumroad over HTTPS. Payment is handled by Gumroad as Merchant of Record: SceneryX never receives your card or billing details.</p>
         </section>
 
         <section class="space-y-2">
-            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">3. Third-Party APIs &amp; External Services</h2>
-            <p><strong class="text-slate-100 font-bold">3.1. SimBrief (Navigraph):</strong> <span class="font-normal text-slate-300">SceneryX connects to SimBrief's public API strictly using your public </span><strong class="text-slate-100 font-bold">Pilot ID or Username</strong><span class="font-normal text-slate-300"> to download active Operational Flight Plan (OFP) routes. We never request, process, or store your account password.</span></p>
-            <p><strong class="text-slate-100 font-bold">3.2. Gumroad (License Activation):</strong> <span class="font-normal text-slate-300">When verifying software activation keys, SceneryX communicates directly with Gumroad over encrypted HTTPS (</span><code class="text-slate-200 font-mono font-semibold text-xs px-1 py-0.5 rounded bg-slate-950 border border-slate-800">api.gumroad.com</code><span class="font-normal text-slate-300">). SceneryX never collects, handles, or stores any credit cards, banking details, or billing addresses.</span></p>
-            <p><strong class="text-slate-100 font-bold">3.3. Store Lookups (Flightsim.to, Orbx, Contrail):</strong> <span class="font-normal text-slate-300">Clicking store links opens search URLs directly inside your default web browser without passing telemetry.</span></p>
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">5. YOUR RIGHTS</h2>
+            <p class="text-slate-300 font-normal">5.1. <strong class="text-slate-100 font-bold">Withdraw consent:</strong> untick the leaderboard or crash report options in <strong class="text-slate-100 font-bold">Settings &gt; Privacy</strong> at any time.</p>
+            <p class="text-slate-300 font-normal">5.2. <strong class="text-slate-100 font-bold">Erase leaderboard data:</strong> use <strong class="text-slate-100 font-bold">Delete My Leaderboard Data</strong>. If it cannot be completed (for example offline), contact us with your callsign and we will remove it.</p>
+            <p class="text-slate-300 font-normal">5.3. <strong class="text-slate-100 font-bold">Erase local data:</strong> "Reset Database" and "Reset Pilot Logbook" in Settings, or delete the folder <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">%APPDATA%\SceneryX\</code>.</p>
+            <p class="text-slate-300 font-normal">5.4. <strong class="text-slate-100 font-bold">Access, correction, questions:</strong> contact us at the address below.</p>
         </section>
 
         <section class="space-y-2">
-            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">4. User Rights &amp; Complete Data Deletion</h2>
-            <p class="font-normal text-slate-300">You maintain 100% ownership and control over your data. To permanently erase all SceneryX data, simply delete the local folder:</p>
-            <div class="p-3 rounded bg-slate-950 border border-slate-800 font-mono text-xs text-slate-200 font-semibold">
-                %APPDATA%\SceneryX\
-            </div>
-            <p class="text-xs text-slate-400 font-normal">Deleting this folder immediately and permanently purges all local settings, indexes, ratings, and snapshots from your computer.</p>
+            <h2 class="text-base font-bold text-slate-100 uppercase tracking-wide">6. CONTACT</h2>
+            <p class="text-slate-300 font-normal"><strong class="text-slate-100 font-bold">Sidestick Priority</strong></p>
+            <p class="text-slate-300 font-normal">E-mail: contact@sidestickpriority.com</p>
+            <p class="text-slate-300 font-normal">Project repository: <code class="px-1.5 py-0.5 rounded bg-slate-900 text-slate-200 font-mono font-normal text-xs border border-slate-800">https://github.com/wildbill75/SceneryX</code></p>
         </section>
+
     </main>
 
     <footer class="mt-12 pt-5 border-t border-slate-800 text-xs text-slate-500 flex items-center justify-between font-mono font-normal">

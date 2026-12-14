@@ -7,6 +7,7 @@ import socket
 import threading
 import updater_security
 import package_fs
+import privacy_consent
 import urllib.error
 import urllib.request
 import webbrowser
@@ -1683,14 +1684,57 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
+    def get_privacy_consent(self):
+        """Privacy consent state for the first-launch consent screen and Settings > Privacy."""
+        try:
+            return json.dumps({"status": "ok", **privacy_consent.summary(get_settings())}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e), "answered": False}, ensure_ascii=False)
+
+    def save_privacy_consent(self, payload_json="{}"):
+        """Saves the user's explicit answer: leaderboard sharing and automatic crash reports (both opt-in)."""
+        try:
+            payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
+            lb = payload.get("leaderboard_sharing") is True
+            crash = payload.get("auto_send_crash_reports") is True
+            save_settings(privacy_consent.consent_settings_patch(lb, crash), partial=True)
+            try:
+                flight_bug_reporter.add_breadcrumb("SETTINGS", "Privacy consent answered", {
+                    "leaderboard_sharing": lb, "auto_send_crash_reports": crash,
+                })
+            except Exception:
+                pass
+            if lb:
+                try:
+                    import leaderboard_sync
+                    leaderboard_sync.sync_leaderboard_profile_async()
+                except Exception:
+                    pass
+            return json.dumps({"status": "ok", **privacy_consent.summary(get_settings())}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def delete_leaderboard_data(self):
+        """Right to erasure: turns leaderboard sharing off and deletes this PC's row on the global leaderboard."""
+        try:
+            import leaderboard_sync
+            st = get_settings()
+            save_settings(privacy_consent.consent_settings_patch(
+                False, privacy_consent.crash_reports_allowed(st)), partial=True)
+            res = leaderboard_sync.delete_leaderboard_profile()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "deleted": False, "error": str(e)}, ensure_ascii=False)
+
     def save_bug_reporter_privacy(self, payload_json="{}"):
         try:
             payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
-            auto_send = bool(payload.get("auto_send_crash_reports", True))
-            telemetry = bool(payload.get("send_anonymous_telemetry", True))
+            auto_send = payload.get("auto_send_crash_reports") is True
+            telemetry = payload.get("send_anonymous_telemetry") is True
             save_settings({
                 "auto_send_crash_reports": auto_send,
                 "send_anonymous_telemetry": telemetry,
+                "privacy_consent_version": privacy_consent.CONSENT_VERSION,
             }, partial=True)
             try:
                 flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
@@ -3926,8 +3970,8 @@ class Api:
             if isinstance(data, dict) and ("auto_send_crash_reports" in data or "send_anonymous_telemetry" in data):
                 try:
                     flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
-                        "auto_send_crash_reports": bool(updated.get("auto_send_crash_reports", True)),
-                        "send_anonymous_telemetry": bool(updated.get("send_anonymous_telemetry", True)),
+                        "auto_send_crash_reports": bool(updated.get("auto_send_crash_reports", False)),
+                        "send_anonymous_telemetry": bool(updated.get("send_anonymous_telemetry", False)),
                     })
                 except Exception:
                     pass

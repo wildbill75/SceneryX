@@ -90,16 +90,22 @@ def generate_incident_id() -> str:
 
 
 def get_privacy_settings() -> Dict[str, bool]:
-    """Récupère les préférences de télémétrie et crash reporting depuis settings.json."""
+    """
+    Effective crash-reporting / telemetry choices. Both are OFF unless the user opted in on the
+    privacy consent screen (see privacy_consent.py): values saved by older versions, which defaulted
+    to True without asking, do not count.
+    """
     try:
+        import privacy_consent
         from scanner import get_settings
         st = get_settings()
+        answered = privacy_consent.has_answered(st)
         return {
-            "auto_send_crash_reports": st.get("auto_send_crash_reports", True),
-            "send_anonymous_telemetry": st.get("send_anonymous_telemetry", True)
+            "auto_send_crash_reports": privacy_consent.crash_reports_allowed(st),
+            "send_anonymous_telemetry": bool(answered and st.get("send_anonymous_telemetry") is True),
         }
     except Exception:
-        return {"auto_send_crash_reports": True, "send_anonymous_telemetry": True}
+        return {"auto_send_crash_reports": False, "send_anonymous_telemetry": False}
 
 
 def save_privacy_settings(auto_send_crash_reports: bool, send_anonymous_telemetry: bool) -> bool:
@@ -223,9 +229,10 @@ def record_exception(exc_type, exc_value, exc_tb, context: str = "Standard Excep
     log_event("ERROR", f"Exception captured in {culprit_file}:{culprit_line} ({exc_data['type']}): {exc_data['message']}")
     add_breadcrumb("EXCEPTION", f"{exc_data['type']} in {culprit_file}:{culprit_line}", {"message": exc_data['message']})
 
-    # Sauvegarde automatique locale de l'incident si le paramètre privacy est actif
+    # Sauvegarde automatique locale de l'incident + envoi, uniquement si l'utilisateur a accepté
+    # l'envoi automatique des rapports de crash (consentement RGPD, désactivé par défaut).
     privacy = get_privacy_settings()
-    if privacy.get("auto_send_crash_reports", True):
+    if privacy.get("auto_send_crash_reports", False):
         try:
             dump_file = os.path.join(CRASH_REPORTS_DIR, f"crash_{incident_id}.json")
             incident_payload = {

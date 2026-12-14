@@ -19,6 +19,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import privacy_consent
+
 SUPABASE_REST_URL = "https://gfpubgzndmxrnkcifzji.supabase.co/rest/v1/leaderboard_pilots"
 SUPABASE_API_KEY = "sb_publishable_ftwzmjsPGXXJmxNoCKDKig_IJiyGUUZ"
 HTTP_TIMEOUT_SEC = 5.0
@@ -525,6 +527,14 @@ def sync_leaderboard_profile(
     and refreshes the local standings cache. Strict 5s timeout — never raises on offline networks.
     """
     local_prof = compute_local_pilot_profile(db_path=db_path, profile_path=profile_path)
+    if not privacy_consent.leaderboard_allowed():
+        # GDPR: nothing is sent unless the pilot opted in to the global leaderboard.
+        return {
+            "status": "disabled",
+            "synced": False,
+            "error": "Leaderboard sharing is off (Settings > Privacy).",
+            "profile": local_prof,
+        }
     upsert_url = f"{SUPABASE_REST_URL}?on_conflict=pilot_id"
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     try:
@@ -576,8 +586,10 @@ def sync_leaderboard_profile_async(
     cache_path: Optional[str] = None,
     force: bool = False,
 ) -> bool:
-    """Fires a non-blocking daemon thread to upsert the pilot's profile to Supabase."""
+    """Fires a non-blocking daemon thread to upsert the pilot's profile to Supabase (only if opted in)."""
     global _SYNC_INFLIGHT
+    if not privacy_consent.leaderboard_allowed():
+        return False
     with _SYNC_INFLIGHT_LOCK:
         if _SYNC_INFLIGHT and not force:
             return False
@@ -781,9 +793,60 @@ def reset_pilot_logbook(
         "preserved_pilot_id": ident["pilot_id"],
         "preserved_callsign": ident["callsign"],
         "reset_profile": reset_profile,
-        "supabase_sync_triggered": bool(sync_supabase),
+        "supabase_sync_triggered": bool(sync_supabase) and privacy_consent.leaderboard_allowed(),
         "sync_result": sync_result,
     }
+
+
+def delete_leaderboard_profile(
+    profile_path: Optional[str] = None,
+    cache_path: Optional[str] = None,
+    timeout: float = HTTP_TIMEOUT_SEC,
+) -> Dict[str, Any]:
+    """
+    Right to erasure: deletes the pilot's row from the global leaderboard (Supabase), then gives the
+    pilot a new random pilot_id locally so a later opt-in starts a brand new row.
+    The deletion is only reported as done when Supabase returns the deleted row.
+    """
+    ident = load_local_identity(profile_path=profile_path)
+    pid = ident["pilot_id"]
+    url = f"{SUPABASE_REST_URL}?pilot_id=eq.{urllib.parse.quote(pid, safe='')}"
+    try:
+        status, resp = _supabase_http_json(
+            "DELETE", url, extra_headers={"Prefer": "return=representation"}, timeout=timeout,
+        )
+    except urllib.error.HTTPError as e:
+        return {"status": "error", "deleted": False, "http_status": e.code,
+                "error": f"The leaderboard server refused the deletion (HTTP {e.code})."}
+    except Exception as e:
+        return {"status": "offline", "deleted": False,
+                "error": f"Could not reach the leaderboard server: {e}"}
+
+    confirmed = status in (200, 204) and isinstance(resp, list) and len(resp) > 0
+    if not confirmed:
+        if status in (200, 204) and isinstance(resp, list) and not resp:
+            # Either no row existed, or the server's access rules silently blocked the delete.
+            return {"status": "not_found", "deleted": False, "http_status": status,
+                    "error": "No leaderboard entry could be deleted for this PC (none found, or deletion not permitted by the server)."}
+        return {"status": "error", "deleted": False, "http_status": status,
+                "error": f"Unexpected response from the leaderboard server (HTTP {status})."}
+
+    path = get_leaderboard_profile_path(profile_path)
+    with _PROFILE_LOCK:
+        payload = {
+            "pilot_id": str(uuid.uuid4()),
+            "callsign": ident["callsign"],
+            "last_sync_utc": "",
+            "last_sync_status": "DELETED",
+        }
+        _atomic_write_json(path, payload)
+    try:
+        cpath = get_leaderboard_cache_path(cache_path)
+        if os.path.isfile(cpath):
+            os.remove(cpath)
+    except Exception:
+        pass
+    return {"status": "ok", "deleted": True, "deleted_pilot_id": pid}
 
 
 def get_community_leaderboard(
