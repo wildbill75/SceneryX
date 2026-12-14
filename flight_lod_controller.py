@@ -1277,8 +1277,21 @@ class SmartLodController:
                 self.status_message = self.engine.last_attach_error or "Waiting for MSFS to launch..."
                 return
 
+        if not self.engine.safe_read_only:
+            # The remote policy may arrive after MSFS was attached: re-check it before any write.
+            try:
+                import smart_lod_policy
+                ok, why = smart_lod_policy.decide("2024" if self.engine.is_2024 else "2020",
+                                                  getattr(self.engine, "exe_version", None))
+                if not ok:
+                    self.engine.safe_read_only = True
+                    self.engine.policy_block_reason = why
+            except Exception:
+                pass
+
         if self.engine.safe_read_only:
-            self.status_message = "Safety Mode: Read-Only (memory writes disabled)"
+            self.status_message = (getattr(self.engine, "policy_block_reason", "")
+                                   or "Safety Mode: Read-Only (memory writes disabled)")
             return
 
         # 3. Mode et activation des axes indépendants

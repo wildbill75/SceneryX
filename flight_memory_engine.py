@@ -89,6 +89,38 @@ kernel32.Module32Next.argtypes = [ctypes.wintypes.HANDLE, ctypes.POINTER(MODULEE
 kernel32.Module32Next.restype = ctypes.wintypes.BOOL
 
 
+def read_process_exe_version(process_handle) -> Optional[str]:
+    """File version ("1.5.12.0") of the executable behind a process handle, or None if Windows refuses."""
+    try:
+        kernel32.QueryFullProcessImageNameW.argtypes = [
+            ctypes.wintypes.HANDLE, ctypes.wintypes.DWORD, ctypes.wintypes.LPWSTR, ctypes.POINTER(ctypes.wintypes.DWORD)
+        ]
+        kernel32.QueryFullProcessImageNameW.restype = ctypes.wintypes.BOOL
+        buf = ctypes.create_unicode_buffer(1024)
+        size = ctypes.wintypes.DWORD(len(buf))
+        if not kernel32.QueryFullProcessImageNameW(process_handle, 0, buf, ctypes.byref(size)):
+            return None
+        path = buf.value
+        version = ctypes.WinDLL('version', use_last_error=True)
+        dummy = ctypes.wintypes.DWORD(0)
+        n = version.GetFileVersionInfoSizeW(path, ctypes.byref(dummy))
+        if not n:
+            return None
+        data = ctypes.create_string_buffer(n)
+        if not version.GetFileVersionInfoW(path, 0, n, data):
+            return None
+        ptr = ctypes.c_void_p()
+        ln = ctypes.wintypes.UINT(0)
+        if not version.VerQueryValueW(data, "\\", ctypes.byref(ptr), ctypes.byref(ln)) or not ptr.value:
+            return None
+        # VS_FIXEDFILEINFO: dwSignature, dwStrucVersion, dwFileVersionMS, dwFileVersionLS, ...
+        words = ctypes.cast(ptr, ctypes.POINTER(ctypes.wintypes.DWORD * 4)).contents
+        ms, ls = words[2], words[3]
+        return f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}.{ls & 0xFFFF}"
+    except Exception:
+        return None
+
+
 class FlightMemoryEngine:
     """
     Moteur de manipulation mémoire Win32 pour MSFS 2020 et MSFS 2024.
@@ -159,6 +191,8 @@ class FlightMemoryEngine:
         self._has_write_handle: bool = False
         self.last_attach_error: str = ""
         self.consecutive_valid_reads: int = 0
+        self.exe_version: Optional[str] = None
+        self.policy_block_reason: str = ""
 
     # ================= PROCESS DETECTION & MANAGEMENT =================
 
@@ -320,7 +354,7 @@ class FlightMemoryEngine:
                     if not read_only_handle and not self._has_write_handle:
                         if not self._ensure_write_handle():
                             return False
-                    if not self.safe_read_only and self._run_safety_validation():
+                    if not self.safe_read_only and not self.policy_block_reason and self._run_safety_validation():
                         return True
             self.detach()
 
@@ -345,6 +379,7 @@ class FlightMemoryEngine:
 
         self.process_handle = handle
         self._has_write_handle = (not bool(read_only_handle))
+        self.exe_version = read_process_exe_version(handle)
 
         # Récupération de l'adresse de base du module
         self.module_base_address = self.get_module_base(pid, exe_name)
@@ -401,6 +436,16 @@ class FlightMemoryEngine:
                 self.addr_cloud_q = 0
                 self.addr_cloud_q_vr = 0
                 self.addr_vr_mode = 0
+
+        # Remote / per-version policy (version.json "smart_lod" block): may we write on this MSFS build?
+        import smart_lod_policy
+        allowed, reason = smart_lod_policy.decide("2024" if self.is_2024 else "2020", self.exe_version)
+        self.policy_block_reason = "" if allowed else reason
+        if not allowed:
+            self.is_attached = True
+            self.safe_read_only = True
+            self.last_attach_error = reason
+            return False
 
         # Test de validation de sécurité
         if self._run_safety_validation():
@@ -1036,6 +1081,8 @@ class FlightMemoryEngine:
             "safe_read_only": self.safe_read_only,
             "pid": self.pid,
             "exe_name": self.exe_name,
+            "exe_version": self.exe_version,
+            "policy_block_reason": self.policy_block_reason,
             "is_2024": self.is_2024,
             "addr_tlod": hex(self.addr_tlod) if self.addr_tlod else None,
             "addr_olod": hex(self.addr_olod) if self.addr_olod else None,

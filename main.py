@@ -8281,6 +8281,11 @@ class Api:
             if raw_manifest:
                 try:
                     mdata = json.loads(raw_manifest)
+                    try:
+                        import smart_lod_policy
+                        smart_lod_policy.set_remote_policy(mdata)
+                    except Exception:
+                        pass
                     rem_ver = self._normalize_version_tag(mdata.get("latest_version") or mdata.get("version"))
                     rem_tuple = self._parse_version_tuple(rem_ver)
                     if rem_ver and rem_tuple > cur_tuple:
