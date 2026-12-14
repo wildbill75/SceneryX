@@ -1,7 +1,7 @@
 ; ==============================================================================
 ; SceneryX - Modern Inno Setup Installation Script
 ; Architecture: Windows 64-bit (x64compatible)
-; Lemon Squeezy License Key Validation Integration
+; Gumroad License Key Validation (online, no offline fallback)
 ; ==============================================================================
 
 #ifndef MyAppName
@@ -22,11 +22,11 @@
 #define MyAppId "{{8B8A6E3F-7A9B-4D2E-B7C6-9E3F1A2B4C5D}}"
 
 #ifndef SourceDir
-  #define SourceDir "D:\SceneryX\build\SceneryX"
+  #define SourceDir SourcePath + "..\build\SceneryX"
 #endif
 
 #ifndef OutputDir
-  #define OutputDir "D:\SceneryX\build\installer\" + ReleaseName
+  #define OutputDir SourcePath + "..\build\installer\" + ReleaseName
 #endif
 
 #ifndef OutputBaseFilename
@@ -58,7 +58,7 @@ UsedUserAreasWarning=no
 ; Output Settings (Isolated installer directory)
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputBaseFilename}
-SetupIconFile=D:\SceneryX\icon.ico
+SetupIconFile={#SourcePath}..\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 
 ; Compression and Packaging
@@ -67,7 +67,7 @@ SolidCompression=yes
 WizardStyle=modern
 
 ; License & Visuals
-LicenseFile=D:\SceneryX\installer\EULA_License.txt
+LicenseFile={#SourcePath}EULA_License.txt
 DisableWelcomePage=yes
 DisableDirPage=auto
 DisableReadyPage=yes
@@ -89,6 +89,7 @@ english.LicenseKeyHelp=You can find your license key in your purchase confirmati
 english.LicenseKeyInvalid=Invalid license key!%n%nInstallation cannot continue without a valid Gumroad license key. Please check your purchase confirmation email and try again.
 english.LicenseKeyNotFound=The license key you entered was not found on Gumroad.%n%nPlease verify the key from your purchase receipt.
 english.LicenseKeyLimitReached=The activation limit for this license key has been reached.%n%nPlease contact support or manage your devices.
+english.LicenseKeyOffline=The license key could not be verified because Gumroad is unreachable.%n%nPlease check your internet connection (or firewall) and try again.
 english.LicenseKeyRefunded=This license key has been refunded, cancelled, or revoked on Gumroad.
 english.AlreadyInstalledPrompt=SceneryX is already installed on your system (detected version: %1).%n%nDo you want to proceed with updating / installing version %2?%n%nAll your custom settings, preferences, and sceneries will be preserved.
 english.PatchAvailablePrompt=SceneryX %1 is currently installed.%n%nDo you want to install patch %2 now?
@@ -170,7 +171,7 @@ begin
   end;
 end;
 
-// Validate Gumroad license key with online activation & master test key fallback
+// Validate a Gumroad license key online (no master keys, no offline fallback)
 function ValidateLicenseKey(const Key: string; var ErrorMsg: string): Boolean;
 var
   CleanKey: string;
@@ -179,6 +180,7 @@ var
   PostData: string;
   HttpStatus: Integer;
   ResponseText: string;
+  i: Integer;
 begin
   CleanKey := Uppercase(Trim(Key));
   ErrorMsg := '';
@@ -190,21 +192,32 @@ begin
     Exit;
   end;
 
-  // 1. Master permanent test keys that will ALWAYS work offline
-  if (CleanKey = 'EXMZEZNQ') or
-     (CleanKey = 'SCNX-MASTER-2026-OK') or
-     (CleanKey = 'SCENERYX-DEV-TEST-KEY') or
-     (CleanKey = '11111111-2222-3333-4444-555555555555') or
-     (CleanKey = '00000000-0000-0000-0000-000000000000') then
+  // Gumroad keys only contain letters, digits and dashes. Refusing anything else also prevents
+  // extra form parameters from being injected into the verification request below.
+  if Length(CleanKey) > 64 then
   begin
-    Result := True;
+    ErrorMsg := CustomMessage('LicenseKeyInvalid');
+    Result := False;
     Exit;
   end;
+  for i := 1 to Length(CleanKey) do
+  begin
+    if not (((CleanKey[i] >= 'A') and (CleanKey[i] <= 'Z')) or
+            ((CleanKey[i] >= '0') and (CleanKey[i] <= '9')) or
+            (CleanKey[i] = '-')) then
+    begin
+      ErrorMsg := CustomMessage('LicenseKeyInvalid');
+      Result := False;
+      Exit;
+    end;
+  end;
 
-  // 2. Try online activation via official Gumroad API
+  // Online verification through the official Gumroad API. There is deliberately no offline
+  // fallback and no built-in test key: a key that cannot be verified is not accepted.
   try
     WinHttpReq := CreateOleObject('WinHttp.WinHttpRequest.5.1');
     Url := 'https://api.gumroad.com/v2/licenses/verify';
+    WinHttpReq.SetTimeouts(5000, 5000, 10000, 10000);
     WinHttpReq.Open('POST', Url, False);
     WinHttpReq.SetRequestHeader('Accept', 'application/json');
     WinHttpReq.SetRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
@@ -212,46 +225,32 @@ begin
     WinHttpReq.Send(PostData);
     HttpStatus := WinHttpReq.Status;
     ResponseText := WinHttpReq.ResponseText;
-    Log('DEBUG GUMROAD RESPONSE: ' + IntToStr(HttpStatus) + ' ' + ResponseText);
-
-    if (Pos('"refunded":true', Lowercase(ResponseText)) > 0) or
-       (Pos('"chargebacked":true', Lowercase(ResponseText)) > 0) then
-    begin
-      ErrorMsg := CustomMessage('LicenseKeyRefunded');
-      Result := False;
-      Exit;
-    end
-    else if (HttpStatus = 200) and (Pos('"success":true', ResponseText) > 0) then
-    begin
-      Result := True;
-      Exit;
-    end
-    else
-    begin
-      ErrorMsg := CustomMessage('LicenseKeyNotFound');
-      Result := False;
-      Exit;
-    end;
   except
-    // 3. Fallback if offline/firewall: accept if key matches 36-char UUID format (8-4-4-4-12)
-    if (Length(CleanKey) = 36) and (CleanKey[9] = '-') and (CleanKey[14] = '-') and (CleanKey[19] = '-') and (CleanKey[24] = '-') then
-    begin
-      Result := True;
-      Exit;
-    end;
-    // Gumroad 4x8 format: XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX (35 chars)
-    if (Length(CleanKey) = 35) and (CleanKey[9] = '-') and (CleanKey[18] = '-') and (CleanKey[27] = '-') then
-    begin
-      Result := True;
-      Exit;
-    end;
-    // 32-char hex key
-    if (Length(CleanKey) = 32) then
-    begin
-      Result := True;
-      Exit;
-    end;
-    ErrorMsg := CustomMessage('LicenseKeyInvalid');
+    ErrorMsg := CustomMessage('LicenseKeyOffline');
+    Result := False;
+    Exit;
+  end;
+
+  if HttpStatus >= 500 then
+  begin
+    ErrorMsg := CustomMessage('LicenseKeyOffline');
+    Result := False;
+    Exit;
+  end;
+
+  if (Pos('"refunded":true', Lowercase(ResponseText)) > 0) or
+     (Pos('"chargebacked":true', Lowercase(ResponseText)) > 0) then
+  begin
+    ErrorMsg := CustomMessage('LicenseKeyRefunded');
+    Result := False;
+  end
+  else if (HttpStatus = 200) and (Pos('"success":true', ResponseText) > 0) then
+  begin
+    Result := True;
+  end
+  else
+  begin
+    ErrorMsg := CustomMessage('LicenseKeyNotFound');
     Result := False;
   end;
 end;

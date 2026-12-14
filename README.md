@@ -100,7 +100,7 @@ Elle réunit au sein d'une interface cockpit dark ultra-réactive :
 1. Téléchargez la dernière version d'installation : **`SceneryX_RC_v1.0.8_Setup.exe`**.
 2. Exécutez l'installeur avec les privilèges Administrateur.
 3. Lisez et acceptez le contrat de licence (EULA).
-4. À l'écran d'activation, renseignez votre clé de licence Gumroad (ou clé permanente de test `SCNX-MASTER-2026-OK`).
+4. À l'écran d'activation, renseignez votre clé de licence Gumroad.
 5. L'installeur configure automatiquement les dossiers dans `%APPDATA%\SceneryX` et génère vos profils standard optimisés (2D Display Standard et VR Headset Standard) d'après votre matériel.
 6. Lancez SceneryX : l'audit initial détecte immédiatement vos dossiers MSFS et vos équipements.
 

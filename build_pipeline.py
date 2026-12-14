@@ -25,6 +25,20 @@ BUILD_DIR = os.path.join(BASE_DIR, "build")
 APP_DIST_DIR = os.path.join(BUILD_DIR, "SceneryX")
 INSTALLER_BASE_DIR = os.path.join(BUILD_DIR, "installer")
 TEMP_WORK_DIR = os.path.join(BUILD_DIR, "pyinstaller_temp")
+
+
+def _neutral_installed_airports_file():
+    """
+    Returns the path of an EMPTY installed_airports.json to bundle in the exe.
+    The developer's own scan result (installed sceneries, local paths) must never ship to customers;
+    the app rebuilds this file in %APPDATA%\\SceneryX on its first scan.
+    """
+    neutral_dir = os.path.join(TEMP_WORK_DIR, "neutral_data")
+    os.makedirs(neutral_dir, exist_ok=True)
+    neutral_path = os.path.join(neutral_dir, "installed_airports.json")
+    with open(neutral_path, "w", encoding="utf-8") as f:
+        f.write("[]")
+    return neutral_path
 ISS_SCRIPT_PATH = os.path.join(BASE_DIR, "installer", "SceneryX_Setup.iss")
 ICON_PATH = os.path.join(BASE_DIR, "icon.ico")
 VERSION_FILE = os.path.join(BASE_DIR, "version.json")
@@ -308,7 +322,7 @@ def main():
             f"--add-data={os.path.join(BASE_DIR, 'airport_routes.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'airport_runways.json')};.",
             f"--add-data={os.path.join(BASE_DIR, 'airport_runway_thresholds.json')};.",
-            f"--add-data={os.path.join(BASE_DIR, 'installed_airports.json')};.",
+            f"--add-data={_neutral_installed_airports_file()};.",
             f"--add-data={ICON_PATH};.",
             f"--add-data={os.path.join(BASE_DIR, 'web')};web",
             f"--add-data={os.path.join(BASE_DIR, 'custom_profiles')};custom_profiles",
