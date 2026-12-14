@@ -283,6 +283,53 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper > .main-content {
     }
 }
 
+/* Text size A+ / A- (right end of the tab bar) */
+.scx-text-size {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    flex: 0 0 34px;
+    width: 34px;
+    margin-left: 4px;
+    margin-bottom: 4px;
+}
+
+.scx-text-size-btn {
+    display: block;
+    width: 100%;
+    margin-bottom: 3px;
+    padding: 2px 0 3px 0;
+    background: #0F172A;
+    border: 1px solid #263244;
+    border-radius: 4px;
+    color: #CBD5E1;
+    font-family: 'Open Sans', 'Segoe UI', Tahoma, sans-serif;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.1;
+    text-align: center;
+    cursor: pointer;
+    outline: none;
+    box-sizing: border-box;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.scx-text-size-btn:last-child {
+    margin-bottom: 0;
+}
+
+.scx-text-size-btn:hover {
+    background: #131C2B;
+    color: #F8FAFC;
+}
+
+.scx-text-size-btn.is-disabled {
+    color: #475569;
+    cursor: default;
+}
+
 .scx-tab-dot {
     position: absolute;
     top: 5px;

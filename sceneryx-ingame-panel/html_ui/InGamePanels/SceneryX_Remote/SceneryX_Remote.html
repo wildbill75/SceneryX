@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=171" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=172" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
@@ -17,7 +17,7 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=171"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=172"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
@@ -58,6 +58,10 @@
                         <svg class="scx-nav-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
                         <span class="scx-nav-lbl">PERFORMANCE</span>
                     </button>
+                    <div id="scx-text-size" class="scx-text-size" title="Text size">
+                        <button type="button" id="scx-text-size-up" class="scx-text-size-btn" onclick="window.onScxTextSizeStep && window.onScxTextSizeStep(1, event)">A+</button>
+                        <button type="button" id="scx-text-size-down" class="scx-text-size-btn is-disabled" onclick="window.onScxTextSizeStep && window.onScxTextSizeStep(-1, event)">A-</button>
+                    </div>
                 </nav>
 
                 <!-- FULL-VIEW SINGLE-PANE MODULE CONTAINER -->

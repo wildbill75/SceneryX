@@ -1083,6 +1083,102 @@ if (typeof checkAutoload === "function") {
         } catch (e) {}
     }
 
+    // =========================================================
+    // TEXT SIZE (A- / A+): the whole panel grows evenly by loading one of the
+    // SceneryX_Remote.sizeNNN.css files made by tools/build_panel_text_sizes.py.
+    // One choice is kept for VR and one for 2D (VR starts at 130%, 2D at 100%).
+    // =========================================================
+    const SCX_TEXT_SIZES = [100, 115, 130, 150];
+    const SCX_TEXT_SIZE_KEYS = { vr: "scx_panel_text_size_vr_v1", desk: "scx_panel_text_size_2d_v1" };
+    const SCX_TEXT_SIZE_DEFAULTS = { vr: 130, desk: 100 };
+    let scxTextSize = 100;
+    let scxTextSizeMode = "";
+
+    function textSizeModeKey() {
+        return currentIsVr ? "vr" : "desk";
+    }
+
+    function loadTextSize(modeKey) {
+        let raw = null;
+        try {
+            if (typeof window !== "undefined" && window.localStorage) {
+                raw = window.localStorage.getItem(SCX_TEXT_SIZE_KEYS[modeKey]);
+            }
+        } catch (e) {}
+        if (!raw) {
+            try {
+                if (typeof GetStoredData === "function") {
+                    raw = GetStoredData(SCX_TEXT_SIZE_KEYS[modeKey]);
+                }
+            } catch (e) {}
+        }
+        let n = parseInt(raw, 10);
+        return SCX_TEXT_SIZES.indexOf(n) !== -1 ? n : SCX_TEXT_SIZE_DEFAULTS[modeKey];
+    }
+
+    function persistTextSize(modeKey, size) {
+        try {
+            if (typeof window !== "undefined" && window.localStorage) {
+                window.localStorage.setItem(SCX_TEXT_SIZE_KEYS[modeKey], String(size));
+            }
+        } catch (e) {}
+        try {
+            if (typeof SetStoredData === "function") {
+                SetStoredData(SCX_TEXT_SIZE_KEYS[modeKey], String(size));
+            }
+        } catch (e) {}
+    }
+
+    function applyTextSize(size, opts) {
+        opts = opts || {};
+        let s = SCX_TEXT_SIZES.indexOf(size) !== -1 ? size : 100;
+        let changed = (s !== scxTextSize);
+        scxTextSize = s;
+        let link = document.getElementById("scx-text-size-css");
+        if (s === 100) {
+            if (link && link.parentNode) link.parentNode.removeChild(link);
+        } else {
+            if (!link) {
+                link = document.createElement("link");
+                link.id = "scx-text-size-css";
+                link.rel = "stylesheet";
+                document.head.appendChild(link);
+            }
+            let href = "SceneryX_Remote.size" + s + ".css";
+            if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+        }
+        let idx = SCX_TEXT_SIZES.indexOf(s);
+        let up = document.getElementById("scx-text-size-up");
+        let down = document.getElementById("scx-text-size-down");
+        if (up) up.className = idx >= SCX_TEXT_SIZES.length - 1 ? "scx-text-size-btn is-disabled" : "scx-text-size-btn";
+        if (down) down.className = idx <= 0 ? "scx-text-size-btn is-disabled" : "scx-text-size-btn";
+        let box = document.getElementById("scx-text-size");
+        if (box) box.setAttribute("title", "Text size " + s + "%");
+        if (changed && !opts.skipFit) {
+            setTimeout(function () {
+                try { scheduleMsfsHeightFit("text-size"); } catch (e) {}
+                try { notifyHeight(true); } catch (e) {}
+            }, 80);
+        }
+    }
+
+    function syncTextSizeWithMode() {
+        let modeKey = textSizeModeKey();
+        if (modeKey === scxTextSizeMode) return;
+        scxTextSizeMode = modeKey;
+        applyTextSize(loadTextSize(modeKey));
+    }
+
+    window.onScxTextSizeStep = function (dir, e) {
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (e && e.preventDefault) e.preventDefault();
+        let idx = SCX_TEXT_SIZES.indexOf(scxTextSize);
+        let next = SCX_TEXT_SIZES[Math.max(0, Math.min(SCX_TEXT_SIZES.length - 1, idx + (dir > 0 ? 1 : -1)))];
+        if (next === scxTextSize) return;
+        persistTextSize(scxTextSizeMode || textSizeModeKey(), next);
+        applyTextSize(next);
+    };
+
     function updateEfbTabStatusDots(opts) {
         if (opts && opts.flightActive !== undefined) {
             lastFlightDotActive = !!opts.flightActive;
@@ -1630,6 +1726,7 @@ if (typeof checkAutoload === "function") {
 
         let prevIsVr = currentIsVr;
         currentIsVr = !!data.is_vr;
+        syncTextSizeWithMode();
         let modeSwitched = (prevIsVr !== currentIsVr);
         let gfxChangedFromBackend = false;
 
@@ -5541,6 +5638,7 @@ if (typeof checkAutoload === "function") {
             }
         });
 
+        syncTextSizeWithMode();
         loadActiveEfbTabFromStorage();
         setActiveEfbTab(activeEfbTab, { skipPersist: true, skipNotify: true, skipFit: true });
         applyPanelLanguage();
