@@ -273,3 +273,47 @@ def restore_parked_community(original: str, backup: str) -> dict:
         return result
     result["ok"] = True
     return result
+
+
+def replace_owned_dir(src: str, target: str) -> str:
+    """Install a fresh copy of `src` at `target`, a folder that belongs to SceneryX itself
+    (the in-game panel package), without leaving files from an older version behind.
+
+    The copy is built in SceneryX_Backups\_staging (same drive, outside Community, so MSFS
+    never scans it), then swapped in with two renames: MSFS never sees a half-copied package. Returns "replaced", "created" or, when the swap is not
+    possible (target is a link/junction, or files are locked while MSFS runs), "merged"
+    after copying over the existing folder as older versions did.
+    """
+    import shutil
+
+    if is_link_or_junction(target):
+        shutil.copytree(src, target, dirs_exist_ok=True)
+        return "merged"
+    base = os.path.basename(os.path.normpath(target))
+    work = os.path.join(backup_root_for(target), "_staging")
+    os.makedirs(work, exist_ok=True)
+    staging = _unique(os.path.join(work, f"{base}.new-{_stamp()}"))
+    shutil.copytree(src, staging)
+    if not os.path.exists(target):
+        os.rename(staging, target)
+        return "created"
+    old = _unique(os.path.join(work, f"{base}.old-{_stamp()}"))
+    try:
+        os.rename(target, old)
+    except OSError:
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.copytree(src, target, dirs_exist_ok=True)
+        return "merged"
+    try:
+        os.rename(staging, target)
+    except OSError:
+        os.rename(old, target)
+        shutil.rmtree(staging, ignore_errors=True)
+        shutil.copytree(src, target, dirs_exist_ok=True)
+        return "merged"
+    shutil.rmtree(old, ignore_errors=True)
+    try:
+        os.rmdir(work)
+    except OSError:
+        pass
+    return "replaced"

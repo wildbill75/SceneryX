@@ -510,8 +510,6 @@ AIRLINE_BRAND_SISTER_ICAOS = {
 
 # Stage-length heuristics per aircraft family group (in nautical miles)
 FAMILY_STAGE_LIMITS_NM = {
-    "TURBOPROP": (15, 750),
-    "REGIONAL_JET": (30, 1750),
     "A220_FAM": (40, 2500),
     "A320_FAM": (40, 2650),
     "B737_FAM": (40, 2750),
@@ -942,7 +940,6 @@ AIRLINE_EXACT_ICAOS_BY_ICAO = {
     "SIA": ["B38M", "A359", "A388", "B77W", "B78X", "B744"],
     "TGW": ["A320", "A20N", "A21N", "B788", "B789", "E290"],
     "CPA": ["A321", "A21N", "A333", "A359", "A35K", "B77W", "B744", "B748"],
-    "HKE": ["A320", "A321", "A20N", "A21N"],
     "ANA": ["A320", "A20N", "A21N", "B738", "A388", "B763", "B772", "B77W", "B788", "B789", "B78X", "DH8D"],
     "ANK": ["B738", "DH8D"],
     "JAL": ["B738", "A359", "A35K", "B763", "B77W", "B788", "B789", "E170", "E190", "AT46", "AT76"],

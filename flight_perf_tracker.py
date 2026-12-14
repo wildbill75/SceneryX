@@ -917,8 +917,9 @@ def get_simbrief_flight_plan(force_refresh=False):
     if (force_refresh or (is_stale and (now - _last_simbrief_attempt_ts > 180.0))) and ident:
         _last_simbrief_attempt_ts = now
         try:
+            import urllib.parse
             import urllib.request
-            param = f"userid={ident}" if ident.isdigit() else f"username={ident}"
+            param = f"userid={urllib.parse.quote(ident)}" if ident.isdigit() else f"username={urllib.parse.quote(ident)}"
             url = f"https://www.simbrief.com/api/xml.fetcher.php?{param}&json=1"
             req = urllib.request.Request(url, headers={'User-Agent': 'SceneryX/1.0'})
             with urllib.request.urlopen(req, timeout=2.5) as resp:

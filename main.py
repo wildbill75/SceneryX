@@ -9,6 +9,7 @@ import updater_security
 import package_fs
 import privacy_consent
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 
@@ -1671,7 +1672,7 @@ class Api:
                     except Exception:
                         pass
                 if had_legacy or os.path.exists(os.path.join(target_dir, "manifest.json")) or migrated_or_updated:
-                    shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
+                    package_fs.replace_owned_dir(src_dir, target_dir)
                     migrated_or_updated = True
             if migrated_or_updated:
                 self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)
@@ -2483,11 +2484,11 @@ class Api:
         known_map = st.get('simbrief_map', {})
 
         if identifier.isdigit():
-            param_str = f"userid={identifier}"
+            param_str = f"userid={urllib.parse.quote(identifier)}"
             user_id = identifier
             username = stored_username if (stored_username and not stored_username.startswith('vamsys-')) else known_map.get(identifier, '')
         else:
-            param_str = f"username={identifier}"
+            param_str = f"username={urllib.parse.quote(identifier)}"
             username = identifier
             user_id = stored_userid or known_map.get(identifier.lower(), '')
 
@@ -9412,7 +9413,7 @@ class Api:
                                 continue
                         except Exception:
                             pass
-                    shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
+                    package_fs.replace_owned_dir(src_dir, target_dir)
 
             # Ensure clean single-VFS Content.xml activation
             self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)

@@ -167,3 +167,40 @@ class CopyNameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplaceOwnedDirTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.community = os.path.join(self.tmp, "Packages", "Community")
+        os.makedirs(self.community)
+        self.src = os.path.join(self.tmp, "src")
+        os.makedirs(os.path.join(self.src, "html_ui"))
+        with open(os.path.join(self.src, "manifest.json"), "w") as fh:
+            fh.write('{"package_version": "2.0.3"}')
+        with open(os.path.join(self.src, "html_ui", "panel.js"), "w") as fh:
+            fh.write("new")
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_creates_when_missing(self):
+        target = os.path.join(self.community, "sceneryx-ingame-panel")
+        self.assertEqual(package_fs.replace_owned_dir(self.src, target), "created")
+        self.assertTrue(os.path.isfile(os.path.join(target, "html_ui", "panel.js")))
+        self.assertEqual(sorted(os.listdir(self.community)), ["sceneryx-ingame-panel"])
+
+    def test_replace_removes_stale_files_and_leaves_nothing_in_community(self):
+        target = os.path.join(self.community, "sceneryx-ingame-panel")
+        os.makedirs(os.path.join(target, "html_ui"))
+        with open(os.path.join(target, "html_ui", "old_only.js"), "w") as fh:
+            fh.write("stale")
+        with open(os.path.join(target, "html_ui", "panel.js"), "w") as fh:
+            fh.write("old")
+        self.assertEqual(package_fs.replace_owned_dir(self.src, target), "replaced")
+        self.assertFalse(os.path.exists(os.path.join(target, "html_ui", "old_only.js")))
+        with open(os.path.join(target, "html_ui", "panel.js")) as fh:
+            self.assertEqual(fh.read(), "new")
+        self.assertEqual(sorted(os.listdir(self.community)), ["sceneryx-ingame-panel"])
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "Packages", "SceneryX_Backups", "_staging")))

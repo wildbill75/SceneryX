@@ -1032,7 +1032,7 @@ WORLD_UPDATES_MAP = {
 
     # World Update VI: DACH (Germany, Austria, Switzerland)
     'LOWK': 'World Update VI: DACH', 'EDHL': 'World Update VI: DACH',
-    'LSZR': 'World Update VI: DACH', 'EDDS': 'World Update VI: DACH',
+    'LSZR': 'World Update VI: DACH',
     'EDDB': 'World Update VI: DACH', 'EDDF': 'World Update VI: DACH',
     'LOWW': 'World Update VI: DACH', 'LSZH': 'World Update VI: DACH',
     'LOWI': 'World Update VI: DACH', 'LSZA': 'World Update VI: DACH',
