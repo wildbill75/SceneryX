@@ -4845,16 +4845,62 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     .active-leg-hero-split {
         flex-wrap: wrap;
     }
+    /* Narrow: centered stack = logo, then "Airline  CALLSIGN" on one line, then aircraft, then countdown */
+    .active-leg-hero-split .alh-split-left {
+        width: 100%;
+        margin-right: 0;
+        align-items: center;
+    }
+    .active-leg-hero-split .alh-left-brand-row {
+        flex-direction: column;
+        align-items: center;
+        width: 100%;
+    }
+    .active-leg-hero-split .active-leg-logo-badge {
+        margin-right: 0;
+        margin-bottom: 8px;
+        min-width: 150px;
+    }
+    .active-leg-hero-split .alh-left-callsign-col {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: center;
+        width: 100%;
+    }
+    .active-leg-hero-split .alh-airline-name {
+        margin-right: 10px;
+    }
+    .active-leg-hero-split .alh-flight-callsign {
+        margin-top: 0;
+    }
+    .active-leg-hero-split .alh-left-aircraft-row {
+        width: 100%;
+        justify-content: center;
+        margin-top: 5px;
+    }
     .active-leg-hero-split .alh-split-right {
         width: 100%;
         align-self: auto;
-        align-items: flex-start;
+        align-items: center;
         margin-top: 10px;
     }
-    .active-leg-hero-split .alh-right-countdown-row,
+    .active-leg-hero-split .alh-right-countdown-row {
+        justify-content: center;
+    }
     .active-leg-hero-split .active-leg-phase-text {
-        justify-content: flex-start;
-        align-items: flex-start;
+        flex-direction: row;
+        flex-wrap: wrap;
+        justify-content: center;
+        align-items: baseline;
+    }
+    .active-leg-hero-split .alh-cd-label {
+        margin-right: 8px;
+        margin-bottom: 0;
+    }
+    .active-leg-hero-split .alh-phase-nm {
+        margin-top: 0;
+        margin-left: 8px;
     }
     .alh-toolbar-actions {
         width: 100%;
