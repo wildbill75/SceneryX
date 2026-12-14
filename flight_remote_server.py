@@ -4611,43 +4611,24 @@ def _is_rotation_clock_sync_allowed_unlocked(state: Dict[str, Any]) -> bool:
     return True
 
 
-def _refresh_rotation_clock_and_oooi_unlocked(
-    state: Dict[str, Any],
-    sim_telem: Optional[Dict[str, Any]] = None,
-    now_utc: Optional[datetime] = None,
-) -> Dict[str, Any]:
-    """
-    Core 3-mode time anchoring, clock-mismatch detector, OOOI tracker & live punctuality engine.
-    Must be called with _DISPATCH_ROTATION_LOCK held (or on an isolated dict in unit tests).
-    """
-    sys_now = now_utc if isinstance(now_utc, datetime) else datetime.now(timezone.utc)
-    if sys_now.tzinfo is None:
-        sys_now = sys_now.replace(tzinfo=timezone.utc)
-    sys_utc_min = sys_now.hour * 60 + sys_now.minute
+# ---------------------------------------------------------------------------
+# Steps of _refresh_rotation_clock_and_oooi_unlocked (one tick of the rotation clock).
+# Extracted verbatim; tests/test_oooi_replay.py checks the whole state tick by tick.
+# ---------------------------------------------------------------------------
 
-    telem = sim_telem if isinstance(sim_telem, dict) else _get_live_simconnect_data()
-    ref_dt, is_sim_clock, sim_zulu_min, sim_date_str = _resolve_sim_zulu_clock(telem, sys_now)
-    raw_ac_title = str(telem.get("aircraft") or "").strip()
-    has_ac_title = bool(raw_ac_title and raw_ac_title.lower() not in ("none", "not detected"))
-    in_cockpit = bool(telem.get("connected") and (telem.get("in_flight") or has_ac_title))
-
-    state["simconnect_connected"] = bool(telem.get("connected"))
-    state["sim_zulu_minutes"] = sim_zulu_min
-    state["sim_zulu_hhmm"] = _fmt_hhmm(sim_zulu_min) if sim_zulu_min is not None else None
-    state["sim_zulu_date_str"] = sim_date_str if is_sim_clock else ""
-
-    legs = state.get("legs") or []
-    if not state.get("has_rotation") or not legs:
-        state["clock_mismatch"] = {
-            "has_mismatch": False, "severity": "none", "code": "", "diff_min": 0,
-            "message": "", "can_sync_to_sim": False, "can_set_sim_clock": False,
-        }
-        state["live_punctuality"] = {}
-        return state
-
-    time_mode = str(state.get("time_mode") or "REAL").strip().upper()
-    turn_min = int(state.get("turnaround_min") or DEFAULT_TURNAROUND_MIN)
-
+def _oooi_anchor_schedule(
+    in_cockpit,
+    is_sim_clock,
+    legs,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    sys_now,
+    sys_utc_min,
+    time_mode,
+    turn_min,
+):
+    """Anchors the schedule once (SIM spawn, CUSTOM or REAL time) and re-anchors a stale unflown REAL schedule."""
     # 1. Auto-anchor in SIM mode the instant aircraft spawns in cockpit on Leg 1
     if time_mode == "SIM" and (not state.get("schedule_anchored") or state.get("sim_clock_pending")):
         if is_sim_clock and sim_zulu_min is not None and in_cockpit:
@@ -4706,7 +4687,17 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     )
             except Exception:
                 pass
+    return oooi_map
 
+
+def _oooi_select_active_leg(
+    in_cockpit,
+    legs,
+    oooi_map,
+    state,
+    telem,
+):
+    """Picks the leg being flown: never a completed one, and snaps to the leg whose departure the aircraft sits at."""
     # 2. Hardened OOOI Flight Phase Tracking (OUT / OFF / ON / IN) + Pause / SimRate (2x-16x) + Anti-Fake-Flight & Logbook Write
     # (Evaluated BEFORE clock-mismatch detection so OUT/OFF/SimRate immediately locks SYNC TO SIM on the very same tick!)
     # Monotonic leg-index lock: active_flight_leg_index must NEVER stay on an already-completed leg if unflown legs remain!
@@ -4770,7 +4761,16 @@ def _refresh_rotation_clock_and_oooi_unlocked(
 
     cur_oooi = _ensure_oooi_entry(oooi_map, act_flt_idx)
     cur_lg = legs[act_flt_idx]
+    return act_flt_idx, cur_lg, cur_oooi
 
+
+def _oooi_read_sim_rate_and_guard_disconnect(
+    cur_oooi,
+    in_cockpit,
+    state,
+    telem,
+):
+    """Reads sim rate and pause, enforces the x4 ceiling, and rolls back an unfinished leg after a mid-flight disconnect."""
     raw_sim_rate = telem.get("sim_rate")
     try:
         raw_sim_rate_val = max(0.25, min(32.0, float(raw_sim_rate or 1.0)))
@@ -4809,547 +4809,676 @@ def _refresh_rotation_clock_and_oooi_unlocked(
             state["on_break"] = True
             if not state.get("break_started_ts"):
                 state["break_started_ts"] = time.time()
+    return active_sim_rate_now, delta_sim_sec, dz_zulu_tick, eff_sim_rate, effective_paused, explicit_paused, on_ground, raw_sim_rate_val
 
-    if is_sim_clock and sim_zulu_min is not None and in_cockpit:
-        now_mono = float(telem["_test_mono_ts"]) if telem.get("_test_mono_ts") is not None else time.time()
-        dt_real = max(0.0, now_mono - float(cur_oooi["last_tick_ts"])) if cur_oooi.get("last_tick_ts") is not None else 0.0
-        raw_z_sec = telem.get("zulu_time_sec")
-        cur_z_sec = (float(raw_z_sec) % 86400.0) if raw_z_sec is not None else None
-        prev_z_sec = cur_oooi.get("last_zulu_sec")
-        raw_abs_sec = telem.get("absolute_time_sec")
-        cur_abs_sec = float(raw_abs_sec) if raw_abs_sec is not None else None
-        prev_abs_sec = cur_oooi.get("last_abs_time_sec")
 
-        d_abs_sec = None
-        if cur_abs_sec is not None and prev_abs_sec is not None:
-            _da = cur_abs_sec - float(prev_abs_sec)
-            if 0.0 <= _da <= 7200.0:
-                d_abs_sec = _da
+def _oooi_measure_sim_time(
+    active_sim_rate_now,
+    cur_oooi,
+    delta_sim_sec,
+    dz_zulu_tick,
+    eff_sim_rate,
+    effective_paused,
+    explicit_paused,
+    in_cockpit,
+    raw_sim_rate_val,
+    state,
+    telem,
+):
+    """Measures simulated seconds elapsed since the last tick (Zulu / absolute time / sim rate) with anti-spike checks."""
+    now_mono = float(telem["_test_mono_ts"]) if telem.get("_test_mono_ts") is not None else time.time()
+    dt_real = max(0.0, now_mono - float(cur_oooi["last_tick_ts"])) if cur_oooi.get("last_tick_ts") is not None else 0.0
+    raw_z_sec = telem.get("zulu_time_sec")
+    cur_z_sec = (float(raw_z_sec) % 86400.0) if raw_z_sec is not None else None
+    prev_z_sec = cur_oooi.get("last_zulu_sec")
+    raw_abs_sec = telem.get("absolute_time_sec")
+    cur_abs_sec = float(raw_abs_sec) if raw_abs_sec is not None else None
+    prev_abs_sec = cur_oooi.get("last_abs_time_sec")
 
-        if cur_z_sec is not None and prev_z_sec is not None:
-            dz = (cur_z_sec - float(prev_z_sec)) % 86400.0
-            if dz <= 0.01:
-                dz_zulu_tick = 0.0
-                if d_abs_sec is not None and d_abs_sec > 0.01:
-                    delta_sim_sec = d_abs_sec
-                else:
-                    delta_sim_sec = 0.0
-                    if dt_real >= 0.25:
-                        effective_paused = True
-            elif dz > 7200.0:
-                # Ignore manual backward or multi-hour clock jumps in MSFS weather/time toolbar
-                dz_zulu_tick = 0.0
-                delta_sim_sec = d_abs_sec if (d_abs_sec is not None and d_abs_sec > 0.01) else 0.0
+    d_abs_sec = None
+    if cur_abs_sec is not None and prev_abs_sec is not None:
+        _da = cur_abs_sec - float(prev_abs_sec)
+        if 0.0 <= _da <= 7200.0:
+            d_abs_sec = _da
+
+    if cur_z_sec is not None and prev_z_sec is not None:
+        dz = (cur_z_sec - float(prev_z_sec)) % 86400.0
+        if dz <= 0.01:
+            dz_zulu_tick = 0.0
+            if d_abs_sec is not None and d_abs_sec > 0.01:
+                delta_sim_sec = d_abs_sec
             else:
-                dz_zulu_tick = dz
-                delta_sim_sec = d_abs_sec if (d_abs_sec is not None and d_abs_sec > 0.01) else dz
-        elif d_abs_sec is not None and d_abs_sec > 0.01:
-            delta_sim_sec = d_abs_sec
-        elif cur_z_sec is None and not explicit_paused and dt_real > 0.0:
-            delta_sim_sec = min(3600.0, dt_real * eff_sim_rate)
-
-        # If SIMULATION RATE > 1.25 while MSFS Live Time keeps Zulu at 1x and ABSOLUTE TIME wasn't supplied, use dt_real * eff_sim_rate
-        if not effective_paused and dt_real > 0.0 and raw_sim_rate_val >= 1.6 and delta_sim_sec < (dt_real * 1.25):
-            delta_sim_sec = min(7200.0, dt_real * min(4.0, raw_sim_rate_val))
-
-        # Mini-Batch 16D Anti-Spike Sim-Rate Verification:
-        # Reject single-tick clock jumps (delta_sim_sec > dt_real * 8.0) and require sustained confirmation!
-        is_clock_jump_spike = bool(dt_real > 0.0 and delta_sim_sec > (dt_real * 8.0))
-        active_sim_rate_now = _update_anti_spike_sim_rate_unlocked(
-            cur_oooi,
-            raw_sim_rate_val=raw_sim_rate_val,
-            dt_real=dt_real,
-            delta_sim_sec=delta_sim_sec,
-            paused=bool(effective_paused or state.get("on_break")),
-            in_cockpit=bool(in_cockpit),
-        )
-        cur_oooi["active_sim_rate"] = active_sim_rate_now
-
-        if effective_paused:
-            # MSFS PAUSED (ESC Menu / Active Pause / frozen Zulu clock):
-            # Advance last_tick_ts so unpausing later NEVER counts wall-clock pause duration,
-            # and freeze airborne_sec, pbrake_stop_sim_sec, anti-slew, and OOOI transitions cleanly!
-            cur_oooi["last_tick_ts"] = now_mono
-            if cur_z_sec is not None:
-                cur_oooi["last_zulu_sec"] = cur_z_sec
-            if cur_abs_sec is not None:
-                cur_oooi["last_abs_time_sec"] = cur_abs_sec
-            cur_oooi["last_zulu_min"] = sim_zulu_min
-            cur_oooi["last_sim_date_str"] = sim_date_str
+                delta_sim_sec = 0.0
+                if dt_real >= 0.25:
+                    effective_paused = True
+        elif dz > 7200.0:
+            # Ignore manual backward or multi-hour clock jumps in MSFS weather/time toolbar
+            dz_zulu_tick = 0.0
+            delta_sim_sec = d_abs_sec if (d_abs_sec is not None and d_abs_sec > 0.01) else 0.0
         else:
-            if cur_abs_sec is not None:
-                cur_oooi["last_abs_time_sec"] = cur_abs_sec
-            # Post-resume MSFS Live-Time snap compensation (17E):
-            # When resuming from `full_sim` pause while MSFS Zulu was frozen, Live Time may snap forward
-            # by the wall-clock pause duration 1-15s after `set_sim_pause(False)`. Shift schedule cleanly once!
-            _pr_grace = state.get("post_resume_grace_until_ts")
-            if _pr_grace is not None:
-                _now_wall = time.time()
-                if _now_wall > float(_pr_grace):
+            dz_zulu_tick = dz
+            delta_sim_sec = d_abs_sec if (d_abs_sec is not None and d_abs_sec > 0.01) else dz
+    elif d_abs_sec is not None and d_abs_sec > 0.01:
+        delta_sim_sec = d_abs_sec
+    elif cur_z_sec is None and not explicit_paused and dt_real > 0.0:
+        delta_sim_sec = min(3600.0, dt_real * eff_sim_rate)
+
+    # If SIMULATION RATE > 1.25 while MSFS Live Time keeps Zulu at 1x and ABSOLUTE TIME wasn't supplied, use dt_real * eff_sim_rate
+    if not effective_paused and dt_real > 0.0 and raw_sim_rate_val >= 1.6 and delta_sim_sec < (dt_real * 1.25):
+        delta_sim_sec = min(7200.0, dt_real * min(4.0, raw_sim_rate_val))
+
+    # Mini-Batch 16D Anti-Spike Sim-Rate Verification:
+    # Reject single-tick clock jumps (delta_sim_sec > dt_real * 8.0) and require sustained confirmation!
+    is_clock_jump_spike = bool(dt_real > 0.0 and delta_sim_sec > (dt_real * 8.0))
+    active_sim_rate_now = _update_anti_spike_sim_rate_unlocked(
+        cur_oooi,
+        raw_sim_rate_val=raw_sim_rate_val,
+        dt_real=dt_real,
+        delta_sim_sec=delta_sim_sec,
+        paused=bool(effective_paused or state.get("on_break")),
+        in_cockpit=bool(in_cockpit),
+    )
+    cur_oooi["active_sim_rate"] = active_sim_rate_now
+    return active_sim_rate_now, cur_abs_sec, cur_z_sec, delta_sim_sec, dt_real, dz_zulu_tick, effective_paused, is_clock_jump_spike, now_mono
+
+
+def _oooi_apply_resume_snap_and_compression(
+    act_flt_idx,
+    active_sim_rate_now,
+    cur_abs_sec,
+    cur_oooi,
+    cur_z_sec,
+    delta_sim_sec,
+    dt_real,
+    dz_zulu_tick,
+    is_clock_jump_spike,
+    ref_dt,
+    state,
+):
+    """Absorbs the Live Time snap after a resume and credits x2/x4 time compression to the schedule."""
+    if cur_abs_sec is not None:
+        cur_oooi["last_abs_time_sec"] = cur_abs_sec
+    # Post-resume MSFS Live-Time snap compensation (17E):
+    # When resuming from `full_sim` pause while MSFS Zulu was frozen, Live Time may snap forward
+    # by the wall-clock pause duration 1-15s after `set_sim_pause(False)`. Shift schedule cleanly once!
+    _pr_grace = state.get("post_resume_grace_until_ts")
+    if _pr_grace is not None:
+        _now_wall = time.time()
+        if _now_wall > float(_pr_grace):
+            state["post_resume_grace_until_ts"] = None
+            state["post_resume_zulu_anchor_sec"] = None
+            state["post_resume_wall_elapsed_sec"] = 0.0
+        elif cur_z_sec is not None and not state.get("on_break") and state.get("schedule_anchored"):
+            _pr_anchor = state.get("post_resume_zulu_anchor_sec")
+            _pr_wall = float(state.get("post_resume_wall_elapsed_sec") or 0.0)
+            if _pr_anchor is not None:
+                _pr_jump = (float(cur_z_sec) - float(_pr_anchor)) % 86400.0
+                if 15.0 <= _pr_jump <= min(28800.0, max(180.0, _pr_wall + 180.0)):
+                    _shift_schedule_forward_unlocked(
+                        state,
+                        act_flt_idx,
+                        _pr_jump,
+                        shift_std=(not bool(state.get("post_resume_was_airborne"))),
+                        ref_dt=ref_dt,
+                    )
+                    state["total_paused_sec"] = float(state.get("total_paused_sec") or 0.0) + _pr_jump
                     state["post_resume_grace_until_ts"] = None
                     state["post_resume_zulu_anchor_sec"] = None
                     state["post_resume_wall_elapsed_sec"] = 0.0
-                elif cur_z_sec is not None and not state.get("on_break") and state.get("schedule_anchored"):
-                    _pr_anchor = state.get("post_resume_zulu_anchor_sec")
-                    _pr_wall = float(state.get("post_resume_wall_elapsed_sec") or 0.0)
-                    if _pr_anchor is not None:
-                        _pr_jump = (float(cur_z_sec) - float(_pr_anchor)) % 86400.0
-                        if 15.0 <= _pr_jump <= min(28800.0, max(180.0, _pr_wall + 180.0)):
-                            _shift_schedule_forward_unlocked(
-                                state,
-                                act_flt_idx,
-                                _pr_jump,
-                                shift_std=(not bool(state.get("post_resume_was_airborne"))),
-                                ref_dt=ref_dt,
-                            )
-                            state["total_paused_sec"] = float(state.get("total_paused_sec") or 0.0) + _pr_jump
-                            state["post_resume_grace_until_ts"] = None
-                            state["post_resume_zulu_anchor_sec"] = None
-                            state["post_resume_wall_elapsed_sec"] = 0.0
-                            _save_active_rotation_to_disk_unlocked(state)
-            # Real-time x2/x4 time-compression schedule compensation (OUT -> IN, NOT paused):
-            # STRICTLY gated on confirmed active_sim_rate_now >= 2 (NEVER triggered by 1x stutter spikes!)
-            if (
-                cur_oooi.get("out_min") is not None
-                and cur_oooi.get("in_min") is None
-                and not state.get("on_break")
-                and not is_clock_jump_spike
-            ):
-                if active_sim_rate_now >= 2:
-                    cur_oooi["max_sim_rate_used"] = max(int(cur_oooi.get("max_sim_rate_used") or 1), int(active_sim_rate_now))
-                    if 0.0 < dt_real <= 5.0:
-                        cur_oooi["accelerated_seconds"] = float(cur_oooi.get("accelerated_seconds") or 0.0) + dt_real
-                        if active_sim_rate_now >= 4:
-                            cur_oooi["accelerated_x4_seconds"] = float(cur_oooi.get("accelerated_x4_seconds") or 0.0) + dt_real
-                    if dt_real > 0.0 and delta_sim_sec > (dt_real * 1.25):
-                        compressed_gain_sec = max(0.0, delta_sim_sec - dt_real)
-                        if dz_zulu_tick > (dt_real * 1.25) and dz_zulu_tick <= (dt_real * 8.0):
-                            cur_oooi["zulu_compressed_sec"] = float(cur_oooi.get("zulu_compressed_sec") or 0.0) + max(0.0, dz_zulu_tick - dt_real)
-                        _apply_leg_time_compression_unlocked(
-                            state,
-                            act_flt_idx,
-                            compressed_gain_sec,
-                            cur_oooi=cur_oooi,
-                            ref_dt=ref_dt,
-                        )
-            on_ground = telem.get("on_ground")
-            gs = float(telem.get("ground_speed_kts") or 0.0)
-            agl = float(telem.get("agl_ft") or 0.0)
-            pbrake = telem.get("parking_brake")
-            eng_run = telem.get("engines_running")
-            cur_lat = telem.get("lat")
-            cur_lon = telem.get("lon")
-
-            # Sim-rate-aware slew / GateFinder teleportation detector:
-            # Compares distance jump strictly against ELAPSED SIMULATED TIME (never real-time wall seconds)
-            # so 480 kt cruise at 8x / 16x (implied 480 kt <= 1200 kt) NEVER false-triggers teleport!
-            is_teleport = False
-            if (
-                cur_lat is not None and cur_lon is not None
-                and cur_oooi.get("last_lat") is not None and cur_oooi.get("last_lon") is not None
-                and cur_oooi.get("last_tick_ts") is not None
-            ):
-                try:
-                    dt_tick = max(0.05, dt_real)
-                    jump_nm = _haversine_nm(
-                        float(cur_oooi["last_lat"]), float(cur_oooi["last_lon"]),
-                        float(cur_lat), float(cur_lon),
-                    )
-                    if jump_nm > 15.0:
-                        eff_dt_sim_sec = delta_sim_sec if delta_sim_sec > 0.01 else (dt_tick * eff_sim_rate)
-                        if eff_dt_sim_sec <= 0.5:
-                            is_teleport = True
-                        else:
-                            implied_gs_kt = jump_nm / (eff_dt_sim_sec / 3600.0)
-                            if implied_gs_kt > 1200.0 or gs < 65.0:
-                                is_teleport = True
-                except Exception:
-                    is_teleport = False
-
-            # Track latest physical telemetry on entry (used by sim-exit post-landing safety net)
-            prev_on_ground_tick = cur_oooi.get("last_on_ground")
-            cur_sess_id = telem.get("sim_session_id")
-            if (
-                cur_oooi.get("off_min") is not None
-                and cur_oooi.get("in_min") is None
-                and not cur_oooi.get("touchdown_captured")
-            ):
-                sess_changed = bool(
-                    cur_sess_id is not None
-                    and cur_oooi.get("off_sim_session_id") is not None
-                    and cur_sess_id != cur_oooi.get("off_sim_session_id")
+                    _save_active_rotation_to_disk_unlocked(state)
+    # Real-time x2/x4 time-compression schedule compensation (OUT -> IN, NOT paused):
+    # STRICTLY gated on confirmed active_sim_rate_now >= 2 (NEVER triggered by 1x stutter spikes!)
+    if (
+        cur_oooi.get("out_min") is not None
+        and cur_oooi.get("in_min") is None
+        and not state.get("on_break")
+        and not is_clock_jump_spike
+    ):
+        if active_sim_rate_now >= 2:
+            cur_oooi["max_sim_rate_used"] = max(int(cur_oooi.get("max_sim_rate_used") or 1), int(active_sim_rate_now))
+            if 0.0 < dt_real <= 5.0:
+                cur_oooi["accelerated_seconds"] = float(cur_oooi.get("accelerated_seconds") or 0.0) + dt_real
+                if active_sim_rate_now >= 4:
+                    cur_oooi["accelerated_x4_seconds"] = float(cur_oooi.get("accelerated_x4_seconds") or 0.0) + dt_real
+            if dt_real > 0.0 and delta_sim_sec > (dt_real * 1.25):
+                compressed_gain_sec = max(0.0, delta_sim_sec - dt_real)
+                if dz_zulu_tick > (dt_real * 1.25) and dz_zulu_tick <= (dt_real * 8.0):
+                    cur_oooi["zulu_compressed_sec"] = float(cur_oooi.get("zulu_compressed_sec") or 0.0) + max(0.0, dz_zulu_tick - dt_real)
+                _apply_leg_time_compression_unlocked(
+                    state,
+                    act_flt_idx,
+                    compressed_gain_sec,
+                    cur_oooi=cur_oooi,
+                    ref_dt=ref_dt,
                 )
-                cold_restart_gap = bool(
-                    dt_real > 300.0
-                    and on_ground is True
-                    and gs < 5.0
-                    and eng_run is False
-                )
-                if sess_changed or cold_restart_gap:
-                    _sanitize_unfinished_oooi_after_crash_unlocked(
-                        state,
-                        reason="sim_session_restart" if sess_changed else "cold_restart_gap",
-                    )
-                    if _count_completed_legs_unlocked(state) > 0:
-                        state["on_break"] = True
-                        if not state.get("break_started_ts"):
-                            state["break_started_ts"] = time.time()
 
-            if cur_lat is not None and cur_lon is not None:
-                cur_oooi["last_lat"] = float(cur_lat)
-                cur_oooi["last_lon"] = float(cur_lon)
-            cur_oooi["last_gs"] = gs
-            cur_oooi["last_on_ground"] = on_ground
-            cur_oooi["last_zulu_min"] = sim_zulu_min
-            if cur_z_sec is not None:
-                cur_oooi["last_zulu_sec"] = cur_z_sec
-            cur_oooi["last_sim_date_str"] = sim_date_str
-            cur_oooi["last_tick_ts"] = now_mono
-            if telem.get("aircraft"):
-                cur_oooi["last_aircraft_title"] = str(telem.get("aircraft") or "")
 
-            # Strict physical airborne tick: rejects MSFS 2024 spawn aerial camera, walkaround/avatar,
-            # Fenix external model init, and GSX stand drops where GS ~ 0 kt and engines are OFF!
-            is_airborne_tick = bool(
-                ((on_ground is False and agl >= 30.0) or agl >= 100.0)
-                and gs >= 35.0
-                and not (eng_run is False and gs < 55.0)
+def _oooi_read_physical_tick(
+    cur_oooi,
+    cur_z_sec,
+    delta_sim_sec,
+    dt_real,
+    eff_sim_rate,
+    now_mono,
+    on_ground,
+    sim_date_str,
+    sim_zulu_min,
+    state,
+    telem,
+):
+    """Reads position/speed, detects teleports and sim restarts, stores last values, and classifies the tick as airborne or not."""
+    on_ground = telem.get("on_ground")
+    gs = float(telem.get("ground_speed_kts") or 0.0)
+    agl = float(telem.get("agl_ft") or 0.0)
+    pbrake = telem.get("parking_brake")
+    eng_run = telem.get("engines_running")
+    cur_lat = telem.get("lat")
+    cur_lon = telem.get("lon")
+
+    # Sim-rate-aware slew / GateFinder teleportation detector:
+    # Compares distance jump strictly against ELAPSED SIMULATED TIME (never real-time wall seconds)
+    # so 480 kt cruise at 8x / 16x (implied 480 kt <= 1200 kt) NEVER false-triggers teleport!
+    is_teleport = False
+    if (
+        cur_lat is not None and cur_lon is not None
+        and cur_oooi.get("last_lat") is not None and cur_oooi.get("last_lon") is not None
+        and cur_oooi.get("last_tick_ts") is not None
+    ):
+        try:
+            dt_tick = max(0.05, dt_real)
+            jump_nm = _haversine_nm(
+                float(cur_oooi["last_lat"]), float(cur_oooi["last_lon"]),
+                float(cur_lat), float(cur_lon),
             )
-            if is_airborne_tick and not is_teleport:
-                if gs > float(cur_oooi.get("max_airborne_gs_kt") or 0.0):
-                    cur_oooi["max_airborne_gs_kt"] = gs
-                if telem.get("fpm") is not None:
-                    try:
-                        cur_oooi["last_airborne_vs_fpm"] = float(telem["fpm"])
-                    except Exception:
-                        pass
-                if on_ground is False and agl > 300.0 and gs > 60.0:
-                    cur_oooi["was_airborne"] = True
+            if jump_nm > 15.0:
+                eff_dt_sim_sec = delta_sim_sec if delta_sim_sec > 0.01 else (dt_tick * eff_sim_rate)
+                if eff_dt_sim_sec <= 0.5:
+                    is_teleport = True
+                else:
+                    implied_gs_kt = jump_nm / (eff_dt_sim_sec / 3600.0)
+                    if implied_gs_kt > 1200.0 or gs < 65.0:
+                        is_teleport = True
+        except Exception:
+            is_teleport = False
 
-            # OUT: off-block taxi/pushback detection (never triggers while parked Cold & Dark at gate)
-            if cur_oooi["out_min"] is None and cur_oooi["in_min"] is None and not is_teleport:
-                if on_ground is True and agl < 50.0 and (gs >= 2.0 or (pbrake is False and eng_run is True and gs >= 1.0)):
-                    cur_oooi["out_min"] = sim_zulu_min
-                    cur_oooi["out_hhmm"] = _fmt_hhmm(sim_zulu_min)
-                    cur_oooi["out_synthesized_from_off"] = False
-                    cur_oooi["phase"] = "TAXI_OUT"
+    # Track latest physical telemetry on entry (used by sim-exit post-landing safety net)
+    prev_on_ground_tick = cur_oooi.get("last_on_ground")
+    cur_sess_id = telem.get("sim_session_id")
+    if (
+        cur_oooi.get("off_min") is not None
+        and cur_oooi.get("in_min") is None
+        and not cur_oooi.get("touchdown_captured")
+    ):
+        sess_changed = bool(
+            cur_sess_id is not None
+            and cur_oooi.get("off_sim_session_id") is not None
+            and cur_sess_id != cur_oooi.get("off_sim_session_id")
+        )
+        cold_restart_gap = bool(
+            dt_real > 300.0
+            and on_ground is True
+            and gs < 5.0
+            and eng_run is False
+        )
+        if sess_changed or cold_restart_gap:
+            _sanitize_unfinished_oooi_after_crash_unlocked(
+                state,
+                reason="sim_session_restart" if sess_changed else "cold_restart_gap",
+            )
+            if _count_completed_legs_unlocked(state) > 0:
+                state["on_break"] = True
+                if not state.get("break_started_ts"):
+                    state["break_started_ts"] = time.time()
+
+    if cur_lat is not None and cur_lon is not None:
+        cur_oooi["last_lat"] = float(cur_lat)
+        cur_oooi["last_lon"] = float(cur_lon)
+    cur_oooi["last_gs"] = gs
+    cur_oooi["last_on_ground"] = on_ground
+    cur_oooi["last_zulu_min"] = sim_zulu_min
+    if cur_z_sec is not None:
+        cur_oooi["last_zulu_sec"] = cur_z_sec
+    cur_oooi["last_sim_date_str"] = sim_date_str
+    cur_oooi["last_tick_ts"] = now_mono
+    if telem.get("aircraft"):
+        cur_oooi["last_aircraft_title"] = str(telem.get("aircraft") or "")
+
+    # Strict physical airborne tick: rejects MSFS 2024 spawn aerial camera, walkaround/avatar,
+    # Fenix external model init, and GSX stand drops where GS ~ 0 kt and engines are OFF!
+    is_airborne_tick = bool(
+        ((on_ground is False and agl >= 30.0) or agl >= 100.0)
+        and gs >= 35.0
+        and not (eng_run is False and gs < 55.0)
+    )
+    if is_airborne_tick and not is_teleport:
+        if gs > float(cur_oooi.get("max_airborne_gs_kt") or 0.0):
+            cur_oooi["max_airborne_gs_kt"] = gs
+        if telem.get("fpm") is not None:
+            try:
+                cur_oooi["last_airborne_vs_fpm"] = float(telem["fpm"])
+            except Exception:
+                pass
+        if on_ground is False and agl > 300.0 and gs > 60.0:
+            cur_oooi["was_airborne"] = True
+    return agl, cur_lat, cur_lon, eng_run, gs, is_airborne_tick, is_teleport, on_ground, pbrake, prev_on_ground_tick
+
+
+def _oooi_detect_out(
+    act_flt_idx,
+    agl,
+    cur_oooi,
+    eng_run,
+    gs,
+    is_teleport,
+    on_ground,
+    pbrake,
+    ref_dt,
+    sim_zulu_min,
+    state,
+):
+    """OUT: off-block when the aircraft starts moving on the ground."""
+    # OUT: off-block taxi/pushback detection (never triggers while parked Cold & Dark at gate)
+    if cur_oooi["out_min"] is None and cur_oooi["in_min"] is None and not is_teleport:
+        if on_ground is True and agl < 50.0 and (gs >= 2.0 or (pbrake is False and eng_run is True and gs >= 1.0)):
+            cur_oooi["out_min"] = sim_zulu_min
+            cur_oooi["out_hhmm"] = _fmt_hhmm(sim_zulu_min)
+            cur_oooi["out_synthesized_from_off"] = False
+            cur_oooi["phase"] = "TAXI_OUT"
+            if not cur_oooi.get("out_reanchored"):
+                _apply_adaptive_out_anchor_unlocked(
+                    state, act_flt_idx, sim_zulu_min, ref_dt, oooi_entry=cur_oooi
+                )
+            cur_oooi["foqa_reset_done"] = True
+            _sync_foqa_monitor_for_leg(state, act_flt_idx, reset=True)
+            if state.get("on_break"):
+                state["on_break"] = False
+                state["break_started_ts"] = None
+                state["restored_from_disk"] = False
+            state["efb_reimport_notice"] = None
+
+
+def _oooi_detect_off(
+    act_flt_idx,
+    agl,
+    cur_lat,
+    cur_lon,
+    cur_oooi,
+    delta_sim_sec,
+    gs,
+    is_airborne_tick,
+    is_teleport,
+    now_mono,
+    on_ground,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    telem,
+):
+    """OFF: takeoff confirmed by consecutive airborne ticks; then accumulates airborne time and distance."""
+    # OFF: confirmed takeoff detection (3 consecutive genuine airborne ticks, OR liftoff agl>=50 + gs>=65 kt)
+    if cur_oooi["off_min"] is None and cur_oooi["in_min"] is None:
+        if is_airborne_tick and not is_teleport:
+            cur_oooi["airborne_tick_streak"] = int(cur_oooi.get("airborne_tick_streak") or 0) + 1
+            if cur_oooi["airborne_tick_streak"] == 1:
+                cur_oooi["pending_off_min"] = sim_zulu_min
+                cur_oooi["pending_off_lat"] = float(cur_lat) if cur_lat is not None else None
+                cur_oooi["pending_off_lon"] = float(cur_lon) if cur_lon is not None else None
+                cur_oooi["pending_off_ts"] = now_mono
+            if cur_oooi["airborne_tick_streak"] >= 3 or (on_ground is False and agl >= 50.0 and gs >= 65.0):
+                off_m = cur_oooi["pending_off_min"] if cur_oooi.get("pending_off_min") is not None else sim_zulu_min
+                if cur_oooi["out_min"] is None:
+                    cur_oooi["out_min"] = off_m
+                    cur_oooi["out_hhmm"] = _fmt_hhmm(off_m)
+                    cur_oooi["out_synthesized_from_off"] = True
                     if not cur_oooi.get("out_reanchored"):
                         _apply_adaptive_out_anchor_unlocked(
-                            state, act_flt_idx, sim_zulu_min, ref_dt, oooi_entry=cur_oooi
+                            state, act_flt_idx, off_m, ref_dt, oooi_entry=cur_oooi
                         )
+                cur_oooi["off_min"] = off_m
+                cur_oooi["off_hhmm"] = _fmt_hhmm(off_m)
+                cur_oooi["off_ts"] = cur_oooi.get("pending_off_ts") if cur_oooi.get("pending_off_ts") is not None else now_mono
+                cur_oooi["off_sim_session_id"] = telem.get("sim_session_id")
+                cur_oooi["off_lat"] = cur_oooi.get("pending_off_lat") if cur_oooi.get("pending_off_lat") is not None else (float(cur_lat) if cur_lat is not None else None)
+                cur_oooi["off_lon"] = cur_oooi.get("pending_off_lon") if cur_oooi.get("pending_off_lon") is not None else (float(cur_lon) if cur_lon is not None else None)
+                cur_oooi["airborne_ticks_total"] = max(int(cur_oooi.get("airborne_ticks_total") or 0), cur_oooi["airborne_tick_streak"])
+                cur_oooi["max_agl_ft"] = max(float(cur_oooi.get("max_agl_ft") or 0.0), agl)
+                # On initial OFF transition, do NOT credit prior ground-to-liftoff delta_sim_sec as airborne time!
+                cur_oooi["airborne_sec"] = 0.0
+                cur_oooi["phase"] = "AIRBORNE"
+                if not cur_oooi.get("foqa_reset_done"):
                     cur_oooi["foqa_reset_done"] = True
                     _sync_foqa_monitor_for_leg(state, act_flt_idx, reset=True)
-                    if state.get("on_break"):
-                        state["on_break"] = False
-                        state["break_started_ts"] = None
-                        state["restored_from_disk"] = False
-                    state["efb_reimport_notice"] = None
-
-            # OFF: confirmed takeoff detection (3 consecutive genuine airborne ticks, OR liftoff agl>=50 + gs>=65 kt)
-            if cur_oooi["off_min"] is None and cur_oooi["in_min"] is None:
-                if is_airborne_tick and not is_teleport:
-                    cur_oooi["airborne_tick_streak"] = int(cur_oooi.get("airborne_tick_streak") or 0) + 1
-                    if cur_oooi["airborne_tick_streak"] == 1:
-                        cur_oooi["pending_off_min"] = sim_zulu_min
-                        cur_oooi["pending_off_lat"] = float(cur_lat) if cur_lat is not None else None
-                        cur_oooi["pending_off_lon"] = float(cur_lon) if cur_lon is not None else None
-                        cur_oooi["pending_off_ts"] = now_mono
-                    if cur_oooi["airborne_tick_streak"] >= 3 or (on_ground is False and agl >= 50.0 and gs >= 65.0):
-                        off_m = cur_oooi["pending_off_min"] if cur_oooi.get("pending_off_min") is not None else sim_zulu_min
-                        if cur_oooi["out_min"] is None:
-                            cur_oooi["out_min"] = off_m
-                            cur_oooi["out_hhmm"] = _fmt_hhmm(off_m)
-                            cur_oooi["out_synthesized_from_off"] = True
-                            if not cur_oooi.get("out_reanchored"):
-                                _apply_adaptive_out_anchor_unlocked(
-                                    state, act_flt_idx, off_m, ref_dt, oooi_entry=cur_oooi
-                                )
-                        cur_oooi["off_min"] = off_m
-                        cur_oooi["off_hhmm"] = _fmt_hhmm(off_m)
-                        cur_oooi["off_ts"] = cur_oooi.get("pending_off_ts") if cur_oooi.get("pending_off_ts") is not None else now_mono
-                        cur_oooi["off_sim_session_id"] = telem.get("sim_session_id")
-                        cur_oooi["off_lat"] = cur_oooi.get("pending_off_lat") if cur_oooi.get("pending_off_lat") is not None else (float(cur_lat) if cur_lat is not None else None)
-                        cur_oooi["off_lon"] = cur_oooi.get("pending_off_lon") if cur_oooi.get("pending_off_lon") is not None else (float(cur_lon) if cur_lon is not None else None)
-                        cur_oooi["airborne_ticks_total"] = max(int(cur_oooi.get("airborne_ticks_total") or 0), cur_oooi["airborne_tick_streak"])
-                        cur_oooi["max_agl_ft"] = max(float(cur_oooi.get("max_agl_ft") or 0.0), agl)
-                        # On initial OFF transition, do NOT credit prior ground-to-liftoff delta_sim_sec as airborne time!
-                        cur_oooi["airborne_sec"] = 0.0
-                        cur_oooi["phase"] = "AIRBORNE"
-                        if not cur_oooi.get("foqa_reset_done"):
-                            cur_oooi["foqa_reset_done"] = True
-                            _sync_foqa_monitor_for_leg(state, act_flt_idx, reset=True)
-                        else:
-                            _sync_foqa_monitor_for_leg(state, act_flt_idx, reset=False)
-                        if state.get("on_break"):
-                            state["on_break"] = False
-                            state["break_started_ts"] = None
-                            state["restored_from_disk"] = False
-                        state["efb_reimport_notice"] = None
                 else:
-                    cur_oooi["airborne_tick_streak"] = 0
-                    cur_oooi["pending_off_min"] = None
-                    cur_oooi["pending_off_lat"] = None
-                    cur_oooi["pending_off_lon"] = None
-                    cur_oooi["pending_off_ts"] = None
-            elif cur_oooi["off_min"] is not None and cur_oooi["on_min"] is None and is_airborne_tick and not is_teleport:
-                cur_oooi["airborne_ticks_total"] = int(cur_oooi.get("airborne_ticks_total") or 0) + 1
-                cur_oooi["max_agl_ft"] = max(float(cur_oooi.get("max_agl_ft") or 0.0), agl)
-                cur_oooi["airborne_sec"] = float(cur_oooi.get("airborne_sec") or 0.0) + max(0.0, delta_sim_sec)
-                if cur_lat is not None and cur_lon is not None and cur_oooi.get("off_lat") is not None and cur_oooi.get("off_lon") is not None:
+                    _sync_foqa_monitor_for_leg(state, act_flt_idx, reset=False)
+                if state.get("on_break"):
+                    state["on_break"] = False
+                    state["break_started_ts"] = None
+                    state["restored_from_disk"] = False
+                state["efb_reimport_notice"] = None
+        else:
+            cur_oooi["airborne_tick_streak"] = 0
+            cur_oooi["pending_off_min"] = None
+            cur_oooi["pending_off_lat"] = None
+            cur_oooi["pending_off_lon"] = None
+            cur_oooi["pending_off_ts"] = None
+    elif cur_oooi["off_min"] is not None and cur_oooi["on_min"] is None and is_airborne_tick and not is_teleport:
+        cur_oooi["airborne_ticks_total"] = int(cur_oooi.get("airborne_ticks_total") or 0) + 1
+        cur_oooi["max_agl_ft"] = max(float(cur_oooi.get("max_agl_ft") or 0.0), agl)
+        cur_oooi["airborne_sec"] = float(cur_oooi.get("airborne_sec") or 0.0) + max(0.0, delta_sim_sec)
+        if cur_lat is not None and cur_lon is not None and cur_oooi.get("off_lat") is not None and cur_oooi.get("off_lon") is not None:
+            try:
+                d_off = _haversine_nm(float(cur_oooi["off_lat"]), float(cur_oooi["off_lon"]), float(cur_lat), float(cur_lon))
+                if d_off > float(cur_oooi.get("max_dist_from_off_nm") or 0.0):
+                    cur_oooi["max_dist_from_off_nm"] = d_off
+            except Exception:
+                pass
+
+
+def _oooi_detect_on(
+    act_flt_idx,
+    agl,
+    cur_lat,
+    cur_lg,
+    cur_lon,
+    cur_oooi,
+    delta_sim_sec,
+    eng_run,
+    gs,
+    is_teleport,
+    now_mono,
+    on_ground,
+    prev_on_ground_tick,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    telem,
+):
+    """ON: touchdown accepted only after a real flight with a valid touchdown rate; otherwise the takeoff is rolled back."""
+    # ON: touchdown detection gated by strict physical real-flight + real touchdown_fpm validation (Mini-Batch 17B)
+    # Requires live airborne->ground transition (or live FOQA touchdown capture) with valid negative touchdown_fpm,
+    # genuinely airborne (AGL > 300 ft, GS > 60 kt), sim_airborne_sec >= 300s (180s <25 NM), flown_nm >= 10 NM.
+    # Crash/restart ground spawns (no live airborne->ground transition, cold & dark, or touchdown_fpm=None) are REJECTED!
+    if cur_oooi["off_min"] is not None and cur_oooi["on_min"] is None:
+        if on_ground is True and agl < 50.0 and not is_teleport:
+            foqa_on_snap = _capture_live_foqa_snapshot(mark_gate_in=False)
+            foqa_td_cap = bool(
+                (isinstance(foqa_on_snap, dict) and foqa_on_snap.get("touchdown_captured"))
+                or telem.get("foqa_touchdown_captured")
+            )
+            live_air_to_ground_edge = bool(prev_on_ground_tick is False or foqa_td_cap)
+
+            cand_td_fpm = _extract_valid_negative_td_fpm({}, foqa_on_snap)
+            if cand_td_fpm is None:
+                for _raw_td in (telem.get("foqa_touchdown_fpm"), telem.get("touchdown_fpm")):
+                    if _raw_td is not None:
+                        try:
+                            _v = float(_raw_td)
+                            if math.isfinite(_v) and _v < 0.0:
+                                cand_td_fpm = round(_v, 1)
+                                break
+                        except (TypeError, ValueError):
+                            pass
+            if cand_td_fpm is None and live_air_to_ground_edge and gs >= 20.0:
+                for _raw_vs in (telem.get("fpm"), cur_oooi.get("last_airborne_vs_fpm")):
+                    if _raw_vs is not None:
+                        try:
+                            _v = float(_raw_vs)
+                            if math.isfinite(_v) and _v < -5.0:
+                                cand_td_fpm = round(_v, 1)
+                                break
+                        except (TypeError, ValueError):
+                            pass
+
+            cand_on_lat = float(cur_lat) if cur_lat is not None else cur_oooi.get("last_lat")
+            cand_on_lon = float(cur_lon) if cur_lon is not None else cur_oooi.get("last_lon")
+            sim_air_acc = float(cur_oooi.get("airborne_sec") or 0.0) + max(0.0, delta_sim_sec)
+            cand_oooi = dict(cur_oooi)
+            cand_oooi["on_min"] = sim_zulu_min
+            cand_oooi["on_lat"] = cand_on_lat
+            cand_oooi["on_lon"] = cand_on_lon
+            cand_oooi["airborne_sec"] = sim_air_acc
+            cand_oooi["touchdown_fpm"] = cand_td_fpm
+            is_real_touchdown = False
+            if live_air_to_ground_edge and cand_td_fpm is not None:
+                is_real_touchdown, _, _ = _validate_real_flight_for_logbook(
+                    cand_oooi,
+                    cur_lg,
+                    foqa_telem=foqa_on_snap,
+                    require_touchdown_fpm=True,
+                    require_slowed_on_ground=False,
+                )
+            if is_real_touchdown:
+                cur_oooi["on_min"] = sim_zulu_min
+                cur_oooi["on_hhmm"] = _fmt_hhmm(sim_zulu_min)
+                cur_oooi["on_ts"] = now_mono
+                cur_oooi["on_lat"] = cand_on_lat
+                cur_oooi["on_lon"] = cand_on_lon
+                cur_oooi["airborne_sec"] = sim_air_acc
+                cur_oooi["touchdown_captured"] = True
+                cur_oooi["touchdown_fpm"] = cand_td_fpm
+                cur_oooi["slowed_on_ground"] = bool(gs < 25.0)
+                cur_oooi["phase"] = "TAXI_IN"
+                cur_oooi["pbrake_stop_since_ts"] = None
+                cur_oooi["pbrake_stop_sim_sec"] = 0.0
+                if isinstance(foqa_on_snap, dict):
+                    if foqa_on_snap.get("touchdown_fpm") is None:
+                        foqa_on_snap["touchdown_fpm"] = cand_td_fpm
+                    state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_on_snap
+                    cur_lg["foqa_telemetry"] = foqa_on_snap
+                else:
+                    _min_ft = {"touchdown_fpm": cand_td_fpm, "touchdown_captured": True}
+                    state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = _min_ft
+                    cur_lg["foqa_telemetry"] = _min_ft
+            else:
+                # Roll back non-flight / RTO / runway bounce / crash-restart ground spawn cleanly
+                cur_oooi["off_min"] = None
+                cur_oooi["off_hhmm"] = ""
+                cur_oooi["off_ts"] = None
+                cur_oooi["off_lat"] = None
+                cur_oooi["off_lon"] = None
+                cur_oooi["off_sim_session_id"] = None
+                cur_oooi["pending_off_min"] = None
+                cur_oooi["pending_off_lat"] = None
+                cur_oooi["pending_off_lon"] = None
+                cur_oooi["pending_off_ts"] = None
+                cur_oooi["airborne_tick_streak"] = 0
+                cur_oooi["airborne_ticks_total"] = 0
+                cur_oooi["airborne_sec"] = 0.0
+                cur_oooi["max_agl_ft"] = 0.0
+                cur_oooi["max_dist_from_off_nm"] = 0.0
+                cur_oooi["was_airborne"] = False
+                cur_oooi["max_airborne_gs_kt"] = 0.0
+                cur_oooi["last_airborne_vs_fpm"] = None
+                cur_oooi["touchdown_captured"] = False
+                cur_oooi["touchdown_fpm"] = None
+                cur_oooi["slowed_on_ground"] = False
+                cur_oooi["pbrake_stop_sim_sec"] = 0.0
+                if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
+                    if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
+                        _reanchor_from_leg_unlocked(
+                            state, act_flt_idx, int(cur_lg["original_scheduled_std_min"]), ref_dt, preserve_original_std=True
+                        )
+                    cur_oooi["out_min"] = None
+                    cur_oooi["out_hhmm"] = ""
+                    cur_oooi["out_synthesized_from_off"] = False
+                    cur_oooi["out_reanchored"] = False
+                    cur_oooi["out_anchor_mode"] = ""
+                    cur_oooi["raw_out_delta_min"] = None
+                    cur_oooi["phase"] = "TURNAROUND" if (act_flt_idx > 0 and state.get("turnaround_for_leg_index") == act_flt_idx) else "PREFLIGHT"
+                else:
+                    cur_oooi["phase"] = "TAXI_OUT"
+
+
+def _oooi_detect_in(
+    act_flt_idx,
+    cur_lg,
+    cur_oooi,
+    delta_sim_sec,
+    eng_run,
+    gs,
+    legs,
+    on_ground,
+    oooi_map,
+    pbrake,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    telem,
+    turn_min,
+):
+    """IN: blocks-on at the gate; completes the leg, writes the logbook and moves to the next leg or ends the rotation."""
+    # IN: gate arrival / blocks-on detection (eng_run=False immediate, OR pbrake=True held >=20 SIMULATED sec at gs<0.5)
+    # Strictly requires active SimConnect connection + real touchdown + ground slowdown (< 25 kt)!
+    if cur_oooi["on_min"] is not None and cur_oooi["in_min"] is None:
+        if on_ground is True and gs < 25.0:
+            cur_oooi["slowed_on_ground"] = True
+        trigger_in = False
+        if bool(telem.get("connected")) and on_ground is True and gs < 1.0 and cur_oooi.get("slowed_on_ground"):
+            if eng_run is False:
+                trigger_in = True
+            elif pbrake is True and gs < 0.5:
+                cur_oooi["pbrake_stop_sim_sec"] = float(cur_oooi.get("pbrake_stop_sim_sec") or 0.0) + max(0.0, delta_sim_sec)
+                if cur_oooi["pbrake_stop_sim_sec"] >= 20.0:
+                    trigger_in = True
+            else:
+                cur_oooi["pbrake_stop_sim_sec"] = 0.0
+        else:
+            cur_oooi["pbrake_stop_sim_sec"] = 0.0
+
+        if trigger_in:
+            # Defense-in-depth invariant: NEVER mark COMPLETED or advance active_flight_leg_index without a verified real flight + touchdown!
+            foqa_in_check = (state.get("foqa_by_leg") or {}).get(str(act_flt_idx))
+            is_real_in, _, _ = _validate_real_flight_for_logbook(
+                cur_oooi,
+                cur_lg,
+                foqa_telem=foqa_in_check,
+                require_touchdown_fpm=True,
+                require_slowed_on_ground=True,
+            )
+            if not is_real_in:
+                cur_oooi["on_min"] = None
+                cur_oooi["on_hhmm"] = ""
+                cur_oooi["on_ts"] = None
+                cur_oooi["on_lat"] = None
+                cur_oooi["on_lon"] = None
+                cur_oooi["off_min"] = None
+                cur_oooi["off_hhmm"] = ""
+                cur_oooi["off_ts"] = None
+                cur_oooi["off_lat"] = None
+                cur_oooi["off_lon"] = None
+                cur_oooi["off_sim_session_id"] = None
+                cur_oooi["airborne_tick_streak"] = 0
+                cur_oooi["airborne_ticks_total"] = 0
+                cur_oooi["airborne_sec"] = 0.0
+                cur_oooi["max_agl_ft"] = 0.0
+                cur_oooi["max_dist_from_off_nm"] = 0.0
+                cur_oooi["was_airborne"] = False
+                cur_oooi["max_airborne_gs_kt"] = 0.0
+                cur_oooi["last_airborne_vs_fpm"] = None
+                cur_oooi["touchdown_captured"] = False
+                cur_oooi["touchdown_fpm"] = None
+                cur_oooi["slowed_on_ground"] = False
+                cur_oooi["pbrake_stop_sim_sec"] = 0.0
+                if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
+                    if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
+                        _reanchor_from_leg_unlocked(
+                            state, act_flt_idx, int(cur_lg["original_scheduled_std_min"]), ref_dt, preserve_original_std=True
+                        )
+                    cur_oooi["out_min"] = None
+                    cur_oooi["out_hhmm"] = ""
+                    cur_oooi["out_synthesized_from_off"] = False
+                    cur_oooi["out_reanchored"] = False
+                    cur_oooi["out_anchor_mode"] = ""
+                    cur_oooi["raw_out_delta_min"] = None
+                    cur_oooi["phase"] = "TURNAROUND" if (act_flt_idx > 0 and state.get("turnaround_for_leg_index") == act_flt_idx) else "PREFLIGHT"
+                else:
+                    cur_oooi["phase"] = "TAXI_OUT"
+            else:
+                cur_oooi["in_min"] = sim_zulu_min
+                cur_oooi["in_hhmm"] = _fmt_hhmm(sim_zulu_min)
+                cur_oooi["in_triggered"] = True
+                cur_oooi["actual_in_zulu"] = cur_oooi["in_hhmm"]
+                cur_oooi["phase"] = "COMPLETED"
+                cur_lg["status"] = "COMPLETED"
+                foqa_in_snap = _capture_live_foqa_snapshot(mark_gate_in=True)
+                if isinstance(foqa_in_snap, dict):
+                    if foqa_in_snap.get("touchdown_fpm") is None and cur_oooi.get("touchdown_fpm") is not None:
+                        foqa_in_snap["touchdown_fpm"] = cur_oooi["touchdown_fpm"]
+                    state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_in_snap
+                    cur_lg["foqa_telemetry"] = foqa_in_snap
+                    state["last_completed_foqa"] = dict(foqa_in_snap)
+                # Capture exact remaining fuel at Gate IN (On-Blocks / Engines Cut)
+                _in_fk = telem.get("fuel_total_kg")
+                if _in_fk is None and isinstance(foqa_in_snap, dict):
+                    _in_fk = foqa_in_snap.get("fuel_gate_in_kg") or foqa_in_snap.get("fuel_total_kg")
+                if _in_fk is not None:
                     try:
-                        d_off = _haversine_nm(float(cur_oooi["off_lat"]), float(cur_oooi["off_lon"]), float(cur_lat), float(cur_lon))
-                        if d_off > float(cur_oooi.get("max_dist_from_off_nm") or 0.0):
-                            cur_oooi["max_dist_from_off_nm"] = d_off
+                        _in_fk_f = float(_in_fk)
+                        if _in_fk_f >= 0.0:
+                            _in_fk_int = int(round(_in_fk_f))
+                            state["end_of_leg_fuel_kg"] = _in_fk_int
+                            state["saved_fuel_kg"] = _in_fk_int
+                            cur_oooi["end_of_leg_fuel_kg"] = _in_fk_int
                     except Exception:
                         pass
-
-            # ON: touchdown detection gated by strict physical real-flight + real touchdown_fpm validation (Mini-Batch 17B)
-            # Requires live airborne->ground transition (or live FOQA touchdown capture) with valid negative touchdown_fpm,
-            # genuinely airborne (AGL > 300 ft, GS > 60 kt), sim_airborne_sec >= 300s (180s <25 NM), flown_nm >= 10 NM.
-            # Crash/restart ground spawns (no live airborne->ground transition, cold & dark, or touchdown_fpm=None) are REJECTED!
-            if cur_oooi["off_min"] is not None and cur_oooi["on_min"] is None:
-                if on_ground is True and agl < 50.0 and not is_teleport:
-                    foqa_on_snap = _capture_live_foqa_snapshot(mark_gate_in=False)
-                    foqa_td_cap = bool(
-                        (isinstance(foqa_on_snap, dict) and foqa_on_snap.get("touchdown_captured"))
-                        or telem.get("foqa_touchdown_captured")
-                    )
-                    live_air_to_ground_edge = bool(prev_on_ground_tick is False or foqa_td_cap)
-
-                    cand_td_fpm = _extract_valid_negative_td_fpm({}, foqa_on_snap)
-                    if cand_td_fpm is None:
-                        for _raw_td in (telem.get("foqa_touchdown_fpm"), telem.get("touchdown_fpm")):
-                            if _raw_td is not None:
-                                try:
-                                    _v = float(_raw_td)
-                                    if math.isfinite(_v) and _v < 0.0:
-                                        cand_td_fpm = round(_v, 1)
-                                        break
-                                except (TypeError, ValueError):
-                                    pass
-                    if cand_td_fpm is None and live_air_to_ground_edge and gs >= 20.0:
-                        for _raw_vs in (telem.get("fpm"), cur_oooi.get("last_airborne_vs_fpm")):
-                            if _raw_vs is not None:
-                                try:
-                                    _v = float(_raw_vs)
-                                    if math.isfinite(_v) and _v < -5.0:
-                                        cand_td_fpm = round(_v, 1)
-                                        break
-                                except (TypeError, ValueError):
-                                    pass
-
-                    cand_on_lat = float(cur_lat) if cur_lat is not None else cur_oooi.get("last_lat")
-                    cand_on_lon = float(cur_lon) if cur_lon is not None else cur_oooi.get("last_lon")
-                    sim_air_acc = float(cur_oooi.get("airborne_sec") or 0.0) + max(0.0, delta_sim_sec)
-                    cand_oooi = dict(cur_oooi)
-                    cand_oooi["on_min"] = sim_zulu_min
-                    cand_oooi["on_lat"] = cand_on_lat
-                    cand_oooi["on_lon"] = cand_on_lon
-                    cand_oooi["airborne_sec"] = sim_air_acc
-                    cand_oooi["touchdown_fpm"] = cand_td_fpm
-                    is_real_touchdown = False
-                    if live_air_to_ground_edge and cand_td_fpm is not None:
-                        is_real_touchdown, _, _ = _validate_real_flight_for_logbook(
-                            cand_oooi,
-                            cur_lg,
-                            foqa_telem=foqa_on_snap,
-                            require_touchdown_fpm=True,
-                            require_slowed_on_ground=False,
+                leg_sta = cur_lg.get("effective_sta_min") if cur_lg.get("effective_sta_min") is not None else cur_lg.get("scheduled_sta_min")
+                zulu_comp_min_in = int(round(float(cur_oooi.get("zulu_compressed_sec") or 0.0) / 60.0))
+                if leg_sta is not None:
+                    aligned_in_min = (sim_zulu_min - zulu_comp_min_in) % 1440
+                    cur_oooi["final_delta_min"] = _circular_min_diff(aligned_in_min, int(leg_sta))
+                # Write verified real flight to SQLite logbook.db (skip automatically if fake/slew/test)
+                state["efb_reimport_notice"] = None
+                _finalize_completed_leg_to_logbook_unlocked(
+                    state, act_flt_idx, cur_oooi, cur_lg,
+                    db_path=state.get("_test_logbook_db_path"),
+                    sync_visits=bool(state.get("_test_sync_visits", True)),
+                )
+                completed_after_in = _count_completed_legs_unlocked(state)
+                if completed_after_in < len(legs):
+                    next_uncomp = _first_uncompleted_leg_index_unlocked(state)
+                    state["turnaround_started_zulu_min"] = sim_zulu_min
+                    state["turnaround_for_leg_index"] = next_uncomp
+                    state["active_flight_leg_index"] = next_uncomp
+                    state["turnaround_last_zulu_min"] = sim_zulu_min
+                    state["inter_leg_clock_rebalance_armed"] = bool(zulu_comp_min_in > 0)
+                    if zulu_comp_min_in > 0:
+                        _reanchor_from_leg_unlocked(
+                            state,
+                            next_uncomp,
+                            (sim_zulu_min + turn_min) % 1440,
+                            ref_dt,
+                            turnaround_min=turn_min,
                         )
-                    if is_real_touchdown:
-                        cur_oooi["on_min"] = sim_zulu_min
-                        cur_oooi["on_hhmm"] = _fmt_hhmm(sim_zulu_min)
-                        cur_oooi["on_ts"] = now_mono
-                        cur_oooi["on_lat"] = cand_on_lat
-                        cur_oooi["on_lon"] = cand_on_lon
-                        cur_oooi["airborne_sec"] = sim_air_acc
-                        cur_oooi["touchdown_captured"] = True
-                        cur_oooi["touchdown_fpm"] = cand_td_fpm
-                        cur_oooi["slowed_on_ground"] = bool(gs < 25.0)
-                        cur_oooi["phase"] = "TAXI_IN"
-                        cur_oooi["pbrake_stop_since_ts"] = None
-                        cur_oooi["pbrake_stop_sim_sec"] = 0.0
-                        if isinstance(foqa_on_snap, dict):
-                            if foqa_on_snap.get("touchdown_fpm") is None:
-                                foqa_on_snap["touchdown_fpm"] = cand_td_fpm
-                            state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_on_snap
-                            cur_lg["foqa_telemetry"] = foqa_on_snap
-                        else:
-                            _min_ft = {"touchdown_fpm": cand_td_fpm, "touchdown_captured": True}
-                            state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = _min_ft
-                            cur_lg["foqa_telemetry"] = _min_ft
-                    else:
-                        # Roll back non-flight / RTO / runway bounce / crash-restart ground spawn cleanly
-                        cur_oooi["off_min"] = None
-                        cur_oooi["off_hhmm"] = ""
-                        cur_oooi["off_ts"] = None
-                        cur_oooi["off_lat"] = None
-                        cur_oooi["off_lon"] = None
-                        cur_oooi["off_sim_session_id"] = None
-                        cur_oooi["pending_off_min"] = None
-                        cur_oooi["pending_off_lat"] = None
-                        cur_oooi["pending_off_lon"] = None
-                        cur_oooi["pending_off_ts"] = None
-                        cur_oooi["airborne_tick_streak"] = 0
-                        cur_oooi["airborne_ticks_total"] = 0
-                        cur_oooi["airborne_sec"] = 0.0
-                        cur_oooi["max_agl_ft"] = 0.0
-                        cur_oooi["max_dist_from_off_nm"] = 0.0
-                        cur_oooi["was_airborne"] = False
-                        cur_oooi["max_airborne_gs_kt"] = 0.0
-                        cur_oooi["last_airborne_vs_fpm"] = None
-                        cur_oooi["touchdown_captured"] = False
-                        cur_oooi["touchdown_fpm"] = None
-                        cur_oooi["slowed_on_ground"] = False
-                        cur_oooi["pbrake_stop_sim_sec"] = 0.0
-                        if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
-                            if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
-                                _reanchor_from_leg_unlocked(
-                                    state, act_flt_idx, int(cur_lg["original_scheduled_std_min"]), ref_dt, preserve_original_std=True
-                                )
-                            cur_oooi["out_min"] = None
-                            cur_oooi["out_hhmm"] = ""
-                            cur_oooi["out_synthesized_from_off"] = False
-                            cur_oooi["out_reanchored"] = False
-                            cur_oooi["out_anchor_mode"] = ""
-                            cur_oooi["raw_out_delta_min"] = None
-                            cur_oooi["phase"] = "TURNAROUND" if (act_flt_idx > 0 and state.get("turnaround_for_leg_index") == act_flt_idx) else "PREFLIGHT"
-                        else:
-                            cur_oooi["phase"] = "TAXI_OUT"
-
-            # IN: gate arrival / blocks-on detection (eng_run=False immediate, OR pbrake=True held >=20 SIMULATED sec at gs<0.5)
-            # Strictly requires active SimConnect connection + real touchdown + ground slowdown (< 25 kt)!
-            if cur_oooi["on_min"] is not None and cur_oooi["in_min"] is None:
-                if on_ground is True and gs < 25.0:
-                    cur_oooi["slowed_on_ground"] = True
-                trigger_in = False
-                if bool(telem.get("connected")) and on_ground is True and gs < 1.0 and cur_oooi.get("slowed_on_ground"):
-                    if eng_run is False:
-                        trigger_in = True
-                    elif pbrake is True and gs < 0.5:
-                        cur_oooi["pbrake_stop_sim_sec"] = float(cur_oooi.get("pbrake_stop_sim_sec") or 0.0) + max(0.0, delta_sim_sec)
-                        if cur_oooi["pbrake_stop_sim_sec"] >= 20.0:
-                            trigger_in = True
-                    else:
-                        cur_oooi["pbrake_stop_sim_sec"] = 0.0
+                    act_flt_idx = next_uncomp
+                    cur_oooi = _ensure_oooi_entry(oooi_map, act_flt_idx)
+                    cur_lg = legs[act_flt_idx]
+                    if cur_oooi["phase"] == "SCHEDULED":
+                        cur_oooi["phase"] = "TURNAROUND"
+                    _save_active_rotation_to_disk_unlocked(state)
                 else:
-                    cur_oooi["pbrake_stop_sim_sec"] = 0.0
+                    # Final leg N reached IN -> rotation complete, delete active_rotation.json
+                    state["inter_leg_clock_rebalance_armed"] = False
+                    _delete_active_rotation_file(state=state)
+    return act_flt_idx, cur_lg, cur_oooi
 
-                if trigger_in:
-                    # Defense-in-depth invariant: NEVER mark COMPLETED or advance active_flight_leg_index without a verified real flight + touchdown!
-                    foqa_in_check = (state.get("foqa_by_leg") or {}).get(str(act_flt_idx))
-                    is_real_in, _, _ = _validate_real_flight_for_logbook(
-                        cur_oooi,
-                        cur_lg,
-                        foqa_telem=foqa_in_check,
-                        require_touchdown_fpm=True,
-                        require_slowed_on_ground=True,
-                    )
-                    if not is_real_in:
-                        cur_oooi["on_min"] = None
-                        cur_oooi["on_hhmm"] = ""
-                        cur_oooi["on_ts"] = None
-                        cur_oooi["on_lat"] = None
-                        cur_oooi["on_lon"] = None
-                        cur_oooi["off_min"] = None
-                        cur_oooi["off_hhmm"] = ""
-                        cur_oooi["off_ts"] = None
-                        cur_oooi["off_lat"] = None
-                        cur_oooi["off_lon"] = None
-                        cur_oooi["off_sim_session_id"] = None
-                        cur_oooi["airborne_tick_streak"] = 0
-                        cur_oooi["airborne_ticks_total"] = 0
-                        cur_oooi["airborne_sec"] = 0.0
-                        cur_oooi["max_agl_ft"] = 0.0
-                        cur_oooi["max_dist_from_off_nm"] = 0.0
-                        cur_oooi["was_airborne"] = False
-                        cur_oooi["max_airborne_gs_kt"] = 0.0
-                        cur_oooi["last_airborne_vs_fpm"] = None
-                        cur_oooi["touchdown_captured"] = False
-                        cur_oooi["touchdown_fpm"] = None
-                        cur_oooi["slowed_on_ground"] = False
-                        cur_oooi["pbrake_stop_sim_sec"] = 0.0
-                        if cur_oooi.get("out_synthesized_from_off") or (gs < 2.0 and eng_run is False):
-                            if cur_oooi.get("out_reanchored") and cur_lg.get("original_scheduled_std_min") is not None:
-                                _reanchor_from_leg_unlocked(
-                                    state, act_flt_idx, int(cur_lg["original_scheduled_std_min"]), ref_dt, preserve_original_std=True
-                                )
-                            cur_oooi["out_min"] = None
-                            cur_oooi["out_hhmm"] = ""
-                            cur_oooi["out_synthesized_from_off"] = False
-                            cur_oooi["out_reanchored"] = False
-                            cur_oooi["out_anchor_mode"] = ""
-                            cur_oooi["raw_out_delta_min"] = None
-                            cur_oooi["phase"] = "TURNAROUND" if (act_flt_idx > 0 and state.get("turnaround_for_leg_index") == act_flt_idx) else "PREFLIGHT"
-                        else:
-                            cur_oooi["phase"] = "TAXI_OUT"
-                    else:
-                        cur_oooi["in_min"] = sim_zulu_min
-                        cur_oooi["in_hhmm"] = _fmt_hhmm(sim_zulu_min)
-                        cur_oooi["in_triggered"] = True
-                        cur_oooi["actual_in_zulu"] = cur_oooi["in_hhmm"]
-                        cur_oooi["phase"] = "COMPLETED"
-                        cur_lg["status"] = "COMPLETED"
-                        foqa_in_snap = _capture_live_foqa_snapshot(mark_gate_in=True)
-                        if isinstance(foqa_in_snap, dict):
-                            if foqa_in_snap.get("touchdown_fpm") is None and cur_oooi.get("touchdown_fpm") is not None:
-                                foqa_in_snap["touchdown_fpm"] = cur_oooi["touchdown_fpm"]
-                            state.setdefault("foqa_by_leg", {})[str(act_flt_idx)] = foqa_in_snap
-                            cur_lg["foqa_telemetry"] = foqa_in_snap
-                            state["last_completed_foqa"] = dict(foqa_in_snap)
-                        # Capture exact remaining fuel at Gate IN (On-Blocks / Engines Cut)
-                        _in_fk = telem.get("fuel_total_kg")
-                        if _in_fk is None and isinstance(foqa_in_snap, dict):
-                            _in_fk = foqa_in_snap.get("fuel_gate_in_kg") or foqa_in_snap.get("fuel_total_kg")
-                        if _in_fk is not None:
-                            try:
-                                _in_fk_f = float(_in_fk)
-                                if _in_fk_f >= 0.0:
-                                    _in_fk_int = int(round(_in_fk_f))
-                                    state["end_of_leg_fuel_kg"] = _in_fk_int
-                                    state["saved_fuel_kg"] = _in_fk_int
-                                    cur_oooi["end_of_leg_fuel_kg"] = _in_fk_int
-                            except Exception:
-                                pass
-                        leg_sta = cur_lg.get("effective_sta_min") if cur_lg.get("effective_sta_min") is not None else cur_lg.get("scheduled_sta_min")
-                        zulu_comp_min_in = int(round(float(cur_oooi.get("zulu_compressed_sec") or 0.0) / 60.0))
-                        if leg_sta is not None:
-                            aligned_in_min = (sim_zulu_min - zulu_comp_min_in) % 1440
-                            cur_oooi["final_delta_min"] = _circular_min_diff(aligned_in_min, int(leg_sta))
-                        # Write verified real flight to SQLite logbook.db (skip automatically if fake/slew/test)
-                        state["efb_reimport_notice"] = None
-                        _finalize_completed_leg_to_logbook_unlocked(
-                            state, act_flt_idx, cur_oooi, cur_lg,
-                            db_path=state.get("_test_logbook_db_path"),
-                            sync_visits=bool(state.get("_test_sync_visits", True)),
-                        )
-                        completed_after_in = _count_completed_legs_unlocked(state)
-                        if completed_after_in < len(legs):
-                            next_uncomp = _first_uncompleted_leg_index_unlocked(state)
-                            state["turnaround_started_zulu_min"] = sim_zulu_min
-                            state["turnaround_for_leg_index"] = next_uncomp
-                            state["active_flight_leg_index"] = next_uncomp
-                            state["turnaround_last_zulu_min"] = sim_zulu_min
-                            state["inter_leg_clock_rebalance_armed"] = bool(zulu_comp_min_in > 0)
-                            if zulu_comp_min_in > 0:
-                                _reanchor_from_leg_unlocked(
-                                    state,
-                                    next_uncomp,
-                                    (sim_zulu_min + turn_min) % 1440,
-                                    ref_dt,
-                                    turnaround_min=turn_min,
-                                )
-                            act_flt_idx = next_uncomp
-                            cur_oooi = _ensure_oooi_entry(oooi_map, act_flt_idx)
-                            cur_lg = legs[act_flt_idx]
-                            if cur_oooi["phase"] == "SCHEDULED":
-                                cur_oooi["phase"] = "TURNAROUND"
-                            _save_active_rotation_to_disk_unlocked(state)
-                        else:
-                            # Final leg N reached IN -> rotation complete, delete active_rotation.json
-                            state["inter_leg_clock_rebalance_armed"] = False
-                            _delete_active_rotation_file(state=state)
 
+def _oooi_rebalance_next_leg_and_fuel(
+    act_flt_idx,
+    active_sim_rate_now,
+    cur_lg,
+    cur_oooi,
+    effective_paused,
+    in_cockpit,
+    is_sim_clock,
+    on_ground,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    sys_utc_min,
+    telem,
+    turn_min,
+):
+    """Realigns the next legs after time compression on the ground and processes a pending fuel restore."""
     # Inter-leg ground clock rebalance (e.g. after Sim Rate x2/x4 on Leg k, user resets MSFS back to Live/Real Time
     # or resumes MSFS later on ground before Leg k+1 pushback -> seamlessly realigns Leg k+1..N STD/STA with zero penalty!)
     if (
@@ -5406,6 +5535,20 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         _now_fuel_ts = float(telem["_test_mono_ts"]) if telem.get("_test_mono_ts") is not None else time.time()
         _process_pending_fuel_restore_unlocked(state, sim_telem=telem, now_ts=_now_fuel_ts)
 
+
+def _rotation_detect_clock_mismatch(
+    active_sim_rate_now,
+    in_cockpit,
+    is_sim_clock,
+    legs,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    sys_utc_min,
+    time_mode,
+    turn_min,
+):
+    """Before the first departure, compares the schedule with the sim clock and offers SYNC TO SIM / set sim clock."""
     # 3. Clock mismatch detection strictly pre-departure on ground (before Leg 1 OUT/OFF and at 1x Sim Rate)
     # Once a flight has pushed back / lifted off or Sim Rate != 1x is active, LIVE tracking follows SIM ZULU seamlessly!
     can_sync_clock_now = _is_rotation_clock_sync_allowed_unlocked(state)
@@ -5474,7 +5617,17 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         "can_set_sim_clock": True,
                     }
     state["clock_mismatch"] = mismatch
+    return can_sync_clock_now, mismatch, sim_rate_active, time_mode
 
+
+def _rotation_compensate_native_pause(
+    act_flt_idx,
+    cur_oooi,
+    ref_dt,
+    state,
+    telem,
+):
+    """Shifts the schedule forward for native MSFS pauses longer than 5 seconds."""
     # 4. Live Punctuality Calculation (Per-leg + Active + Cumulative + Hero Countdown)
     # Passive MSFS ESC / Native Sim Pause Auto-Compensation (> 5s intervals shifted forward cleanly, never alters MSFS clock!)
     raw_native_p_accum = telem.get("native_pause_accum_sec")
@@ -5512,6 +5665,20 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         except Exception:
             pass
 
+
+def _punctuality_prepare_countdown(
+    act_flt_idx,
+    cur_lg,
+    cur_oooi,
+    is_sim_clock,
+    ref_dt,
+    sim_zulu_min,
+    state,
+    sys_utc_min,
+    telem,
+    time_mode,
+):
+    """Active phase, planned profile, effective clock and ground preparation countdown."""
     active_phase = cur_oooi.get("phase") or ("TURNAROUND" if act_flt_idx > 0 else "PREFLIGHT")
     if active_phase == "SCHEDULED":
         active_phase = "TURNAROUND" if (act_flt_idx > 0 and state.get("turnaround_for_leg_index") == act_flt_idx) else "PREFLIGHT"
@@ -5596,7 +5763,40 @@ def _refresh_rotation_clock_and_oooi_unlocked(
             if active_prep_remaining_min is None and leg_std is not None and eff_zulu_min is not None:
                 active_prep_remaining_min = _circular_min_diff(int(leg_std), int(eff_zulu_min))
     state["active_prep_remaining_min"] = active_prep_remaining_min
+    return active_delta, active_phase, active_prep_remaining_min, air_remaining_min, approach_decel_min, clock_source, countdown_min, eff_zulu_min, est_gate_hhmm, eta_hhmm, eta_live_weight, gate_remaining_min_int, is_on_break, leg_sta, leg_std, now_epoch_live, pause_ctx_cur, pause_mode_cur, planned_cruise_gs_kt, planned_ete_min, projected_eobt_hhmm, rem_taxi_in_min, rem_turn_min, remaining_nm, taxi_in_min, taxi_out_min, total_leg_dist_nm
 
+
+def _punctuality_estimate_active_leg(
+    act_flt_idx,
+    active_delta,
+    active_phase,
+    active_prep_remaining_min,
+    air_remaining_min,
+    approach_decel_min,
+    countdown_min,
+    cur_lg,
+    cur_oooi,
+    eff_zulu_min,
+    est_gate_hhmm,
+    eta_hhmm,
+    eta_live_weight,
+    gate_remaining_min_int,
+    is_on_break,
+    leg_sta,
+    leg_std,
+    planned_cruise_gs_kt,
+    planned_ete_min,
+    projected_eobt_hhmm,
+    rem_taxi_in_min,
+    rem_turn_min,
+    remaining_nm,
+    state,
+    taxi_in_min,
+    taxi_out_min,
+    telem,
+    total_leg_dist_nm,
+):
+    """Delay, ETA and remaining time of the active leg (in the air, taxiing or at the gate)."""
     if cur_oooi.get("in_min") is not None:
         active_phase = "COMPLETED"
         active_delta = cur_oooi.get("final_delta_min")
@@ -5720,7 +5920,24 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                         rem_turn_min = 0
                     projected_eobt_hhmm = _fmt_hhmm(eff_zulu_min)
                     active_delta = -diff_to_std
+    return active_delta, active_phase, air_remaining_min, approach_decel_min, countdown_min, est_gate_hhmm, eta_hhmm, eta_live_weight, gate_remaining_min_int, planned_cruise_gs_kt, projected_eobt_hhmm, rem_taxi_in_min, rem_turn_min, remaining_nm
 
+
+def _punctuality_per_leg_snapshot(
+    act_flt_idx,
+    active_delta,
+    active_prep_remaining_min,
+    countdown_min,
+    cur_oooi,
+    eta_hhmm,
+    is_on_break,
+    legs,
+    oooi_map,
+    state,
+    sys_now,
+    telem,
+):
+    """Per-leg OOOI and punctuality snapshot, cumulative delay and next-leg SimBrief EOBT."""
     # Attach per-leg OOOI & punctuality snapshot
     cum_delta = 0
     has_cum = False
@@ -5764,7 +5981,37 @@ def _refresh_rotation_clock_and_oooi_unlocked(
     if act_flt_idx < len(legs) - 1 and cur_oooi.get("in_min") is not None:
         next_sb_idx = act_flt_idx + 1
     next_eobt_info = compute_next_leg_simbrief_eobt(next_sb_idx, state=state, sim_telem=telem, now_utc=sys_now)
+    return active_p, cum_p, next_eobt_info
 
+
+def _punctuality_hero_context(
+    act_flt_idx,
+    active_phase,
+    active_prep_remaining_min,
+    active_sim_rate_now,
+    can_sync_clock_now,
+    countdown_min,
+    cur_oooi,
+    eff_zulu_min,
+    est_gate_hhmm,
+    eta_hhmm,
+    gate_remaining_min_int,
+    is_on_break,
+    is_sim_clock,
+    leg_sta,
+    leg_std,
+    legs,
+    pause_ctx_cur,
+    pause_mode_cur,
+    projected_eobt_hhmm,
+    rem_taxi_in_min,
+    remaining_nm,
+    sim_rate_active,
+    state,
+    taxi_in_min,
+    time_mode,
+):
+    """Hero countdown and operational context text shown in the app and the in-game panel."""
     # Build concise operational context text (100% ASCII for MSFS CoherentGT) & Hero Countdown payload
     overdue_min = 0
     target_pushback_hhmm = _fmt_hhmm(int(leg_std)) if leg_std is not None else ""
@@ -5932,7 +6179,29 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         clock_badge_label = "SIM ZULU"
     else:
         clock_badge_label = f"{time_mode} UTC"
+    return clock_badge_label, context_text, countdown_min, est_gate_hhmm, est_label, est_time_hhmm, hero_mode, hero_remaining_min, hero_title, hero_title_short, in_sim_zulu_tracking, overdue_min, sched_sta_hhmm, sched_time_hhmm, sim_rate_label, target_pushback_hhmm, turnaround_between_index
 
+
+def _punctuality_progress_and_connector_pills(
+    act_flt_idx,
+    active_phase,
+    active_prep_remaining_min,
+    cur_lg,
+    cur_oooi,
+    eff_zulu_min,
+    is_on_break,
+    is_sim_clock,
+    legs,
+    oooi_map,
+    ref_dt,
+    rem_turn_min,
+    remaining_nm,
+    state,
+    telem,
+    total_leg_dist_nm,
+    turn_min,
+):
+    """Leg progress percentage and the turnaround / preparation pills between legs."""
     leg_progress_pct = _compute_leg_progress_pct(
         cur_oooi=cur_oooi,
         active_phase=active_phase,
@@ -6063,6 +6332,450 @@ def _refresh_rotation_clock_and_oooi_unlocked(
                     "tooltip": f"Planned {planned_t_c}m turnaround at {arr_ic_c}" if arr_ic_c else f"Planned {planned_t_c}m turnaround",
                 })
     state["connector_pills"] = connector_pills
+    return leg_progress_pct
+
+
+def _refresh_rotation_clock_and_oooi_unlocked(
+    state: Dict[str, Any],
+    sim_telem: Optional[Dict[str, Any]] = None,
+    now_utc: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """
+    Core 3-mode time anchoring, clock-mismatch detector, OOOI tracker & live punctuality engine.
+    Must be called with _DISPATCH_ROTATION_LOCK held (or on an isolated dict in unit tests).
+    """
+    sys_now = now_utc if isinstance(now_utc, datetime) else datetime.now(timezone.utc)
+    if sys_now.tzinfo is None:
+        sys_now = sys_now.replace(tzinfo=timezone.utc)
+    sys_utc_min = sys_now.hour * 60 + sys_now.minute
+
+    telem = sim_telem if isinstance(sim_telem, dict) else _get_live_simconnect_data()
+    ref_dt, is_sim_clock, sim_zulu_min, sim_date_str = _resolve_sim_zulu_clock(telem, sys_now)
+    raw_ac_title = str(telem.get("aircraft") or "").strip()
+    has_ac_title = bool(raw_ac_title and raw_ac_title.lower() not in ("none", "not detected"))
+    in_cockpit = bool(telem.get("connected") and (telem.get("in_flight") or has_ac_title))
+
+    state["simconnect_connected"] = bool(telem.get("connected"))
+    state["sim_zulu_minutes"] = sim_zulu_min
+    state["sim_zulu_hhmm"] = _fmt_hhmm(sim_zulu_min) if sim_zulu_min is not None else None
+    state["sim_zulu_date_str"] = sim_date_str if is_sim_clock else ""
+
+    legs = state.get("legs") or []
+    if not state.get("has_rotation") or not legs:
+        state["clock_mismatch"] = {
+            "has_mismatch": False, "severity": "none", "code": "", "diff_min": 0,
+            "message": "", "can_sync_to_sim": False, "can_set_sim_clock": False,
+        }
+        state["live_punctuality"] = {}
+        return state
+
+    time_mode = str(state.get("time_mode") or "REAL").strip().upper()
+    turn_min = int(state.get("turnaround_min") or DEFAULT_TURNAROUND_MIN)
+
+    oooi_map = _oooi_anchor_schedule(
+        in_cockpit=in_cockpit,
+        is_sim_clock=is_sim_clock,
+        legs=legs,
+        ref_dt=ref_dt,
+        sim_zulu_min=sim_zulu_min,
+        state=state,
+        sys_now=sys_now,
+        sys_utc_min=sys_utc_min,
+        time_mode=time_mode,
+        turn_min=turn_min,
+    )
+
+    (
+        act_flt_idx,
+        cur_lg,
+        cur_oooi,
+    ) = _oooi_select_active_leg(
+        in_cockpit=in_cockpit,
+        legs=legs,
+        oooi_map=oooi_map,
+        state=state,
+        telem=telem,
+    )
+
+    (
+        active_sim_rate_now,
+        delta_sim_sec,
+        dz_zulu_tick,
+        eff_sim_rate,
+        effective_paused,
+        explicit_paused,
+        on_ground,
+        raw_sim_rate_val,
+    ) = _oooi_read_sim_rate_and_guard_disconnect(
+        cur_oooi=cur_oooi,
+        in_cockpit=in_cockpit,
+        state=state,
+        telem=telem,
+    )
+
+    if is_sim_clock and sim_zulu_min is not None and in_cockpit:
+        (
+            active_sim_rate_now,
+            cur_abs_sec,
+            cur_z_sec,
+            delta_sim_sec,
+            dt_real,
+            dz_zulu_tick,
+            effective_paused,
+            is_clock_jump_spike,
+            now_mono,
+        ) = _oooi_measure_sim_time(
+            active_sim_rate_now=active_sim_rate_now,
+            cur_oooi=cur_oooi,
+            delta_sim_sec=delta_sim_sec,
+            dz_zulu_tick=dz_zulu_tick,
+            eff_sim_rate=eff_sim_rate,
+            effective_paused=effective_paused,
+            explicit_paused=explicit_paused,
+            in_cockpit=in_cockpit,
+            raw_sim_rate_val=raw_sim_rate_val,
+            state=state,
+            telem=telem,
+        )
+
+        if effective_paused:
+            # MSFS PAUSED (ESC Menu / Active Pause / frozen Zulu clock):
+            # Advance last_tick_ts so unpausing later NEVER counts wall-clock pause duration,
+            # and freeze airborne_sec, pbrake_stop_sim_sec, anti-slew, and OOOI transitions cleanly!
+            cur_oooi["last_tick_ts"] = now_mono
+            if cur_z_sec is not None:
+                cur_oooi["last_zulu_sec"] = cur_z_sec
+            if cur_abs_sec is not None:
+                cur_oooi["last_abs_time_sec"] = cur_abs_sec
+            cur_oooi["last_zulu_min"] = sim_zulu_min
+            cur_oooi["last_sim_date_str"] = sim_date_str
+        else:
+            _oooi_apply_resume_snap_and_compression(
+                act_flt_idx=act_flt_idx,
+                active_sim_rate_now=active_sim_rate_now,
+                cur_abs_sec=cur_abs_sec,
+                cur_oooi=cur_oooi,
+                cur_z_sec=cur_z_sec,
+                delta_sim_sec=delta_sim_sec,
+                dt_real=dt_real,
+                dz_zulu_tick=dz_zulu_tick,
+                is_clock_jump_spike=is_clock_jump_spike,
+                ref_dt=ref_dt,
+                state=state,
+            )
+            (
+                agl,
+                cur_lat,
+                cur_lon,
+                eng_run,
+                gs,
+                is_airborne_tick,
+                is_teleport,
+                on_ground,
+                pbrake,
+                prev_on_ground_tick,
+            ) = _oooi_read_physical_tick(
+                cur_oooi=cur_oooi,
+                cur_z_sec=cur_z_sec,
+                delta_sim_sec=delta_sim_sec,
+                dt_real=dt_real,
+                eff_sim_rate=eff_sim_rate,
+                now_mono=now_mono,
+                on_ground=on_ground,
+                sim_date_str=sim_date_str,
+                sim_zulu_min=sim_zulu_min,
+                state=state,
+                telem=telem,
+            )
+
+            _oooi_detect_out(
+                act_flt_idx=act_flt_idx,
+                agl=agl,
+                cur_oooi=cur_oooi,
+                eng_run=eng_run,
+                gs=gs,
+                is_teleport=is_teleport,
+                on_ground=on_ground,
+                pbrake=pbrake,
+                ref_dt=ref_dt,
+                sim_zulu_min=sim_zulu_min,
+                state=state,
+            )
+
+            _oooi_detect_off(
+                act_flt_idx=act_flt_idx,
+                agl=agl,
+                cur_lat=cur_lat,
+                cur_lon=cur_lon,
+                cur_oooi=cur_oooi,
+                delta_sim_sec=delta_sim_sec,
+                gs=gs,
+                is_airborne_tick=is_airborne_tick,
+                is_teleport=is_teleport,
+                now_mono=now_mono,
+                on_ground=on_ground,
+                ref_dt=ref_dt,
+                sim_zulu_min=sim_zulu_min,
+                state=state,
+                telem=telem,
+            )
+
+            _oooi_detect_on(
+                act_flt_idx=act_flt_idx,
+                agl=agl,
+                cur_lat=cur_lat,
+                cur_lg=cur_lg,
+                cur_lon=cur_lon,
+                cur_oooi=cur_oooi,
+                delta_sim_sec=delta_sim_sec,
+                eng_run=eng_run,
+                gs=gs,
+                is_teleport=is_teleport,
+                now_mono=now_mono,
+                on_ground=on_ground,
+                prev_on_ground_tick=prev_on_ground_tick,
+                ref_dt=ref_dt,
+                sim_zulu_min=sim_zulu_min,
+                state=state,
+                telem=telem,
+            )
+
+            (
+                act_flt_idx,
+                cur_lg,
+                cur_oooi,
+            ) = _oooi_detect_in(
+                act_flt_idx=act_flt_idx,
+                cur_lg=cur_lg,
+                cur_oooi=cur_oooi,
+                delta_sim_sec=delta_sim_sec,
+                eng_run=eng_run,
+                gs=gs,
+                legs=legs,
+                on_ground=on_ground,
+                oooi_map=oooi_map,
+                pbrake=pbrake,
+                ref_dt=ref_dt,
+                sim_zulu_min=sim_zulu_min,
+                state=state,
+                telem=telem,
+                turn_min=turn_min,
+            )
+
+    _oooi_rebalance_next_leg_and_fuel(
+        act_flt_idx=act_flt_idx,
+        active_sim_rate_now=active_sim_rate_now,
+        cur_lg=cur_lg,
+        cur_oooi=cur_oooi,
+        effective_paused=effective_paused,
+        in_cockpit=in_cockpit,
+        is_sim_clock=is_sim_clock,
+        on_ground=on_ground,
+        ref_dt=ref_dt,
+        sim_zulu_min=sim_zulu_min,
+        state=state,
+        sys_utc_min=sys_utc_min,
+        telem=telem,
+        turn_min=turn_min,
+    )
+
+    (
+        can_sync_clock_now,
+        mismatch,
+        sim_rate_active,
+        time_mode,
+    ) = _rotation_detect_clock_mismatch(
+        active_sim_rate_now=active_sim_rate_now,
+        in_cockpit=in_cockpit,
+        is_sim_clock=is_sim_clock,
+        legs=legs,
+        ref_dt=ref_dt,
+        sim_zulu_min=sim_zulu_min,
+        state=state,
+        sys_utc_min=sys_utc_min,
+        time_mode=time_mode,
+        turn_min=turn_min,
+    )
+
+    _rotation_compensate_native_pause(
+        act_flt_idx=act_flt_idx,
+        cur_oooi=cur_oooi,
+        ref_dt=ref_dt,
+        state=state,
+        telem=telem,
+    )
+
+    (
+        active_delta,
+        active_phase,
+        active_prep_remaining_min,
+        air_remaining_min,
+        approach_decel_min,
+        clock_source,
+        countdown_min,
+        eff_zulu_min,
+        est_gate_hhmm,
+        eta_hhmm,
+        eta_live_weight,
+        gate_remaining_min_int,
+        is_on_break,
+        leg_sta,
+        leg_std,
+        now_epoch_live,
+        pause_ctx_cur,
+        pause_mode_cur,
+        planned_cruise_gs_kt,
+        planned_ete_min,
+        projected_eobt_hhmm,
+        rem_taxi_in_min,
+        rem_turn_min,
+        remaining_nm,
+        taxi_in_min,
+        taxi_out_min,
+        total_leg_dist_nm,
+    ) = _punctuality_prepare_countdown(
+        act_flt_idx=act_flt_idx,
+        cur_lg=cur_lg,
+        cur_oooi=cur_oooi,
+        is_sim_clock=is_sim_clock,
+        ref_dt=ref_dt,
+        sim_zulu_min=sim_zulu_min,
+        state=state,
+        sys_utc_min=sys_utc_min,
+        telem=telem,
+        time_mode=time_mode,
+    )
+
+    (
+        active_delta,
+        active_phase,
+        air_remaining_min,
+        approach_decel_min,
+        countdown_min,
+        est_gate_hhmm,
+        eta_hhmm,
+        eta_live_weight,
+        gate_remaining_min_int,
+        planned_cruise_gs_kt,
+        projected_eobt_hhmm,
+        rem_taxi_in_min,
+        rem_turn_min,
+        remaining_nm,
+    ) = _punctuality_estimate_active_leg(
+        act_flt_idx=act_flt_idx,
+        active_delta=active_delta,
+        active_phase=active_phase,
+        active_prep_remaining_min=active_prep_remaining_min,
+        air_remaining_min=air_remaining_min,
+        approach_decel_min=approach_decel_min,
+        countdown_min=countdown_min,
+        cur_lg=cur_lg,
+        cur_oooi=cur_oooi,
+        eff_zulu_min=eff_zulu_min,
+        est_gate_hhmm=est_gate_hhmm,
+        eta_hhmm=eta_hhmm,
+        eta_live_weight=eta_live_weight,
+        gate_remaining_min_int=gate_remaining_min_int,
+        is_on_break=is_on_break,
+        leg_sta=leg_sta,
+        leg_std=leg_std,
+        planned_cruise_gs_kt=planned_cruise_gs_kt,
+        planned_ete_min=planned_ete_min,
+        projected_eobt_hhmm=projected_eobt_hhmm,
+        rem_taxi_in_min=rem_taxi_in_min,
+        rem_turn_min=rem_turn_min,
+        remaining_nm=remaining_nm,
+        state=state,
+        taxi_in_min=taxi_in_min,
+        taxi_out_min=taxi_out_min,
+        telem=telem,
+        total_leg_dist_nm=total_leg_dist_nm,
+    )
+
+    (
+        active_p,
+        cum_p,
+        next_eobt_info,
+    ) = _punctuality_per_leg_snapshot(
+        act_flt_idx=act_flt_idx,
+        active_delta=active_delta,
+        active_prep_remaining_min=active_prep_remaining_min,
+        countdown_min=countdown_min,
+        cur_oooi=cur_oooi,
+        eta_hhmm=eta_hhmm,
+        is_on_break=is_on_break,
+        legs=legs,
+        oooi_map=oooi_map,
+        state=state,
+        sys_now=sys_now,
+        telem=telem,
+    )
+
+    (
+        clock_badge_label,
+        context_text,
+        countdown_min,
+        est_gate_hhmm,
+        est_label,
+        est_time_hhmm,
+        hero_mode,
+        hero_remaining_min,
+        hero_title,
+        hero_title_short,
+        in_sim_zulu_tracking,
+        overdue_min,
+        sched_sta_hhmm,
+        sched_time_hhmm,
+        sim_rate_label,
+        target_pushback_hhmm,
+        turnaround_between_index,
+    ) = _punctuality_hero_context(
+        act_flt_idx=act_flt_idx,
+        active_phase=active_phase,
+        active_prep_remaining_min=active_prep_remaining_min,
+        active_sim_rate_now=active_sim_rate_now,
+        can_sync_clock_now=can_sync_clock_now,
+        countdown_min=countdown_min,
+        cur_oooi=cur_oooi,
+        eff_zulu_min=eff_zulu_min,
+        est_gate_hhmm=est_gate_hhmm,
+        eta_hhmm=eta_hhmm,
+        gate_remaining_min_int=gate_remaining_min_int,
+        is_on_break=is_on_break,
+        is_sim_clock=is_sim_clock,
+        leg_sta=leg_sta,
+        leg_std=leg_std,
+        legs=legs,
+        pause_ctx_cur=pause_ctx_cur,
+        pause_mode_cur=pause_mode_cur,
+        projected_eobt_hhmm=projected_eobt_hhmm,
+        rem_taxi_in_min=rem_taxi_in_min,
+        remaining_nm=remaining_nm,
+        sim_rate_active=sim_rate_active,
+        state=state,
+        taxi_in_min=taxi_in_min,
+        time_mode=time_mode,
+    )
+
+    leg_progress_pct = _punctuality_progress_and_connector_pills(
+        act_flt_idx=act_flt_idx,
+        active_phase=active_phase,
+        active_prep_remaining_min=active_prep_remaining_min,
+        cur_lg=cur_lg,
+        cur_oooi=cur_oooi,
+        eff_zulu_min=eff_zulu_min,
+        is_on_break=is_on_break,
+        is_sim_clock=is_sim_clock,
+        legs=legs,
+        oooi_map=oooi_map,
+        ref_dt=ref_dt,
+        rem_turn_min=rem_turn_min,
+        remaining_nm=remaining_nm,
+        state=state,
+        telem=telem,
+        total_leg_dist_nm=total_leg_dist_nm,
+        turn_min=turn_min,
+    )
 
     state["live_punctuality"] = {
         "active_leg_index": act_flt_idx,
