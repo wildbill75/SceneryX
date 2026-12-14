@@ -58,6 +58,515 @@ def score_to_grade(score: Optional[float], max_grade: Optional[str] = None) -> s
     return g
 
 
+def score_to_plus_grade(score: Optional[float]) -> tuple:
+    """Returns (letter_grade, descriptor) for detailed Landing / Approach / FPS cards."""
+    if score is None:
+        return ("", "")
+    s = float(score)
+    if s >= 96.0:
+        return ("A+", "Outstanding")
+    if s >= 90.0:
+        return ("A", "Excellent")
+    if s >= 85.0:
+        return ("B+", "Very Good")
+    if s >= 80.0:
+        return ("B", "Good")
+    if s >= 74.0:
+        return ("C+", "Fair")
+    if s >= 68.0:
+        return ("C", "Acceptable")
+    if s >= 55.0:
+        return ("D", "Rough")
+    return ("F", "Critical")
+
+
+def classify_landing_weather(ft: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    Deterministic 4-tier Weather Difficulty Matrix for landing scoring (v2.0.3):
+      Tier 0: CALM        (sev < 1.0)  -> strict precision tolerances, +0 bonus
+      Tier 1: BREEZY      (1.0..2.4)   -> slightly widened positive-TD envelope, +2 bonus
+      Tier 2: GUSTY & WET (2.5..4.4)   -> FCTM positive-landing & crab tolerances, +5 bonus
+      Tier 3: SEVERE WX   (>= 4.5)     -> severe crosswind/gust/wet tolerances, +8 (+10 if >=30 kt XW)
+    Hard structural safety limits (450+ fpm hard inspection, 650+ collapse, tail/wing strike,
+    excursion, long landing) are NEVER relaxed.
+    """
+    d = ft if isinstance(ft, dict) else {}
+    td_w = d.get("touchdown_wind") if isinstance(d.get("touchdown_wind"), dict) else {}
+    xwind_kt = max(
+        float(d.get("final_max_crosswind_kt") or 0.0),
+        float(td_w.get("crosswind_kt") or 0.0),
+    )
+    gust_kt = float(d.get("final_gust_spread_kt") or 0.0)
+    tailwind_kt = float(d.get("final_tailwind_kt") or 0.0)
+    if td_w.get("headwind_kt") is not None and float(td_w["headwind_kt"]) < 0.0:
+        tailwind_kt = max(tailwind_kt, abs(float(td_w["headwind_kt"])))
+    min_vis_m = float(d["final_min_visibility_m"]) if d.get("final_min_visibility_m") is not None else None
+    low_imc = bool(d.get("final_low_ceiling_imc", False)) or (min_vis_m is not None and min_vis_m < 1800.0)
+    precip_active = bool(d.get("final_precip_active", False))
+
+    sev = 0.0
+    reasons: List[str] = []
+    if xwind_kt >= 30.0:
+        sev += 5.0
+        reasons.append(f"{int(round(xwind_kt))} kt XW")
+    elif xwind_kt >= 22.0:
+        sev += 3.0
+        reasons.append(f"{int(round(xwind_kt))} kt XW")
+    elif xwind_kt >= 15.0:
+        sev += 2.0
+        reasons.append(f"{int(round(xwind_kt))} kt XW")
+    elif xwind_kt >= 8.0:
+        sev += 1.0
+        reasons.append(f"{int(round(xwind_kt))} kt XW")
+
+    if gust_kt >= 10.0:
+        sev += 2.0
+        reasons.append(f"+{int(round(gust_kt))} kt gusts")
+    elif gust_kt >= 6.0:
+        sev += 1.0
+        reasons.append(f"+{int(round(gust_kt))} kt gusts")
+
+    if precip_active:
+        sev += 1.5
+        reasons.append("Wet runway")
+    if tailwind_kt >= 7.0:
+        sev += 1.0
+        reasons.append(f"{int(round(tailwind_kt))} kt TW")
+    if low_imc:
+        sev += 1.0
+        reasons.append("Low vis / IMC")
+
+    sev = round(sev, 1)
+    if sev >= 5.0:
+        tier = 3
+        code = "SEVERE_WX"
+        label = "SEVERE WX"
+        bonus_pts = 10.0 if xwind_kt >= 30.0 else 8.0
+        fpm_sweet = 340.0
+        fpm_pos_max = 420.0
+        air_sweet = 345.0
+        cl_tol = 7.0
+        align_tol = 6.0
+        bank_tol = 4.4
+        g_sweet = 1.48
+        cabin_fpm = 330.0
+        color = "#FB923C"
+    elif sev >= 2.5:
+        tier = 2
+        code = "GUSTY_WET"
+        label = "GUSTY & WET" if precip_active else "STRONG XW / GUSTY"
+        bonus_pts = 5.0
+        fpm_sweet = 290.0
+        fpm_pos_max = 360.0
+        air_sweet = 300.0
+        cl_tol = 5.5
+        align_tol = 4.5
+        bank_tol = 3.6
+        g_sweet = 1.40
+        cabin_fpm = 290.0
+        color = "#F59E0B"
+    elif sev >= 1.0:
+        tier = 1
+        code = "BREEZY"
+        label = "WET / BREEZY" if precip_active else "BREEZY"
+        bonus_pts = 2.0
+        fpm_sweet = 240.0
+        fpm_pos_max = 310.0
+        air_sweet = 260.0
+        cl_tol = 4.2
+        align_tol = 3.0
+        bank_tol = 2.8
+        g_sweet = 1.32
+        cabin_fpm = 250.0
+        color = "#38BDF8"
+    else:
+        tier = 0
+        code = "CALM"
+        label = "CALM"
+        bonus_pts = 0.0
+        fpm_sweet = 200.0
+        fpm_pos_max = 260.0
+        air_sweet = 240.0
+        cl_tol = 3.5
+        align_tol = 2.0
+        bank_tol = 2.0
+        g_sweet = 1.25
+        cabin_fpm = 220.0
+        color = "#94A3B8"
+
+    return {
+        "tier": tier,
+        "code": code,
+        "label": label,
+        "severity": sev,
+        "reasons": reasons,
+        "summary": ", ".join(reasons) if reasons else "Calm dry conditions",
+        "bonus_pts": bonus_pts,
+        "fpm_sweet_max": fpm_sweet,
+        "fpm_positive_max": fpm_pos_max,
+        "airmanship_sweet_max": air_sweet,
+        "cl_tol_m": cl_tol,
+        "align_tol_deg": align_tol,
+        "bank_tol_deg": bank_tol,
+        "g_sweet_max": g_sweet,
+        "cabin_fpm_start": cabin_fpm,
+        "color": color,
+        "adverse": tier >= 2,
+    }
+
+
+def evaluate_landing_report(
+    foqa_telemetry: Optional[Dict[str, Any]],
+    landing_fps: Optional[Dict[str, Any]] = None,
+    structural_incidents: Optional[List[Dict[str, Any]]] = None,
+    aircraft_icao: str = "",
+    aircraft_title: str = "",
+) -> Optional[Dict[str, Any]]:
+    """
+    Produces the complete high-precision Landing Report payload (v2.0.3):
+      - 8 weather-adaptive Landing sub-scores (0..100) + Landing Score / Grade / Descriptor
+      - Approach Score / Grade + gates at 1,000 ft & 500 ft + LOC/GS + threshold crossing
+      - Frame Rate on Approach Score / Grade + [-150 s, +50 s] FPS stats & series
+      - 2D Runway geometry, rollout polyline, flare, bounces, and weather mastery details
+    """
+    ft = foqa_telemetry if isinstance(foqa_telemetry, dict) else {}
+    td_fpm = _safe_float_opt(ft.get("touchdown_fpm"))
+    if td_fpm is None or td_fpm >= 0.0:
+        return None
+    abs_fpm = abs(td_fpm)
+    td_g = _safe_float_opt(ft.get("touchdown_g"))
+    td_pitch = _safe_float_opt(ft.get("touchdown_pitch_deg"))
+    td_bank = _safe_float_opt(ft.get("touchdown_bank_deg"))
+    td_ias = _safe_float_opt(ft.get("touchdown_ias_kt"))
+    td_gs = _safe_float_opt(ft.get("touchdown_gs_kt"))
+    td_align = _safe_float_opt(ft.get("touchdown_alignment_deg"))
+
+    rwy_ok = bool(ft.get("runway_geometry_available", False))
+    cl_m = _safe_float_opt(ft.get("centerline_offset_m", ft.get("centerline_m"))) if rwy_ok else None
+    cl_signed = _safe_float_opt(ft.get("centerline_signed_m")) if rwy_ok else None
+    cl_side = str(ft.get("centerline_side") or "").strip().upper() if rwy_ok else ""
+    tdz_m = _safe_float_opt(ft.get("tdz_distance_m")) if rwy_ok else None
+    tdz_pct = _safe_float_opt(ft.get("tdz_pct")) if rwy_ok else None
+    tdz_cls = str(ft.get("tdz_class") or "").strip().upper() if rwy_ok else ""
+    rwy_ident = ft.get("matched_runway_ident") if rwy_ok else None
+    rwy_len_m = _safe_float_opt(ft.get("matched_runway_length_m")) if rwy_ok else None
+
+    bounces = int(ft.get("bounce_count") or 0)
+    bounce_max_ft = _safe_float_opt(ft.get("bounce_max_agl_ft"))
+
+    eff_icao = str(aircraft_icao or ft.get("aircraft_icao") or "").strip().upper()
+    eff_title = str(aircraft_title or ft.get("aircraft_title") or "").strip()
+    limits = _resolve_clearance_limits(eff_icao, eff_title)
+    lim_comp = float(limits["tail_compressed_deg"])
+    lim_bank = float(limits["wingtip_bank_deg"])
+
+    wx = classify_landing_weather(ft)
+    incs = list(structural_incidents) if isinstance(structural_incidents, list) else detect_structural_incidents({
+        **ft, "aircraft_icao": eff_icao, "aircraft_title": eff_title,
+    })
+    has_crit_struct = any(i.get("severity") == "critical" for i in incs)
+    has_any_struct = len(incs) > 0
+    unstab_forced = bool(ft.get("unstabilized_forced_landing", False))
+    long_missed = bool(ft.get("long_landing_go_around_missed", False))
+
+    # --- 1. Eight Weather-Adaptive Landing Sub-Scores (0..100) ---
+    # 1a. Touchdown rate
+    f_sweet = wx["fpm_sweet_max"]
+    f_pos = wx["fpm_positive_max"]
+    if abs_fpm <= f_sweet:
+        s_td_rate = 100.0
+        if abs_fpm < 45.0 and tdz_cls in ("DEEP_LANDING", "LONG_LANDING"):
+            s_td_rate = 92.0  # Mild anti-float nudge when floating past optimal TDZ
+    elif abs_fpm <= f_pos:
+        s_td_rate = 100.0 - ((abs_fpm - f_sweet) / max(1.0, f_pos - f_sweet)) * 22.0
+    elif abs_fpm <= 450.0:
+        s_td_rate = 78.0 - ((abs_fpm - f_pos) / max(1.0, 450.0 - f_pos)) * 40.0
+    elif abs_fpm <= 650.0:
+        s_td_rate = 38.0 - ((abs_fpm - 450.0) / 200.0) * 38.0
+    else:
+        s_td_rate = 0.0
+    s_td_rate = round(max(0.0, min(100.0, s_td_rate)))
+
+    # 1b. Centreline (stricter 2.5 m precision bullseye in CALM, widening cleanly up to 7.0 m in SEVERE WX)
+    s_cl = None
+    if cl_m is not None:
+        cl_t = 2.5 if wx["tier"] == 0 else wx["cl_tol_m"]
+        if cl_m <= cl_t:
+            s_cl = 100.0
+        elif cl_m <= 15.0:
+            s_cl = 100.0 - ((cl_m - cl_t) / max(1.0, 15.0 - cl_t)) * 86.0
+        else:
+            s_cl = max(0.0, 14.0 - (cl_m - 15.0) * 2.5)
+        s_cl = round(max(0.0, min(100.0, s_cl)))
+
+    # 1c. G-force
+    s_g = None
+    if td_g is not None:
+        g_sw = wx["g_sweet_max"]
+        if td_g <= g_sw:
+            s_g = 100.0
+        elif td_g <= 1.85:
+            s_g = 100.0 - ((td_g - g_sw) / max(0.05, 1.85 - g_sw)) * 45.0
+        elif td_g <= 2.60:
+            s_g = 55.0 - ((td_g - 1.85) / 0.75) * 55.0
+        else:
+            s_g = 0.0
+        s_g = round(max(0.0, min(100.0, s_g)))
+
+    # 1d. Pitch
+    s_pitch = None
+    if td_pitch is not None:
+        safe_hi = max(5.0, lim_comp - 2.2)
+        if 0.5 <= td_pitch <= safe_hi:
+            s_pitch = 100.0
+        elif td_pitch < 0.5:
+            s_pitch = max(15.0, 100.0 - (0.5 - td_pitch) * 18.0)
+        elif td_pitch < lim_comp:
+            s_pitch = 100.0 - ((td_pitch - safe_hi) / max(0.5, lim_comp - safe_hi)) * 60.0
+        else:
+            s_pitch = 0.0
+        s_pitch = round(max(0.0, min(100.0, s_pitch)))
+
+    # 1e. Touchdown zone (classify_tdz returns OPTIMAL_TDZ / DEEP_LANDING / SHORT_LANDING / LONG_LANDING)
+    s_tdz = None
+    if rwy_ok and tdz_cls:
+        if tdz_cls in ("OPTIMAL_TDZ", "TDZ_OPTIMAL"):
+            s_tdz = 100
+        elif tdz_cls == "DEEP_LANDING":
+            s_tdz = 74
+        elif tdz_cls == "SHORT_LANDING":
+            s_tdz = 40
+        else:
+            s_tdz = 15
+
+    # 1f. Alignment
+    s_align = None
+    if td_align is not None:
+        a_abs = abs(td_align)
+        a_tol = wx["align_tol_deg"]
+        if a_abs <= a_tol:
+            s_align = 100.0
+        elif a_abs <= 15.0:
+            s_align = 100.0 - ((a_abs - a_tol) / max(1.0, 15.0 - a_tol)) * 75.0
+        else:
+            s_align = max(0.0, 25.0 - (a_abs - 15.0) * 2.5)
+        s_align = round(max(0.0, min(100.0, s_align)))
+
+    # 1g. Bank
+    s_bank = None
+    if td_bank is not None:
+        b_abs = abs(td_bank)
+        b_tol = wx["bank_tol_deg"]
+        if b_abs <= b_tol:
+            s_bank = 100.0
+        elif b_abs < lim_bank:
+            s_bank = 100.0 - ((b_abs - b_tol) / max(0.5, lim_bank - b_tol)) * 85.0
+        else:
+            s_bank = 0.0
+        s_bank = round(max(0.0, min(100.0, s_bank)))
+
+    # 1h. Bounces
+    if bounces <= 0:
+        s_bounces = 100
+    elif bounces == 1:
+        s_bounces = 65 if (bounce_max_ft is None or bounce_max_ft <= 3.0) else 45
+    elif bounces == 2:
+        s_bounces = 25
+    else:
+        s_bounces = 0
+
+    weighted_items = [
+        (s_td_rate, 0.24),
+        (s_cl, 0.16),
+        (s_g, 0.12),
+        (s_pitch, 0.10),
+        (s_tdz, 0.14),
+        (s_align, 0.08),
+        (s_bank, 0.08),
+        (s_bounces, 0.08),
+    ]
+    w_sum = sum(w for val, w in weighted_items if val is not None)
+    raw_land = sum(val * w for val, w in weighted_items if val is not None) / max(0.01, w_sum)
+
+    # Weather Mastery Bonus: ONLY awarded when touchdown is genuinely safe & structurally clean
+    safe_wx = bool(
+        not has_any_struct
+        and not unstab_forced
+        and tdz_cls != "LONG_LANDING"
+        and not long_missed
+        and abs_fpm < 420.0
+        and (td_g is None or td_g < 2.0)
+        and bounces <= 1
+    )
+    wx_bonus_awarded = round(float(wx["bonus_pts"]), 1) if (safe_wx and wx["bonus_pts"] > 0.0) else 0.0
+    land_score = min(100.0, raw_land + wx_bonus_awarded)
+    if has_crit_struct:
+        land_score = min(land_score, 52.0)
+    elif has_any_struct:
+        land_score = min(land_score, 68.0)
+    land_score = round(max(0.0, min(100.0, land_score)))
+    land_grade, land_label = score_to_plus_grade(land_score)
+
+    # Touchdown quality tag (weather-aware: Positive vs Smooth vs Firm vs Hard)
+    if abs_fpm >= 450.0 or (td_g is not None and td_g >= 2.0):
+        td_quality = "Hard"
+    elif abs_fpm > f_pos:
+        td_quality = "Firm"
+    elif abs_fpm > f_sweet:
+        td_quality = "Firm" if wx["tier"] == 0 else "Positive"
+    elif wx["tier"] >= 1 and abs_fpm >= 150.0:
+        td_quality = "Positive"
+    elif abs_fpm < 120.0:
+        td_quality = "Smooth"
+    else:
+        td_quality = "Firm" if (wx["tier"] == 0 and abs_fpm >= 220.0) else "Smooth"
+
+    # --- 2. Approach Score (0..100) ---
+    app_det = ft.get("approach_detail") if isinstance(ft.get("approach_detail"), dict) else {}
+    app_entered = bool(ft.get("approach_gate_entered", False))
+    stab_1000 = ft.get("stabilized_1000ft")
+    gp_dev_flag = bool(ft.get("glidepath_deviation", False))
+    max_loc = app_det.get("max_loc_dev") if isinstance(app_det.get("max_loc_dev"), dict) else None
+    max_gs = app_det.get("max_gs_dev") if isinstance(app_det.get("max_gs_dev"), dict) else None
+    hi_sink = _safe_float_opt(app_det.get("highest_descent_fpm"))
+
+    app_score_val = 100.0
+    if unstab_forced:
+        app_score_val -= 38.0
+    elif stab_1000 is False:
+        app_score_val -= 24.0
+    elif gp_dev_flag:
+        app_score_val -= 8.0
+    if max_loc and _safe_float_opt(max_loc.get("dots")) is not None:
+        ld = float(max_loc["dots"])
+        if ld > 0.8:
+            app_score_val -= min(14.0, (ld - 0.8) * 10.0)
+    if max_gs and _safe_float_opt(max_gs.get("dots")) is not None:
+        gd = float(max_gs["dots"])
+        if gd > 0.8:
+            app_score_val -= min(14.0, (gd - 0.8) * 10.0)
+    if hi_sink is not None and hi_sink > 1150.0:
+        app_score_val -= min(12.0, (hi_sink - 1150.0) / 35.0)
+    app_score = round(max(0.0, min(100.0, app_score_val)))
+    app_grade, app_label = score_to_plus_grade(app_score)
+    if stab_1000 is False or unstab_forced:
+        app_status = "Unstabilized passing 1,000 ft"
+    elif gp_dev_flag:
+        app_status = "Minor glidepath drift below 1,000 ft"
+    elif app_entered:
+        app_status = "Stable from 1,000 ft"
+    else:
+        app_status = "Visual / short pattern"
+
+    # --- 3. Approach FPS Score (0..100) ---
+    lfps = landing_fps if isinstance(landing_fps, dict) else (ft.get("landing_fps") if isinstance(ft.get("landing_fps"), dict) else None)
+    fps_card = None
+    if lfps and lfps.get("approach_avg_fps") is not None:
+        avg_f = float(lfps["approach_avg_fps"])
+        min_f = float(lfps.get("approach_min_fps") or avg_f)
+        dips_s = float(lfps.get("dips_under_20_sec") or 0.0)
+        f_score = 100.0
+        if dips_s > 0.0:
+            f_score -= min(55.0, dips_s * 3.5)
+        if avg_f < 24.0:
+            f_score -= min(30.0, (24.0 - avg_f) * 3.0)
+        if min_f < 18.0:
+            f_score -= min(15.0, (18.0 - min_f) * 2.0)
+        f_score_i = round(max(0.0, min(100.0, f_score)))
+        fg, fl = score_to_plus_grade(f_score_i)
+        fps_card = {
+            **lfps,
+            "score": f_score_i,
+            "grade": fg,
+            "label": fl,
+        }
+
+    return {
+        "version": 1,
+        "runway_ident": rwy_ident,
+        "runway_length_m": round(rwy_len_m, 0) if rwy_len_m is not None else None,
+        "touchdown_zulu_str": ft.get("touchdown_zulu_str"),
+        "touchdown_weight_t": ft.get("touchdown_weight_t"),
+        "touchdown_oat_c": ft.get("touchdown_oat_c"),
+        "touchdown_wind": ft.get("touchdown_wind"),
+        "weather": {
+            "tier": wx["tier"],
+            "code": wx["code"],
+            "label": wx["label"],
+            "severity": wx["severity"],
+            "summary": wx["summary"],
+            "color": wx["color"],
+            "bonus_potential": wx["bonus_pts"],
+            "bonus_awarded": wx_bonus_awarded,
+        },
+        "landing_score": land_score,
+        "landing_grade": land_grade,
+        "landing_label": land_label,
+        "td_quality": td_quality,
+        "touchdown": {
+            "fpm": round(abs_fpm),
+            "fpm_signed": round(td_fpm, 1),
+            "g_force": round(td_g, 2) if td_g is not None else None,
+            "tdz_distance_m": round(tdz_m, 0) if tdz_m is not None else None,
+            "tdz_pct": round(tdz_pct, 1) if tdz_pct is not None else None,
+            "tdz_class": tdz_cls or None,
+            "centerline_offset_m": round(cl_m, 1) if cl_m is not None else None,
+            "centerline_signed_m": round(cl_signed, 2) if cl_signed is not None else None,
+            "centerline_side": cl_side or None,
+            "pitch_deg": round(td_pitch, 1) if td_pitch is not None else None,
+            "bank_deg": round(td_bank, 1) if td_bank is not None else None,
+            "ias_kt": round(td_ias, 0) if td_ias is not None else None,
+            "gs_kt": round(td_gs, 0) if td_gs is not None else None,
+            "alignment_deg": round(td_align, 1) if td_align is not None else None,
+            "flaps_pct": ft.get("touchdown_flaps_pct"),
+            "flaps_label": ft.get("touchdown_flaps_label"),
+            "bounce_count": bounces,
+            "bounce_max_agl_ft": bounce_max_ft,
+            "flare_duration_s": ft.get("flare_duration_s"),
+            "flare_distance_m": ft.get("flare_distance_m"),
+        },
+        "subscores": {
+            "touchdown_rate": s_td_rate,
+            "centreline": s_cl,
+            "g_force": s_g,
+            "pitch": s_pitch,
+            "touchdown_zone": s_tdz,
+            "alignment": s_align,
+            "bank": s_bank,
+            "bounces": s_bounces,
+        },
+        "rollout": {
+            "spoilers_deploy_delay_s": ft.get("spoilers_deploy_delay_s"),
+            "to_30kt_s": ft.get("rollout_to_30kt_s"),
+            "to_30kt_dist_m": ft.get("rollout_to_30kt_dist_m"),
+            "avg_decel_g": ft.get("rollout_avg_decel_g"),
+            "runway_remaining_at_30kt_m": ft.get("runway_remaining_at_30kt_m"),
+            "path": list(ft.get("rollout_path") or []),
+        },
+        "profile": list(ft.get("landing_profile") or []),
+        "approach": {
+            "score": app_score,
+            "grade": app_grade,
+            "label": app_label,
+            "status": app_status,
+            "stabilized_1000ft": stab_1000,
+            "unstabilized_reasons": list(ft.get("unstabilized_reasons") or []),
+            "ap_off_agl_ft": app_det.get("ap_off_agl_ft"),
+            "athr_off_agl_ft": app_det.get("athr_off_agl_ft"),
+            "approach_median_ias_kt": app_det.get("approach_median_ias_kt"),
+            "threshold_crossing_ft": app_det.get("threshold_crossing_ft"),
+            "threshold_crossing_ias_kt": app_det.get("threshold_crossing_ias_kt"),
+            "highest_descent_fpm": app_det.get("highest_descent_fpm"),
+            "highest_descent_alt_ft": app_det.get("highest_descent_alt_ft"),
+            "gate_1000ft": app_det.get("gate_1000ft"),
+            "gate_500ft": app_det.get("gate_500ft"),
+            "max_loc_dev": max_loc,
+            "max_gs_dev": max_gs,
+        },
+        "fps": fps_card,
+    }
+
+
 def extract_ofp_min_reserve_kg(ofp_dict: Optional[Dict[str, Any]]) -> Optional[float]:
     """Extracts legal minimum reserve (finres + altn) in kg from a SimBrief OFP snapshot if available."""
     if not isinstance(ofp_dict, dict):
@@ -154,7 +663,8 @@ def evaluate_leg_foqa(
     low_imc = bool(ft.get("final_low_ceiling_imc", False))
     precip_active = bool(ft.get("final_precip_active", False))
 
-    adverse_wx = bool(xwind_kt >= 15.0 or gust_kt >= 10.0 or precip_active)
+    wx_profile = classify_landing_weather(ft)
+    adverse_wx = bool(wx_profile["adverse"])
 
     # =========================================================================
     # PILLAR 1: AIRMANSHIP SCORE (0..100%, Weight 70%)
@@ -174,35 +684,36 @@ def evaluate_leg_foqa(
         if label and label not in flags:
             flags.append(label)
 
-    # 1A. Touchdown Vertical Speed & Peak G (Adverse-Weather Firm-Touchdown Aware)
+    # 1A. Touchdown Vertical Speed & Peak G (4-Tier Weather-Adaptive Positive-Touchdown Aware)
     # A landing may ONLY be labeled Firm when actual vertical speed is genuinely firm
-    # (abs(fpm) >= 240 fair / >= 290 adverse). Ground/runway-seam G spikes on soft (<220 fpm)
-    # touchdowns must NEVER falsely label a kiss landing as Firm or Hard.
-    sweet_max_fpm = 290.0 if adverse_wx else 240.0
+    # relative to live weather difficulty (240 CALM / 260 BREEZY / 300 GUSTY&WET / 345 SEVERE).
+    # Hard structural limits (450+ inspection, 550+ hard, 650+ collapse) are NEVER relaxed.
+    sweet_max_fpm = float(wx_profile["airmanship_sweet_max"])
+    firm_upper_fpm = max(360.0, float(wx_profile["fpm_positive_max"]))
 
     if abs_fpm is not None:
         if abs_fpm > 550.0 or (td_g is not None and td_g > 1.85 and abs_fpm >= 220.0):
             _deduct("HARD_LANDING", 35.0, "HARD LANDING", f"-{int(round(abs_fpm))} fpm" + (f" / {td_g:.2f}G" if td_g else ""))
-        elif abs_fpm > 360.0:
-            pts = 10.0 + ((abs_fpm - 360.0) / 190.0) * 18.0
+        elif abs_fpm > firm_upper_fpm:
+            pts = 10.0 + ((abs_fpm - firm_upper_fpm) / max(1.0, 550.0 - firm_upper_fpm)) * 18.0
             _deduct("FIRM_HARD_TD", pts, "HARD LANDING", f"-{int(round(abs_fpm))} fpm")
         elif td_g is not None and td_g > 1.75 and abs_fpm >= 220.0:
             g_pts = 6.0 + ((td_g - 1.75) / max(0.05, 1.85 - 1.75)) * 10.0
             _deduct("FIRM_G_LOAD", min(18.0, g_pts), "HARD LANDING", f"-{int(round(abs_fpm))} fpm / {td_g:.2f}G")
         elif abs_fpm >= sweet_max_fpm:
-            span = max(1.0, 360.0 - sweet_max_fpm)
-            pts = ((abs_fpm - sweet_max_fpm) / span) * 10.0
+            span = max(1.0, firm_upper_fpm - sweet_max_fpm)
+            pts = ((abs_fpm - sweet_max_fpm) / span) * (7.0 if wx_profile["tier"] >= 2 else 10.0)
             _deduct("FIRM_TD", pts, "FIRM LANDING", f"-{int(round(abs_fpm))} fpm")
         elif abs_fpm < 50.0 and tdz_class == "DEEP_LANDING":
             _deduct("SOFT_FLOAT", 3.0, "SOFT FLOAT", f"-{int(round(abs_fpm))} fpm deep")
 
     # 1B. Centerline Tracking (skipped cleanly when runway_geometry_available == False)
     if cl_m is not None:
-        cl_tol = 5.0 if xwind_kt >= 18.0 else 3.5
+        cl_tol = float(wx_profile["cl_tol_m"])
         if cl_m > 12.0:
             _deduct("OFF_CENTERLINE", 18.0, "OFF CENTERLINE", f"{cl_m:.1f}m offset")
         elif cl_m > cl_tol:
-            cl_pts = ((cl_m - cl_tol) / (12.0 - cl_tol)) * 12.0
+            cl_pts = ((cl_m - cl_tol) / max(1.0, 12.0 - cl_tol)) * 12.0
             _deduct("CENTERLINE_DRIFT", cl_pts, "CENTERLINE DRIFT", f"{cl_m:.1f}m offset")
 
     # 1C. Touchdown Zone Discipline (skipped cleanly when runway_geometry_available == False)
@@ -302,31 +813,27 @@ def evaluate_leg_foqa(
         has_structural_cap = True
     has_any_crit_structural = any(i.get("severity") == "critical" for i in _struct_incidents)
 
-    # 1G. Adverse Weather Airmanship Bonus (+3..+8 pts, ONLY from live final sensors & safe landing with valid TD telemetry)
+    # 1G. 4-Tier Weather Mastery Bonus (+2..+10 pts, ONLY from live final sensors & safe landing with zero structural alerts)
+    has_any_struct_inc = len(_struct_incidents) > 0
     safe_for_wx_bonus = bool(
         has_td_telemetry
         and not unstab_forced
         and not has_any_crit_structural
+        and not has_any_struct_inc
         and tdz_class != "LONG_LANDING"
         and not long_ga_missed
         and (td_fpm_f is not None and td_fpm_f > -420.0)
     )
     wx_bonus = 0.0
-    if safe_for_wx_bonus:
-        if xwind_kt > 22.0:
-            wx_bonus += 5.0
-        elif xwind_kt >= 15.0:
-            wx_bonus += 3.0
-        if gust_kt >= 10.0:
-            wx_bonus += 2.0
-        if tailwind_kt >= 7.0:
-            wx_bonus += 2.0
-        if (min_vis_m is not None and min_vis_m < 1800.0) or low_imc:
-            wx_bonus += 3.0
-        wx_bonus = round(min(8.0, max(0.0, wx_bonus)), 1)
-        if wx_bonus > 0.0:
-            bonuses.append({"code": "ADVERSE_WX_BONUS", "points": wx_bonus, "label": f"ADVERSE WX +{int(round(wx_bonus))}"})
-            air_score += wx_bonus
+    if safe_for_wx_bonus and float(wx_profile["bonus_pts"]) > 0.0:
+        wx_bonus = round(float(wx_profile["bonus_pts"]), 1)
+        bonuses.append({
+            "code": "ADVERSE_WX_BONUS",
+            "points": wx_bonus,
+            "label": f"{wx_profile['label']} +{int(round(wx_bonus))}",
+            "detail": wx_profile["summary"],
+        })
+        air_score += wx_bonus
 
     # Mini-Batch 17B Zero-Telemetry Guard: NEVER default Airmanship to 100% when touchdown telemetry is missing!
     airmanship_score = round(max(0.0, min(100.0, air_score)), 1) if has_td_telemetry else None
@@ -368,10 +875,11 @@ def evaluate_leg_foqa(
         att_score -= min(20.0, (abs(min_pitch_down) - 8.0) * 3.0)
     att_score = max(0.0, min(100.0, att_score))
 
-    # 2C. Touchdown & Rollout Braking Comfort (30% of Cabin Comfort)
+    # 2C. Touchdown & Rollout Braking Comfort (30% of Cabin Comfort, Weather-Tier Aware)
     td_brk_score = 100.0
-    if abs_fpm is not None and abs_fpm > 220.0:
-        td_brk_score -= min(45.0, ((abs_fpm - 220.0) / 330.0) * 45.0)
+    cabin_fpm_start = float(wx_profile["cabin_fpm_start"])
+    if abs_fpm is not None and abs_fpm > cabin_fpm_start:
+        td_brk_score -= min(45.0, ((abs_fpm - cabin_fpm_start) / max(100.0, 550.0 - cabin_fpm_start)) * 45.0)
     max_brk_g = float(ft.get("max_braking_decel_g") or 0.0)
     if max_brk_g > 0.36:
         td_brk_score -= 10.0 + min(30.0, ((max_brk_g - 0.36) / 0.20) * 30.0)
@@ -384,7 +892,7 @@ def evaluate_leg_foqa(
         1,
     )
 
-    is_firm_touchdown = bool(abs_fpm is not None and abs_fpm >= 240.0)
+    is_firm_touchdown = bool(abs_fpm is not None and abs_fpm >= sweet_max_fpm)
     if att_score < 80.0:
         cabin_descriptor = "Rough Maneuvering"
     elif otp_score < 78.0:
@@ -453,6 +961,13 @@ def evaluate_leg_foqa(
     debrief_bundle = generate_foqa_debrief(debrief_input)
     _ts_inc = next((i for i in debrief_bundle["incidents"] if i.get("code") == "TAIL_STRIKE"), None)
     _ws_inc = next((i for i in debrief_bundle["incidents"] if i.get("code") == "WINGTIP_POD_SCRAPE"), None)
+    landing_report = evaluate_landing_report(
+        ft,
+        landing_fps=ft.get("landing_fps"),
+        structural_incidents=debrief_bundle["incidents"],
+        aircraft_icao=eff_ac_icao,
+        aircraft_title=eff_ac_title,
+    ) if has_td_telemetry else None
 
     return {
         "leg_score": leg_score,
@@ -463,6 +978,16 @@ def evaluate_leg_foqa(
         "telemetry_incomplete": bool(not has_td_telemetry),
         "diverted": bool(diverted),
         "weather_bonus": wx_bonus,
+        "weather_tier": {
+            "tier": wx_profile["tier"],
+            "code": wx_profile["code"],
+            "label": wx_profile["label"],
+            "severity": wx_profile["severity"],
+            "summary": wx_profile["summary"],
+            "color": wx_profile["color"],
+            "bonus_awarded": wx_bonus,
+        },
+        "landing_report": landing_report,
         "weather_tags": weather_tags,
         "adverse_weather_applied": adverse_wx,
         "notable_tags": notable_tags,

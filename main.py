@@ -9520,6 +9520,46 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
+    def add_hangar_custom_aircraft(self, payload):
+        """Adds or updates a user-defined custom aircraft in My Hangar (manual or SimBrief fallback)."""
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            data = json.loads(payload) if isinstance(payload, str) else (payload or {})
+            state = hangar_scanner.add_custom_hangar_aircraft(data)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def remove_hangar_custom_aircraft(self, aircraft_id):
+        """Deletes a user-defined custom aircraft from My Hangar."""
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.remove_custom_hangar_aircraft(aircraft_id)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def import_simbrief_airframe_to_hangar(self, airframe_id):
+        """Creates an active Hangar aircraft directly from a synced SimBrief Saved Airframe."""
+        try:
+            if IS_LITE:
+                return json.dumps({"status": "locked", "is_lite": True, "message": "My Hangar customization is only available in SceneryX Pro."})
+            state = hangar_scanner.import_simbrief_airframe_to_hangar(airframe_id)
+            state["is_lite"] = IS_LITE
+            out = json.dumps(state, ensure_ascii=False)
+            Api._invalidate_hangar_caches(state, out)
+            return out
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     def get_synced_simbrief_airframes(self):
         """Returns locally cached personal SimBrief Saved Airframes."""
         try:

@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import html as _html
 import json
+import math
 import os
 import re
 import shutil
@@ -229,6 +230,475 @@ def _build_flat_matte_settings_html(session_info: Dict[str, Any]) -> Tuple[str, 
     return block, len(cards_html)
 
 
+def _la_grade_color(grade: str, score: Any) -> str:
+    g = str(grade or "").upper()
+    try:
+        s = float(score)
+    except Exception:
+        s = -1.0
+    if g in ("A+", "S", "A") or s >= 90.0:
+        return "#10B981"
+    if g in ("B+", "B") or s >= 80.0:
+        return "#38BDF8"
+    if g in ("C+", "C") or s >= 68.0:
+        return "#F59E0B"
+    return "#EF4444"
+
+
+def _la_bar_color(val: Any) -> str:
+    try:
+        v = float(val)
+    except Exception:
+        return "#475569"
+    if v >= 90.0:
+        return "#10B981"
+    if v >= 75.0:
+        return "#38BDF8"
+    if v >= 55.0:
+        return "#F59E0B"
+    return "#EF4444"
+
+
+def _build_html_landing_profile_svg(profile: List[Dict[str, Any]]) -> str:
+    pts = [p for p in (profile or []) if isinstance(p, dict) and p.get("t") is not None]
+    W, H = 480, 138
+    padL, padR, padT, padB = 36, 12, 16, 22
+    plotW, plotH = W - padL - padR, H - padT - padB
+    if len(pts) < 3:
+        return '<div class="la-empty">Touchdown profile curve unavailable</div>'
+    t_min, t_max = -75.0, 15.0
+
+    def x_of(t: float) -> float:
+        cl = max(t_min, min(t_max, float(t)))
+        return padL + ((cl - t_min) / (t_max - t_min)) * plotW
+
+    max_ra = max([1000.0] + [max(0.0, float(p.get("ra") or 0.0)) for p in pts])
+    max_vs = max([1000.0] + [abs(min(0.0, float(p.get("vs") or 0.0))) for p in pts])
+    y_max = math.ceil(max(max_ra, max_vs) / 250.0) * 250.0
+
+    def y_of(v: float) -> float:
+        cl = max(0.0, min(y_max, float(v)))
+        return padT + plotH - (cl / y_max) * plotH
+
+    ra_line = " ".join(f"{x_of(p['t']):.1f},{y_of(max(0.0, float(p.get('ra') or 0.0))):.1f}" for p in pts)
+    vs_line = " ".join(f"{x_of(p['t']):.1f},{y_of(abs(min(0.0, float(p.get('vs') or 0.0)))):.1f}" for p in pts)
+    td_x = x_of(0.0)
+
+    grid_parts = []
+    for frac in (0.0, 0.25, 0.5, 0.75, 1.0):
+        v = int(round(y_max * frac))
+        y = y_of(v)
+        grid_parts.append(
+            f'<line x1="{padL}" y1="{y:.1f}" x2="{W - padR}" y2="{y:.1f}" stroke="#1E293B" stroke-width="1"/>'
+            f'<text x="{padL - 5}" y="{y + 3:.1f}" text-anchor="end" fill="#64748B" font-size="9" font-family="Consolas,monospace">{v}</text>'
+        )
+    x_parts = []
+    for t in (-75, -60, -45, -30, -15, 0, 15):
+        x = x_of(t)
+        lbl = f"+{t}s" if t > 0 else f"{t}s"
+        col = "#F59E0B" if t == 0 else "#64748B"
+        fw = "700" if t == 0 else "500"
+        x_parts.append(f'<text x="{x:.1f}" y="{H - 6}" text-anchor="middle" fill="{col}" font-size="9" font-weight="{fw}" font-family="Consolas,monospace">{lbl}</text>')
+
+    return (
+        '<div class="la-svg-box">'
+        '<div class="la-svg-legend">'
+        '<span><i style="background:#CBD5E1;"></i>Radio height (ft)</span>'
+        '<span><i style="background:#38BDF8;"></i>Descent rate (fpm)</span>'
+        '</div>'
+        f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block;">'
+        + "".join(grid_parts)
+        + f'<line x1="{td_x:.1f}" y1="{padT}" x2="{td_x:.1f}" y2="{padT + plotH}" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="3,3"/>'
+        + f'<text x="{td_x + 4:.1f}" y="{padT + 9}" fill="#F59E0B" font-size="9" font-weight="700" font-family="Consolas,monospace">Touchdown</text>'
+        + f'<polyline fill="none" stroke="#CBD5E1" stroke-width="1.6" points="{ra_line}"/>'
+        + f'<polyline fill="none" stroke="#38BDF8" stroke-width="1.7" points="{vs_line}"/>'
+        + "".join(x_parts)
+        + '</svg></div>'
+    )
+
+
+def _smooth_html_rollout_points(raw_pts: List[Any]) -> List[Tuple[float, float]]:
+    clean = [
+        (float(p[0]), float(p[1]))
+        for p in (raw_pts or [])
+        if isinstance(p, (list, tuple)) and len(p) >= 2
+    ]
+    if len(clean) <= 2:
+        return clean
+    mono = [clean[0]]
+    for pt in clean[1:]:
+        if pt[0] >= mono[-1][0] - 1.0:
+            mono.append(pt)
+    if len(mono) <= 2:
+        return mono
+    # Median-of-5 despiker
+    despiked: List[Tuple[float, float]] = []
+    for i, pt in enumerate(mono):
+        if i == 0 or i == len(mono) - 1:
+            despiked.append(pt)
+        else:
+            win = sorted(mono[k][1] for k in range(max(0, i - 2), min(len(mono), i + 3)))
+            despiked.append((pt[0], win[len(win) // 2]))
+    # 3-pass binomial smoothing
+    sm = list(despiked)
+    for _ in range(3):
+        nxt = list(sm)
+        for i in range(1, len(sm) - 1):
+            nxt[i] = (sm[i][0], 0.25 * sm[i - 1][1] + 0.50 * sm[i][1] + 0.25 * sm[i + 1][1])
+        sm = nxt
+    a_start, a_end = sm[0][0], sm[-1][0]
+    span = a_end - a_start
+    if span <= 20.0 or len(sm) <= 6:
+        return sm
+    target_n = max(6, min(12, int(round(span / 140.0)) + 2))
+    sampled = [sm[0]]
+    cur = 0
+    for j in range(1, target_n - 1):
+        t_a = a_start + (j / (target_n - 1)) * span
+        while cur < len(sm) - 2 and sm[cur + 1][0] < t_a:
+            cur += 1
+        p0, p1 = sm[cur], sm[min(len(sm) - 1, cur + 1)]
+        frac = max(0.0, min(1.0, (t_a - p0[0]) / max(0.01, p1[0] - p0[0])))
+        sampled.append((t_a, p0[1] + frac * (p1[1] - p0[1])))
+    sampled.append(sm[-1])
+    return sampled
+
+
+def _build_html_runway_svg(lr: Dict[str, Any]) -> str:
+    td = lr.get("touchdown") or {}
+    ro = lr.get("rollout") or {}
+    rwy_len = float(lr.get("runway_length_m") or 3000.0)
+    if rwy_len <= 200.0:
+        rwy_len = 3000.0
+    rwy_ident = str(lr.get("runway_ident") or "RWY")
+    tdz_m = td.get("tdz_distance_m")
+    cl_signed = td.get("centerline_signed_m")
+    if cl_signed is None and td.get("centerline_offset_m") is not None:
+        cl_signed = -float(td["centerline_offset_m"]) if td.get("centerline_side") == "L" else float(td["centerline_offset_m"])
+    cl_signed = float(cl_signed or 0.0)
+
+    W, H = 460, 94
+    rX, rY, rW, rH = 12.0, 16.0, W - 24.0, 50.0
+    midY = rY + rH / 2.0
+
+    def x_of_m(m: float) -> float:
+        return rX + (max(-50.0, min(rwy_len, float(m))) / rwy_len) * rW
+
+    def y_of_c(c: float) -> float:
+        return midY + (max(-22.5, min(22.5, float(c))) / 22.5) * (rH * 0.44)
+
+    piano = "".join(
+        f'<rect x="{rX + 4:.1f}" y="{rY + 4 + i * 7.2:.1f}" width="10" height="3.0" fill="#CBD5E1"/>'
+        for i in range(6)
+    )
+    tdz_s = x_of_m(150.0)
+    tdz_e = x_of_m(min(900.0, rwy_len * 0.30))
+
+    sm_pts = _smooth_html_rollout_points(ro.get("path") or [])
+    poly_html = ""
+    end_html = ""
+    if len(sm_pts) >= 2:
+        xy = [(x_of_m(p[0]), y_of_c(p[1])) for p in sm_pts]
+        if len(xy) == 2:
+            d_str = f"M {xy[0][0]:.1f},{xy[0][1]:.1f} L {xy[1][0]:.1f},{xy[1][1]:.1f}"
+        else:
+            segs = [f"M {xy[0][0]:.1f},{xy[0][1]:.1f}"]
+            for i in range(1, len(xy) - 1):
+                mx = (xy[i][0] + xy[i + 1][0]) * 0.5
+                my = (xy[i][1] + xy[i + 1][1]) * 0.5
+                segs.append(f"Q {xy[i][0]:.1f},{xy[i][1]:.1f} {mx:.1f},{my:.1f}")
+            segs.append(f"L {xy[-1][0]:.1f},{xy[-1][1]:.1f}")
+            d_str = " ".join(segs)
+        poly_html = f'<path fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="{d_str}"/>'
+        ex, ey = xy[-1][0], xy[-1][1]
+        end_html = (
+            f'<circle cx="{ex:.1f}" cy="{ey:.1f}" r="3.5" fill="#10B981"/>'
+            f'<text x="{ex:.1f}" y="{H - 4}" text-anchor="middle" fill="#10B981" font-size="9.5" font-weight="700" font-family="Consolas,monospace">30 kt</text>'
+        )
+
+    td_html = ""
+    if tdz_m is not None:
+        tx, ty = x_of_m(float(tdz_m)), y_of_c(cl_signed)
+        side_s = f" {td.get('centerline_side')}" if td.get("centerline_side") not in (None, "", "C") else ""
+        cl_txt = f" | {float(td['centerline_offset_m']):.1f} m{side_s}" if td.get("centerline_offset_m") is not None else ""
+        lbl_x = max(rX + 6.0, min(W - 150.0, tx - 18.0))
+        td_html = (
+            f'<circle cx="{tx:.1f}" cy="{ty:.1f}" r="4.4" fill="#F59E0B" stroke="#0B1120" stroke-width="1.2"/>'
+            f'<text x="{lbl_x:.1f}" y="{H - 4}" fill="#F59E0B" font-size="9.5" font-weight="700" font-family="Consolas,monospace">Touchdown {int(round(float(tdz_m)))} m{_esc(cl_txt)}</text>'
+        )
+
+    return (
+        '<div class="la-svg-box">'
+        '<div class="la-svg-legend" style="justify-content:space-between;">'
+        '<span style="color:#38BDF8;font-weight:700;">Touchdown zone</span>'
+        f'<span>{_esc(rwy_ident)} | {int(round(rwy_len)):,} m</span>'
+        '</div>'
+        f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block;">'
+        f'<rect x="{rX:.1f}" y="{rY:.1f}" width="{rW:.1f}" height="{rH:.1f}" rx="2" fill="#1E293B" stroke="#334155" stroke-width="1"/>'
+        + piano
+        + f'<line x1="{rX + 18:.1f}" y1="{midY:.1f}" x2="{rX + rW - 6:.1f}" y2="{midY:.1f}" stroke="#64748B" stroke-width="1.2" stroke-dasharray="6,5"/>'
+        + f'<rect x="{tdz_s:.1f}" y="{rY + 2:.1f}" width="{max(12.0, tdz_e - tdz_s):.1f}" height="{rH - 4:.1f}" fill="none" stroke="#38BDF8" stroke-width="1" stroke-dasharray="3,2"/>'
+        + poly_html + end_html + td_html
+        + '</svg></div>'
+    )
+
+
+def _build_html_fps_sparkline_svg(fps_obj: Optional[Dict[str, Any]]) -> str:
+    pts = [
+        p for p in ((fps_obj or {}).get("series") or [])
+        if isinstance(p, dict) and p.get("t") is not None and p.get("fps") is not None
+    ]
+    W, H = 230, 100
+    padL, padR, padT, padB = 26, 8, 10, 18
+    plotW, plotH = W - padL - padR, H - padT - padB
+    if len(pts) < 3:
+        return '<div class="la-empty" style="height:90px;">No landing FPS window</div>'
+    max_f = max(40.0, math.ceil(max(float(p["fps"]) for p in pts) / 10.0) * 10.0)
+
+    def x_of(t: float) -> float:
+        return padL + ((max(-150.0, min(50.0, float(t))) + 150.0) / 200.0) * plotW
+
+    def y_of(f: float) -> float:
+        return padT + plotH - (max(0.0, min(max_f, float(f))) / max_f) * plotH
+
+    line_s = " ".join(f"{x_of(p['t']):.1f},{y_of(p['fps']):.1f}" for p in pts)
+    td_x = x_of(0.0)
+    avg_y = y_of(float(fps_obj["whole_flight_fps"])) if (fps_obj and fps_obj.get("whole_flight_fps")) else None
+    grid_h = "".join(
+        f'<line x1="{padL}" y1="{y_of(v):.1f}" x2="{W - padR}" y2="{y_of(v):.1f}" stroke="{"#334155" if v == 20 else "#1E293B"}" stroke-width="1"/>'
+        f'<text x="{padL - 4}" y="{y_of(v) + 3:.1f}" text-anchor="end" fill="#64748B" font-size="8.5" font-family="Consolas,monospace">{int(v)}</text>'
+        for v in (0, 20, max_f)
+    )
+    x_h = "".join(
+        f'<text x="{x_of(t):.1f}" y="{H - 4}" text-anchor="middle" fill="{"#F59E0B" if t == 0 else "#64748B"}" font-size="8" font-family="Consolas,monospace">{f"+{t}s" if t > 0 else f"{t}s"}</text>'
+        for t in (-150, -100, -50, 0, 50)
+    )
+    avg_line = f'<line x1="{padL}" y1="{avg_y:.1f}" x2="{W - padR}" y2="{avg_y:.1f}" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3,3"/>' if avg_y is not None else ""
+    return (
+        f'<svg viewBox="0 0 {W} {H}" style="width:100%;height:auto;display:block;">'
+        + grid_h + avg_line
+        + f'<line x1="{td_x:.1f}" y1="{padT}" x2="{td_x:.1f}" y2="{padT + plotH}" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="3,2"/>'
+        + f'<polyline fill="none" stroke="#38BDF8" stroke-width="1.6" points="{line_s}"/>'
+        + x_h + '</svg>'
+    )
+
+
+def _build_html_landing_tab_section(lr: Dict[str, Any], arr_icao: str) -> str:
+    """Renders the Solid Flat Matte LANDING & APPROACH tab pane inside standalone HTML reports."""
+    td = lr.get("touchdown") or {}
+    sub = lr.get("subscores") or {}
+    ro = lr.get("rollout") or {}
+    app = lr.get("approach") or {}
+    wx = lr.get("weather") or {}
+    fps = lr.get("fps")
+    tw = lr.get("touchdown_wind")
+
+    rwy_hdr = f"{arr_icao} {lr.get('runway_ident') or ''}".strip() or "LANDING"
+    rwy_len_s = f"{int(round(float(lr['runway_length_m']))):,} m" if lr.get("runway_length_m") else ""
+    wind_top = f"{int(round(float(tw['dir_deg']))):03d}\u00B0/{int(round(float(tw['speed_kt'])))} kt" if (isinstance(tw, dict) and tw.get("dir_deg") is not None and tw.get("speed_kt") is not None) else "-"
+    oat_s = f"{int(round(float(lr['touchdown_oat_c'])))} \u00B0C" if lr.get("touchdown_oat_c") is not None else "-"
+    wt_s = f"{float(lr['touchdown_weight_t']):.1f} t" if lr.get("touchdown_weight_t") is not None else "-"
+    zulu_s = str(lr.get("touchdown_zulu_str") or "-")
+
+    wx_col = str(wx.get("color") or "#94A3B8")
+    wx_bonus = float(wx.get("bonus_awarded") or 0.0)
+    wx_bonus_txt = f" +{int(round(wx_bonus))} PTS" if wx_bonus > 0 else ""
+
+    land_col = _la_grade_color(lr.get("landing_grade"), lr.get("landing_score"))
+    app_col = _la_grade_color(app.get("grade"), app.get("score"))
+    fps_col = _la_grade_color(fps.get("grade"), fps.get("score")) if isinstance(fps, dict) else "#64748B"
+
+    td_sum = f"{td.get('fpm', '-')} fpm ({str(lr.get('td_quality') or '').lower()})"
+    if td.get("g_force") is not None:
+        td_sum += f" | {float(td['g_force']):.2f} g"
+    if lr.get("runway_ident"):
+        td_sum += f" | {rwy_hdr}"
+
+    fps_sub = (
+        f"{fps.get('approach_avg_fps')} fps avg | {int(round(float(fps.get('dips_under_20_sec') or 0)))} s dips"
+        + (f" | Flight {fps.get('whole_flight_fps')} fps" if fps.get("whole_flight_fps") else "")
+    ) if isinstance(fps, dict) else "FPS window not captured"
+
+    sub_rows = [
+        ("Touchdown rate", sub.get("touchdown_rate")),
+        ("Touchdown zone", sub.get("touchdown_zone")),
+        ("Centreline", sub.get("centreline")),
+        ("Alignment", sub.get("alignment")),
+        ("G-force", sub.get("g_force")),
+        ("Bank", sub.get("bank")),
+        ("Pitch", sub.get("pitch")),
+        ("Bounces", sub.get("bounces")),
+    ]
+    sub_html = "".join(
+        f'<div class="la-sub-row"><span class="la-sub-lbl">{_esc(lbl)}</span>'
+        f'<div class="la-bar-track"><div class="la-bar-fill" style="width:{int(round(float(v))) if v is not None else 0}%;background:{_la_bar_color(v)};"></div></div>'
+        f'<span class="la-sub-val">{int(round(float(v))) if v is not None else "-"}</span></div>'
+        for lbl, v in sub_rows
+    )
+    wx_bar_html = (
+        f'<div class="la-wx-banner"><span style="color:{wx_col};font-weight:800;">WEATHER MASTERY BONUS ({_esc(wx.get("label") or "")})</span>'
+        f'<span style="color:#10B981;font-weight:800;">+{int(round(wx_bonus))} pts ({_esc(wx.get("summary") or "")})</span></div>'
+    ) if wx_bonus > 0 else ""
+
+    wind_det_parts = []
+    if isinstance(tw, dict):
+        if tw.get("dir_deg") is not None and tw.get("speed_kt") is not None:
+            wind_det_parts.append(f"{int(round(float(tw['dir_deg']))):03d}\u00B0/{int(round(float(tw['speed_kt'])))} kt")
+        if tw.get("headwind_kt") is not None:
+            hw = int(round(float(tw["headwind_kt"])))
+            wind_det_parts.append(f"{hw} kt HW" if hw >= 0 else f"{abs(hw)} kt TW")
+        if tw.get("crosswind_kt") is not None and float(tw["crosswind_kt"]) >= 0.5:
+            side_w = " from L" if tw.get("crosswind_side") == "L" else (" from R" if tw.get("crosswind_side") == "R" else "")
+            wind_det_parts.append(f"{int(round(float(tw['crosswind_kt'])))} kt XW{side_w}")
+    wind_det_s = " | ".join(wind_det_parts) if wind_det_parts else "-"
+
+    align_v = td.get("alignment_deg")
+    align_s = (f"{abs(float(align_v)):.1f}\u00B0 {'right' if float(align_v) > 0.1 else ('left' if float(align_v) < -0.1 else 'aligned')}") if align_v is not None else "-"
+    spd_s = f"{int(round(float(td['ias_kt'])))} kt IAS" + (f" / {int(round(float(td['gs_kt'])))} kt GS" if td.get("gs_kt") is not None else "") if td.get("ias_kt") is not None else "-"
+    bnc_cnt = int(td.get("bounce_count") or 0)
+    bnc_s = f"{bnc_cnt}" + (f", max {float(td['bounce_max_agl_ft']):.1f} ft" if (bnc_cnt > 0 and td.get("bounce_max_agl_ft") is not None) else "")
+    flr_s = f"{float(td['flare_duration_s']):.1f} s" + (f" / {int(round(float(td['flare_distance_m'])))} m" if td.get("flare_distance_m") is not None else "") if td.get("flare_duration_s") is not None else "-"
+    spoil_s = f"{float(ro['spoilers_deploy_delay_s']):.1f} s after TD" if ro.get("spoilers_deploy_delay_s") is not None else "-"
+    ro30_s = (
+        f"{int(round(float(ro['to_30kt_s'])))} s"
+        + (f" / {int(round(float(ro['to_30kt_dist_m'])))} m" if ro.get("to_30kt_dist_m") is not None else "")
+        + (f" ({float(ro['avg_decel_g']):.2f} g)" if ro.get("avg_decel_g") is not None else "")
+    ) if ro.get("to_30kt_s") is not None else "-"
+    rwy_rem_s = f"{int(round(float(ro['runway_remaining_at_30kt_m']))):,} m" if ro.get("runway_remaining_at_30kt_m") is not None else "-"
+
+    def _fmt_gate(g: Any) -> str:
+        if not isinstance(g, dict):
+            return "-"
+        bits = []
+        if g.get("ias_kt") is not None:
+            bits.append(f"{int(round(float(g['ias_kt'])))} kt")
+        if g.get("vs_fpm") is not None:
+            bits.append(f"{int(round(float(g['vs_fpm'])))} fpm")
+        bits.append("gear down" if g.get("gear_down") else "GEAR UP")
+        if g.get("flaps_label"):
+            bits.append(str(g["flaps_label"]))
+        if g.get("gp_deg") is not None:
+            bits.append(f"{float(g['gp_deg']):.1f}\u00B0 path")
+        return ", ".join(bits)
+
+    def _fmt_dev(d: Any) -> str:
+        if not isinstance(d, dict) or d.get("dots") is None:
+            return "-"
+        dist = f" at {float(d['dist_nm']):.1f} NM" if d.get("dist_nm") is not None else ""
+        src = " (geom)" if d.get("source") == "GEOM" else ""
+        return f"{float(d['dots']):.1f} dots {d.get('side') or ''}{dist}{src}"
+
+    ap_s = ("Autoland (0 ft)" if float(app["ap_off_agl_ft"]) <= 0 else f"at {int(round(float(app['ap_off_agl_ft'])))} ft") if app.get("ap_off_agl_ft") is not None else "N/A"
+    athr_s = ("At touchdown" if float(app["athr_off_agl_ft"]) <= 0 else f"at {int(round(float(app['athr_off_agl_ft'])))} ft") if app.get("athr_off_agl_ft") is not None else "N/A"
+    med_s = f"{int(round(float(app['approach_median_ias_kt'])))} kt (500-100 ft)" if app.get("approach_median_ias_kt") is not None else "-"
+    thr_s = f"{int(round(float(app['threshold_crossing_ft'])))} ft" + (f" at {int(round(float(app['threshold_crossing_ias_kt'])))} kt" if app.get("threshold_crossing_ias_kt") is not None else "") if app.get("threshold_crossing_ft") is not None else "-"
+    hi_s = f"{int(round(float(app['highest_descent_fpm'])))} fpm" + (f" at {int(round(float(app['highest_descent_alt_ft'])))} ft" if app.get("highest_descent_alt_ft") is not None else "") if app.get("highest_descent_fpm") is not None else "-"
+    side_k = f" {td.get('centerline_side')}" if td.get("centerline_side") not in (None, "", "C") else ""
+
+    return f"""
+        <div class="la-wrap">
+            <div class="la-top-bar">
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                    <span style="font-family:Consolas,monospace;font-size:22px;font-weight:900;color:#F8FAFC;">{_esc(rwy_hdr)}</span>
+                    {f'<span style="font-family:Consolas,monospace;font-size:12px;font-weight:700;color:#94A3B8;">{_esc(rwy_len_s)}</span>' if rwy_len_s else ''}
+                    <span class="la-wx-pill" style="border-color:{wx_col};color:{wx_col};" title="{_esc(wx.get('summary') or '')}">{_esc(wx.get('label') or 'CALM')}{_esc(wx_bonus_txt)}</span>
+                </div>
+                <div class="la-top-metrics">
+                    <div><b>{_esc(zulu_s)}</b><span>Touchdown</span></div>
+                    <div><b>{_esc(wt_s)}</b><span>Landing weight</span></div>
+                    <div><b>{_esc(wind_top)}</b><span>Wind</span></div>
+                    <div><b>{_esc(oat_s)}</b><span>OAT</span></div>
+                </div>
+            </div>
+            <div class="la-score-grid">
+                <div class="la-score-card">
+                    <span class="la-grade-big" style="color:{land_col};">{_esc(lr.get('landing_grade') or '-')}</span>
+                    <div><div class="la-cap">LANDING</div><div class="la-score-title">{_esc(lr.get('landing_label') or '')} <span>{lr.get('landing_score', '-')}/100</span></div><div class="la-score-sub">{_esc(td_sum)}</div></div>
+                </div>
+                <div class="la-score-card">
+                    <span class="la-grade-big" style="color:{app_col};">{_esc(app.get('grade') or '-')}</span>
+                    <div><div class="la-cap">APPROACH</div><div class="la-score-title">{_esc(app.get('label') or '')} <span>{app.get('score', '-')}/100</span></div><div class="la-score-sub">{_esc(app.get('status') or '')}</div></div>
+                </div>
+                <div class="la-score-card">
+                    <span class="la-grade-big" style="color:{fps_col};">{_esc(fps.get('grade') if isinstance(fps, dict) else '-')}</span>
+                    <div><div class="la-cap">FRAME RATE ON APPROACH</div><div class="la-score-title">{_esc(fps.get('label') if isinstance(fps, dict) else 'No Data')} <span>{f"{fps.get('score')}/100" if isinstance(fps, dict) else ''}</span></div><div class="la-score-sub">{_esc(fps_sub)}</div></div>
+                </div>
+            </div>
+            <div class="la-main-grid">
+                <div class="la-panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center;"><span class="la-cap">TOUCHDOWN &amp; FLARE</span><span style="font-family:Consolas,monospace;font-size:11px;font-weight:700;color:{land_col};">{_esc(lr.get('td_quality') or '')}</span></div>
+                    <div class="la-kpi-row">
+                        <div class="la-kpi"><b>{td.get('fpm', '-')} <small>fpm</small></b><span>{_esc(lr.get('td_quality') or 'Rate')}</span></div>
+                        <div class="la-kpi"><b>{f"{float(td['g_force']):.2f}" if td.get('g_force') is not None else '-'} <small>g</small></b><span>Peak G</span></div>
+                        <div class="la-kpi"><b>{int(round(float(td['tdz_distance_m']))) if td.get('tdz_distance_m') is not None else '-'} <small>m</small></b><span>Past threshold</span></div>
+                        <div class="la-kpi"><b>{f"{float(td['centerline_offset_m']):.1f}" if td.get('centerline_offset_m') is not None else '-'} <small>m{_esc(side_k)}</small></b><span>From axis</span></div>
+                    </div>
+                    {_build_html_landing_profile_svg(lr.get("profile") or [])}
+                    <div class="la-sub-grid">{sub_html}</div>
+                    {wx_bar_html}
+                </div>
+                <div class="la-panel">
+                    <span class="la-cap">ON THE RUNWAY</span>
+                    {_build_html_runway_svg(lr)}
+                    <div class="la-detail-cols">
+                        <div class="la-kv-col">
+                            <div class="la-cap">TOUCHDOWN</div>
+                            <div class="la-kv"><span>Pitch</span><b>{f"{float(td['pitch_deg']):.1f}\u00B0" if td.get('pitch_deg') is not None else '-'}</b></div>
+                            <div class="la-kv"><span>Bank</span><b>{f"{abs(float(td['bank_deg'])):.1f}\u00B0" if td.get('bank_deg') is not None else '-'}</b></div>
+                            <div class="la-kv"><span>Speed</span><b>{_esc(spd_s)}</b></div>
+                            <div class="la-kv"><span>Wind</span><b>{_esc(wind_det_s)}</b></div>
+                            <div class="la-kv"><span>Flaps</span><b>{_esc(td.get('flaps_label') or (f"{int(round(float(td['flaps_pct'])))}%" if td.get('flaps_pct') is not None else '-'))}</b></div>
+                            <div class="la-kv"><span>Bounces</span><b>{_esc(bnc_s)}</b></div>
+                            <div class="la-kv"><span>Flare (50 ft)</span><b>{_esc(flr_s)}</b></div>
+                        </div>
+                        <div class="la-kv-col">
+                            <div class="la-cap">RUNWAY &amp; ROLLOUT</div>
+                            <div class="la-kv"><span>Runway</span><b>{_esc(rwy_hdr)}{f", {_esc(rwy_len_s)}" if rwy_len_s else ''}</b></div>
+                            <div class="la-kv"><span>Alignment</span><b>{_esc(align_s)}</b></div>
+                            <div class="la-kv"><span>Ground spoilers</span><b>{_esc(spoil_s)}</b></div>
+                            <div class="la-kv"><span>Rollout to 30 kt</span><b>{_esc(ro30_s)}</b></div>
+                            <div class="la-kv"><span>Runway left (30 kt)</span><b>{_esc(rwy_rem_s)}</b></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="la-bottom-grid">
+                <div class="la-panel">
+                    <div style="display:flex;justify-content:space-between;align-items:center;"><span class="la-cap" style="color:{app_col};">APPROACH | {_esc(app.get('label') or '')} {app.get('score', '-')}/100</span><span style="font-size:11px;color:#94A3B8;font-family:Consolas,monospace;">{_esc(app.get('status') or '')}</span></div>
+                    <div class="la-detail-cols">
+                        <div class="la-kv-col">
+                            <div class="la-kv"><span>Autopilot off</span><b>{_esc(ap_s)}</b></div>
+                            <div class="la-kv"><span>Autothrust off</span><b>{_esc(athr_s)}</b></div>
+                            <div class="la-kv"><span>Approach speed</span><b>{_esc(med_s)}</b></div>
+                            <div class="la-kv"><span>Over threshold</span><b>{_esc(thr_s)}</b></div>
+                            <div class="la-kv"><span>Max descent</span><b>{_esc(hi_s)}</b></div>
+                        </div>
+                        <div class="la-kv-col">
+                            <div class="la-kv"><span>At 1,000 ft</span><b>{_esc(_fmt_gate(app.get('gate_1000ft')))}</b></div>
+                            <div class="la-kv"><span>At 500 ft</span><b>{_esc(_fmt_gate(app.get('gate_500ft')))}</b></div>
+                            <div class="la-kv"><span>Max off LOC</span><b>{_esc(_fmt_dev(app.get('max_loc_dev')))}</b></div>
+                            <div class="la-kv"><span>Max off GS</span><b>{_esc(_fmt_dev(app.get('max_gs_dev')))}</b></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="la-panel">
+                    <span class="la-cap">FRAME RATE AROUND THE LANDING</span>
+                    <div class="la-fps-grid">
+                        <div class="la-kv-col">
+                            <div class="la-kv"><span>Approach</span><b>{f"{fps.get('approach_avg_fps')} avg, min {int(round(float(fps.get('approach_min_fps') or 0)))}" if isinstance(fps, dict) else '-'}</b></div>
+                            <div class="la-kv"><span>At touchdown</span><b>{f"{fps.get('touchdown_fps')} fps" if isinstance(fps, dict) and fps.get('touchdown_fps') is not None else '-'}</b></div>
+                            <div class="la-kv"><span>Rollout</span><b>{f"{fps.get('rollout_avg_fps')} fps avg" if isinstance(fps, dict) and fps.get('rollout_avg_fps') is not None else '-'}</b></div>
+                            <div class="la-kv"><span>Whole flight</span><b>{f"{fps.get('whole_flight_fps')} fps" if isinstance(fps, dict) and fps.get('whole_flight_fps') is not None else '-'}</b></div>
+                            <div class="la-kv"><span>Dips (&lt;20 fps)</span><b>{f"{int(round(float(fps.get('dips_under_20_sec') or 0)))} s / {int(round(float(fps.get('window_total_sec') or 0)))} s" if isinstance(fps, dict) else '-'}</b></div>
+                        </div>
+                        <div>{_build_html_fps_sparkline_svg(fps if isinstance(fps, dict) else None)}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    """
+
+
 def render_flat_matte_html_report(
     csv_path: str,
     session_info: Dict[str, Any],
@@ -278,6 +748,18 @@ def render_flat_matte_html_report(
     m_date_short = re.match(r"^(\d{4}-\d{2}-\d{2})\s+(\d{2})-(\d{2})", start_time_str)
     recorded_short = f"{m_date_short.group(1)} {m_date_short.group(2)}:{m_date_short.group(3)}" if m_date_short else start_time_str
     dur_compact = _format_flight_duration_compact(str(si.get("duration") or ""), samples=samples)
+    lr_data = si.get("landing_report") if isinstance(si.get("landing_report"), dict) else None
+    has_landing_tab = bool(lr_data and isinstance(lr_data.get("touchdown"), dict))
+    landing_tab_pane_html = _build_html_landing_tab_section(lr_data, arr_icao) if has_landing_tab else ""
+    if has_landing_tab:
+        report_tabs_bar_html = (
+            '<div class="rpt-tab-bar">'
+            '<button type="button" id="rpt-btn-perf" class="rpt-tab-btn is-active" onclick="switchReportTab(\'perf\')">PERFORMANCE &amp; TELEMETRY</button>'
+            '<button type="button" id="rpt-btn-landing" class="rpt-tab-btn" onclick="switchReportTab(\'landing\')">LANDING &amp; APPROACH</button>'
+            '</div>'
+        )
+    else:
+        report_tabs_bar_html = ""
 
     # --- SECTION 1: CLEAN 1-LINE HEADER ---
     airport_pills: List[str] = []
@@ -1173,6 +1655,107 @@ def render_flat_matte_html_report(
             font-size: 11px;
             padding: 2px 0 6px 0;
         }}
+        /* v2.0.3: 2-Tab Navigation + Solid Flat Matte Landing & Approach Tab */
+        .rpt-tab-bar {{
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #0B1120;
+            border: 1px solid #1E293B;
+            border-radius: 8px;
+            padding: 6px;
+        }}
+        .rpt-tab-btn {{
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 5px;
+            color: #94A3B8;
+            font-family: Consolas, monospace;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            padding: 7px 14px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+        }}
+        .rpt-tab-btn:hover {{
+            background: #1E293B;
+            color: #F8FAFC;
+        }}
+        .rpt-tab-btn.is-active {{
+            background: #0284C7;
+            border-color: #0284C7;
+            color: #FFFFFF;
+        }}
+        .rpt-tab-badge {{
+            background: #0B1120;
+            color: #10B981;
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 10.5px;
+            font-weight: 900;
+        }}
+        .la-wrap {{ display: flex; flex-direction: column; gap: 14px; }}
+        .la-top-bar {{
+            background: #0F172A; border: 1px solid #1E293B; border-radius: 8px;
+            padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+        }}
+        .la-wx-pill {{
+            background: #1E293B; border: 1px solid #334155; border-radius: 4px;
+            padding: 3px 8px; font-family: Consolas, monospace; font-size: 11px; font-weight: 800; text-transform: uppercase;
+        }}
+        .la-top-metrics {{ display: flex; gap: 22px; flex-wrap: wrap; }}
+        .la-top-metrics > div {{ display: flex; flex-direction: column; align-items: flex-end; }}
+        .la-top-metrics b {{ font-family: Consolas, monospace; font-size: 14px; font-weight: 800; color: #F8FAFC; }}
+        .la-top-metrics span {{ font-family: Consolas, monospace; font-size: 10px; text-transform: uppercase; color: #64748B; }}
+        .la-score-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }}
+        .la-score-card {{
+            background: #0F172A; border: 1px solid #1E293B; border-radius: 8px; padding: 12px 14px;
+            display: flex; align-items: center; gap: 14px;
+        }}
+        .la-grade-big {{ font-family: Consolas, monospace; font-size: 30px; font-weight: 900; min-width: 44px; text-align: center; line-height: 1; }}
+        .la-cap {{ font-family: Consolas, monospace; font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: #64748B; }}
+        .la-score-title {{ font-size: 14px; font-weight: 700; color: #F8FAFC; margin-top: 2px; }}
+        .la-score-title span {{ font-family: Consolas, monospace; font-size: 12px; color: #94A3B8; font-weight: 600; }}
+        .la-score-sub {{ font-family: Consolas, monospace; font-size: 11px; color: #94A3B8; margin-top: 2px; }}
+        .la-main-grid {{ display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 14px; }}
+        .la-bottom-grid {{ display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 14px; }}
+        .la-panel {{
+            background: #0F172A; border: 1px solid #1E293B; border-radius: 8px; padding: 14px 16px;
+            display: flex; flex-direction: column; gap: 10px;
+        }}
+        .la-kpi-row {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }}
+        .la-kpi {{ background: #0B1120; border: 1px solid #1E293B; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; }}
+        .la-kpi b {{ font-family: Consolas, monospace; font-size: 18px; font-weight: 900; color: #F8FAFC; }}
+        .la-kpi small {{ font-size: 11px; color: #94A3B8; font-weight: 600; }}
+        .la-kpi span {{ font-family: Consolas, monospace; font-size: 10px; text-transform: uppercase; color: #64748B; margin-top: 2px; }}
+        .la-svg-box {{ background: #0B1120; border: 1px solid #1E293B; border-radius: 6px; padding: 8px 10px; }}
+        .la-svg-legend {{ display: flex; gap: 14px; font-family: Consolas, monospace; font-size: 10.5px; color: #94A3B8; margin-bottom: 4px; }}
+        .la-svg-legend i {{ display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 5px; }}
+        .la-empty {{ background: #0B1120; border: 1px solid #1E293B; border-radius: 6px; height: 110px; display: flex; align-items: center; justify-content: center; font-family: Consolas, monospace; font-size: 11px; color: #64748B; }}
+        .la-sub-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 16px; }}
+        .la-sub-row {{ display: flex; align-items: center; gap: 8px; font-size: 11.5px; }}
+        .la-sub-lbl {{ color: #94A3B8; width: 102px; flex-shrink: 0; }}
+        .la-bar-track {{ flex: 1; height: 6px; background: #1E293B; border-radius: 3px; overflow: hidden; }}
+        .la-bar-fill {{ height: 100%; border-radius: 3px; }}
+        .la-sub-val {{ font-family: Consolas, monospace; font-size: 11.5px; font-weight: 700; color: #E2E8F0; width: 28px; text-align: right; }}
+        .la-wx-banner {{
+            background: #0B1120; border: 1px solid #1E293B; border-radius: 5px; padding: 7px 10px;
+            display: flex; justify-content: space-between; align-items: center; gap: 10px; font-family: Consolas, monospace; font-size: 11.5px;
+        }}
+        .la-detail-cols {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }}
+        .la-fps-grid {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 12px; align-items: center; }}
+        .la-kv-col {{ display: flex; flex-direction: column; gap: 5px; }}
+        .la-kv {{ display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; }}
+        .la-kv span {{ color: #94A3B8; white-space: nowrap; }}
+        .la-kv b {{ font-family: Consolas, monospace; font-weight: 600; color: #F1F5F9; text-align: right; }}
+        @media (max-width: 900px) {{
+            .la-score-grid, .la-main-grid, .la-bottom-grid, .la-detail-cols, .la-fps-grid {{ grid-template-columns: 1fr; }}
+            .la-kpi-row {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+        }}
     </style>
 </head>
 <body>
@@ -1194,6 +1777,9 @@ def render_flat_matte_html_report(
             <div class="hdr-date">{_esc(recorded_short)}</div>
         </div>
 
+        {report_tabs_bar_html}
+
+        <div id="tab-pane-perf" style="display:flex; flex-direction:column; gap:14px;">
         <!-- SECTION 2: ULTRA-CLEAN 5-PHASE STRIP -->
         <div id="block-2-phases">
             <div class="phase-grid">
@@ -1302,6 +1888,9 @@ def render_flat_matte_html_report(
                 </div>
             </details>
         </div>
+        </div>
+
+        {f'<div id="tab-pane-landing" style="display:none;">{landing_tab_pane_html}</div>' if has_landing_tab else ''}
 
         <div class="footer-src">
             SceneryX 2.0 Diagnostic Briefing ({_esc(a2.get("schema_version", "16B.1"))})
@@ -1697,6 +2286,18 @@ def render_flat_matte_html_report(
             }}, 30);
         }});
         wireAccordionToggle('sec-hw-settings', 'sec-hw-lbl');
+
+        window.switchReportTab = function(tabName) {{
+            const pPerf = document.getElementById('tab-pane-perf');
+            const pLand = document.getElementById('tab-pane-landing');
+            const bPerf = document.getElementById('rpt-btn-perf');
+            const bLand = document.getElementById('rpt-btn-landing');
+            const showLand = (tabName === 'landing' && !!pLand);
+            if (pPerf) pPerf.style.display = showLand ? 'none' : 'flex';
+            if (pLand) pLand.style.display = showLand ? 'block' : 'none';
+            if (bPerf) bPerf.classList.toggle('is-active', !showLand);
+            if (bLand) bLand.classList.toggle('is-active', showLand);
+        }};
     </script>
 </body>
 </html>

@@ -4479,3 +4479,160 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     border: 1px solid #1E293B !important;
 }
 
+/* v2.0.3: VR & 2D COMPACT POST-LANDING DEBRIEF OVERLAY MODAL (100% SOLID FLAT MATTE, COHERENTGT SAFE) */
+.scx-ld-overlay {
+    position: fixed;
+    top: 44px;
+    left: 10px;
+    right: 10px;
+    z-index: 9999;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+}
+.scx-ld-card {
+    width: 100%;
+    max-width: 560px;
+    background: #0B1120;
+    border: 2px solid #0284C7;
+    border-radius: 6px;
+    padding: 12px 14px;
+    box-sizing: border-box;
+    color: #F8FAFC;
+}
+.scx-ld-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #1E293B;
+}
+.scx-ld-hdr-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+}
+.scx-ld-tag {
+    font-family: 'Consolas', monospace;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #94A3B8;
+    text-transform: uppercase;
+    margin-right: 8px;
+}
+.scx-ld-runway {
+    font-family: 'Consolas', monospace;
+    font-size: 16px;
+    font-weight: 900;
+    color: #F8FAFC;
+    margin-right: 8px;
+}
+.scx-ld-wx-pill {
+    font-family: 'Consolas', monospace;
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 3px;
+    background: #1E293B;
+    border: 1px solid #475569;
+    color: #CBD5E1;
+}
+.scx-ld-hdr-right {
+    display: flex;
+    align-items: baseline;
+    flex-shrink: 0;
+}
+.scx-ld-grade {
+    font-family: 'Consolas', monospace;
+    font-size: 24px;
+    font-weight: 900;
+    color: #10B981;
+    line-height: 1;
+    margin-right: 6px;
+}
+.scx-ld-score {
+    font-family: 'Consolas', monospace;
+    font-size: 13px;
+    font-weight: 800;
+    color: #CBD5E1;
+}
+.scx-ld-kpi-grid {
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    margin-bottom: 9px;
+}
+.scx-ld-kpi {
+    flex: 1;
+    background: #0F172A;
+    border: 1px solid #1E293B;
+    border-radius: 5px;
+    padding: 7px 6px;
+    margin-right: 6px;
+    text-align: center;
+}
+.scx-ld-kpi:last-child {
+    margin-right: 0;
+}
+.scx-ld-kpi-val {
+    display: block;
+    font-family: 'Consolas', monospace;
+    font-size: 15px;
+    font-weight: 900;
+    color: #F8FAFC;
+}
+.scx-ld-kpi-lbl {
+    display: block;
+    font-family: 'Consolas', monospace;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #64748B;
+    text-transform: uppercase;
+    margin-top: 2px;
+}
+.scx-ld-status {
+    background: #0F172A;
+    border: 1px solid #1E293B;
+    border-radius: 4px;
+    padding: 6px 10px;
+    font-family: 'Consolas', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #CBD5E1;
+    margin-bottom: 10px;
+}
+.scx-ld-status.is-alert {
+    border-color: #D97706;
+    color: #FCD34D;
+}
+.scx-ld-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.scx-ld-hint {
+    font-family: 'Consolas', monospace;
+    font-size: 10px;
+    color: #64748B;
+}
+.scx-ld-dismiss-btn {
+    background: #0284C7;
+    border: 1px solid #0284C7;
+    border-radius: 4px;
+    color: #FFFFFF;
+    font-family: 'Consolas', monospace;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    padding: 6px 16px;
+    cursor: pointer;
+    text-transform: uppercase;
+}
+.scx-ld-dismiss-btn:hover {
+    background: #0369A1;
+    border-color: #0369A1;
+}
+

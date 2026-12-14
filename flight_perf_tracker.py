@@ -1945,6 +1945,18 @@ class SimConnectTelemetryClient:
                 "aircraft_wind_x_kt": sdata.get("AIRCRAFT WIND X"),
                 "aircraft_wind_z_kt": sdata.get("AIRCRAFT WIND Z"),
                 "ambient_wind_vel_kt": sdata.get("AMBIENT WIND VELOCITY"),
+                "ambient_wind_dir_deg": sdata.get("AMBIENT WIND DIRECTION"),
+                "ambient_temp_c": sdata.get("AMBIENT TEMPERATURE"),
+                "gross_weight_kg": self.gross_weight_kg,
+                "zulu_time_sec": self.zulu_time_sec,
+                "spoilers_left_pct": sdata.get("SPOILERS LEFT POSITION"),
+                "spoilers_right_pct": sdata.get("SPOILERS RIGHT POSITION"),
+                "ap_master": sdata.get("AUTOPILOT MASTER"),
+                "athr_arm": sdata.get("AUTOPILOT THROTTLE ARM"),
+                "nav_has_loc": sdata.get("NAV HAS LOCALIZER:1"),
+                "nav_has_gs": sdata.get("NAV HAS GLIDE SLOPE:1"),
+                "nav_cdi": sdata.get("NAV CDI:1"),
+                "nav_gsi": sdata.get("NAV GSI:1"),
                 "ambient_visibility_m": sdata.get("AMBIENT VISIBILITY"),
                 "ambient_in_cloud": sdata.get("AMBIENT IN CLOUD"),
                 "ambient_precip_state": sdata.get("AMBIENT PRECIP STATE"),
@@ -1969,22 +1981,22 @@ class SimConnectTelemetryClient:
             if paused:
                 want_high = False
             elif currently_high:
-                # Hysteresis band (1250 ft RA climbout / 35 kt rollout stop) prevents rapid toggling
+                # Hysteresis band (1650 ft RA climbout / 22 kt rollout stop) prevents rapid toggling
                 ra_v = float(ra) if ra is not None else 99999.0
                 gs_v = float(gs) if gs is not None else 0.0
-                want_high = bool((og is False and ra_v <= 1250.0) or (og is True and self.foqa_monitor.has_been_airborne and gs_v >= 35.0))
+                want_high = bool((og is False and ra_v <= 1650.0) or (og is True and self.foqa_monitor.has_been_airborne and gs_v >= 22.0))
             else:
                 want_high = self.foqa_monitor.should_use_high_rate(og, ra, gs, is_paused=paused)
 
             if want_high != currently_high:
                 period = PERIOD_SIM_FRAME if (want_high and PERIOD_SIM_FRAME is not None) else PERIOD_SECOND
-                flags = scdefs.DATA_REQUEST_FLAG_CHANGED | scdefs.DATA_REQUEST_FLAG_TAGGED
+                # Atomic full snapshot (no DATA_REQUEST_FLAG_CHANGED) so lat/lon/ra/vs/on_ground never tear across frames
                 self.sc.RequestDataOnSimObject(
                     self._foqa_req_id,
                     self.foqa_dd.id,
                     scdefs.OBJECT_ID_USER,
                     period,
-                    flags,
+                    0,
                     0,
                     2 if want_high else 1,
                     0,
@@ -2110,7 +2122,7 @@ class SimConnectTelemetryClient:
                     foqa_req_id = None
                     if _SCDataDefinition is not None and scdefs is not None and self.foqa_monitor is not None:
                         try:
-                            foqa_simvars = [
+                            foqa_simvars_base = [
                                 {"name": "PLANE LATITUDE", "units": "degrees"},
                                 {"name": "PLANE LONGITUDE", "units": "degrees"},
                                 {"name": "PLANE ALTITUDE", "units": "feet"},
@@ -2140,7 +2152,22 @@ class SimConnectTelemetryClient:
                                 {"name": "AMBIENT PRECIP STATE", "units": "mask"},
                                 {"name": "FUEL TOTAL QUANTITY WEIGHT", "units": "pounds"},
                             ]
-                            foqa_dd = _SCDataDefinition.create(sc, foqa_simvars)
+                            foqa_simvars_ext = foqa_simvars_base + [
+                                {"name": "AMBIENT WIND DIRECTION", "units": "degrees"},
+                                {"name": "AMBIENT TEMPERATURE", "units": "celsius"},
+                                {"name": "SPOILERS LEFT POSITION", "units": "percent"},
+                                {"name": "SPOILERS RIGHT POSITION", "units": "percent"},
+                                {"name": "AUTOPILOT MASTER", "units": "bool"},
+                                {"name": "AUTOPILOT THROTTLE ARM", "units": "bool"},
+                                {"name": "NAV HAS LOCALIZER:1", "units": "bool"},
+                                {"name": "NAV HAS GLIDE SLOPE:1", "units": "bool"},
+                                {"name": "NAV CDI:1", "units": "number"},
+                                {"name": "NAV GSI:1", "units": "number"},
+                            ]
+                            try:
+                                foqa_dd = _SCDataDefinition.create(sc, foqa_simvars_ext)
+                            except Exception:
+                                foqa_dd = _SCDataDefinition.create(sc, foqa_simvars_base)
                             foqa_req_id = next(sc._reqid_iter)
                             foqa_dd.add_receiver(sc, foqa_req_id, self._on_foqa_simdata)
                             sc.RequestDataOnSimObject(
@@ -2148,7 +2175,7 @@ class SimConnectTelemetryClient:
                                 foqa_dd.id,
                                 scdefs.OBJECT_ID_USER,
                                 PERIOD_SECOND,
-                                scdefs.DATA_REQUEST_FLAG_CHANGED | scdefs.DATA_REQUEST_FLAG_TAGGED,
+                                0,
                                 0,
                                 1,
                                 0,
@@ -2248,6 +2275,17 @@ class SimConnectTelemetryClient:
 
                                 self._accum_fps = 0.0
                                 self._frame_count = 0
+
+                                # Feed 2 Hz FPS ring buffer inside FOQA monitor for [-150 s, +50 s] landing telemetry
+                                if self.foqa_monitor is not None and self.in_flight:
+                                    try:
+                                        self.foqa_monitor.ingest_fps_tick(
+                                            disp_fps=self.displayed_fps,
+                                            base_fps=self.base_fps,
+                                            is_paused=bool(self.is_paused or self.zulu_clock_frozen),
+                                        )
+                                    except Exception:
+                                        pass
 
                             # Mise à jour des SimVars
                             if self.simdata_dd and getattr(self.simdata_dd, 'simdata', None):
@@ -6703,6 +6741,7 @@ class BlackboxSession:
         aircraft=None,
         keep_monitoring_next_leg=True,
         timeout_sec=25.0,
+        landing_report=None,
     ):
         """
         Mini-Batch 16D Gate IN Auto-Save:
@@ -6717,6 +6756,7 @@ class BlackboxSession:
             "arr": str(arr_icao or "").strip().upper() or None,
             "aircraft": str(aircraft or "").strip() or None,
             "keep_running": bool(keep_monitoring_next_leg),
+            "landing_report": landing_report if isinstance(landing_report, dict) else None,
             "done_event": done_ev,
             "result": None,
         }
@@ -7569,6 +7609,7 @@ class BlackboxSession:
                             dep_override=pending_gi_req.get("dep"),
                             arr_override=pending_gi_req.get("arr"),
                             open_in_browser=False,
+                            landing_report=pending_gi_req.get("landing_report"),
                         )
                         gi_res = {
                             "status": "ok" if gi_html else "csv_only",
@@ -7711,6 +7752,7 @@ class BlackboxSession:
         dep_override=None,
         arr_override=None,
         open_in_browser=False,
+        landing_report=None,
     ):
         """
         Mini-Batch 16D Crash-Proof Atomic 2-Stage Benchmark Save:
@@ -7846,6 +7888,19 @@ class BlackboxSession:
             pass
 
         has_vr_session = any(s.get('is_vr') for s in samples)
+        eff_landing_report = landing_report if isinstance(landing_report, dict) else None
+        if eff_landing_report is None and SIMCONNECT_CLIENT is not None:
+            try:
+                _foqa_snap_end = SIMCONNECT_CLIENT.get_foqa_snapshot()
+                if isinstance(_foqa_snap_end, dict) and _foqa_snap_end.get("touchdown_captured"):
+                    import foqa_scoring as _fs_end
+                    eff_landing_report = _fs_end.evaluate_landing_report(
+                        _foqa_snap_end,
+                        landing_fps=_foqa_snap_end.get("landing_fps"),
+                        aircraft_title=final_aircraft,
+                    )
+            except Exception:
+                eff_landing_report = None
         session_info = {
             'mode_str': mode_str,
             'is_corridor': is_corridor and (dis_count > 0),
@@ -7875,7 +7930,8 @@ class BlackboxSession:
             'max_sim_rate': max(((s.get('sim_rate') or 1.0) for s in samples), default=1.0),
             'stream_stats': stream_stats,
             'external_companions': external_companions,
-            'active_heavy_community_mods': active_heavy_mods
+            'active_heavy_community_mods': active_heavy_mods,
+            'landing_report': eff_landing_report,
         }
 
         # STAGE 2: Protected Diagnostic HTML Generation (Guaranteed Valid Fallback on ANY Error!)

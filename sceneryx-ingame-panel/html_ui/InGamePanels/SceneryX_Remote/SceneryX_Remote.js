@@ -1907,7 +1907,100 @@ if (typeof checkAutoload === "function") {
 
         // 5. DISPATCH ROTATION & BACKGROUND TURNAROUND OFP GENERATOR
         updateDispatchRotationUI(data.dispatch_rotation || null, data);
+
+        // 6. v2.0.3: COMPACT VR/2D POST-LANDING DEBRIEF OVERLAY MODAL
+        updateLiveLandingDebriefUI(data.live_landing_debrief || null);
     }
+
+    let dismissedLandingDebriefId = "";
+    let lastRenderedLandingDebriefId = "";
+
+    function updateLiveLandingDebriefUI(brief) {
+        let ov = document.getElementById("scx-landing-debrief-overlay");
+        if (!ov) return;
+        if (!brief || typeof brief !== "object" || !brief.id) {
+            ov.classList.add("hidden");
+            lastRenderedLandingDebriefId = "";
+            return;
+        }
+        if (String(brief.id) === dismissedLandingDebriefId) {
+            ov.classList.add("hidden");
+            return;
+        }
+        if (String(brief.id) === lastRenderedLandingDebriefId && !ov.classList.contains("hidden")) {
+            return;
+        }
+        lastRenderedLandingDebriefId = String(brief.id);
+
+        let rwyEl = document.getElementById("scx-ld-runway");
+        let wxEl = document.getElementById("scx-ld-wx-pill");
+        let grdEl = document.getElementById("scx-ld-grade");
+        let scrEl = document.getElementById("scx-ld-score");
+        let fpmEl = document.getElementById("scx-ld-fpm");
+        let qualEl = document.getElementById("scx-ld-qual");
+        let gEl = document.getElementById("scx-ld-g");
+        let tdzEl = document.getElementById("scx-ld-tdz");
+        let axisEl = document.getElementById("scx-ld-axis");
+        let stEl = document.getElementById("scx-ld-status");
+        let cardEl = document.getElementById("scx-ld-card");
+
+        let rwyTxt = ((brief.arr_icao || "") + (brief.runway_ident ? " " + brief.runway_ident : "")).trim() || "LANDING";
+        if (rwyEl) rwyEl.textContent = rwyTxt;
+
+        let wxLbl = String(brief.weather_label || "CALM");
+        let wxBon = Number(brief.weather_bonus || 0);
+        if (wxEl) {
+            wxEl.textContent = wxBon > 0 ? (wxLbl + " +" + Math.round(wxBon)) : wxLbl;
+            let wCol = String(brief.weather_color || "#94A3B8");
+            wxEl.style.color = wCol;
+            wxEl.style.borderColor = wCol;
+        }
+
+        let scNum = Number(brief.score);
+        let gCol = (scNum >= 90) ? "#10B981" : ((scNum >= 80) ? "#38BDF8" : ((scNum >= 68) ? "#F59E0B" : "#EF4444"));
+        if (grdEl) {
+            grdEl.textContent = String(brief.grade || "-");
+            grdEl.style.color = gCol;
+        }
+        if (scrEl) scrEl.textContent = Number.isFinite(scNum) ? (Math.round(scNum) + "%") : "--";
+        if (cardEl) cardEl.style.borderColor = gCol;
+
+        if (fpmEl) fpmEl.textContent = (brief.fpm != null) ? ("-" + Math.round(Number(brief.fpm)) + " fpm") : "--";
+        if (qualEl) qualEl.textContent = String(brief.td_quality || "RATE").toUpperCase();
+        if (gEl) gEl.textContent = (brief.g_force != null) ? (Number(brief.g_force).toFixed(2) + " G") : "--";
+        if (tdzEl) tdzEl.textContent = (brief.tdz_distance_m != null) ? (Math.round(Number(brief.tdz_distance_m)) + " m") : "--";
+        if (axisEl) {
+            if (brief.centerline_offset_m != null) {
+                let sBit = (brief.centerline_side && brief.centerline_side !== "C") ? (" " + brief.centerline_side) : "";
+                axisEl.textContent = Number(brief.centerline_offset_m).toFixed(1) + " m" + sBit;
+            } else {
+                axisEl.textContent = "--";
+            }
+        }
+
+        if (stEl) {
+            if (brief.primary_alert) {
+                stEl.textContent = "ALERT: " + String(brief.primary_alert);
+                stEl.classList.add("is-alert");
+            } else {
+                let bits = [];
+                if (brief.approach_status) bits.push(String(brief.approach_status));
+                let bCnt = Number(brief.bounce_count || 0);
+                bits.push(bCnt === 0 ? "0 bounce" : (bCnt + " bounce" + (bCnt > 1 ? "s" : "")));
+                if (brief.rollout_dist_m != null) bits.push("Rollout " + Math.round(Number(brief.rollout_dist_m)) + " m");
+                stEl.textContent = bits.join("  |  ");
+                stEl.classList.remove("is-alert");
+            }
+        }
+        ov.classList.remove("hidden");
+    }
+
+    window.onScxDismissLandingDebrief = function (ev) {
+        if (ev && typeof ev.stopPropagation === "function") ev.stopPropagation();
+        dismissedLandingDebriefId = lastRenderedLandingDebriefId || "__dismissed__";
+        let ov = document.getElementById("scx-landing-debrief-overlay");
+        if (ov) ov.classList.add("hidden");
+    };
 
     let lastDispatchRotSig = "";
     let currentDispatchNextTargetIdx = 0;

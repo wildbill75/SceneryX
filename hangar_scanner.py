@@ -448,10 +448,10 @@ BASE_AIRCRAFT_CATALOG = [
         "max_range_nm": 3550,
         "default_favorite": False,
     },
-    # --- Business Jets ---
+    # --- Business Jets (Auto-Active in ACTIVE HANGAR when installed) ---
     {
         "id": "wt_cj4",
-        "name": "Working Title Citation CJ4 / Longitude",
+        "name": "Working Title Citation CJ4",
         "developer": "Working Title / Asobo",
         "manufacturer": "Cessna",
         "icao_type": "C25C",
@@ -461,6 +461,119 @@ BASE_AIRCRAFT_CATALOG = [
         "min_runway_ft": 3400,
         "max_range_nm": 2165,
         "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "wt_c700",
+        "name": "Working Title Citation Longitude",
+        "developer": "Working Title / Asobo",
+        "manufacturer": "Cessna",
+        "icao_type": "C700",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 476,
+        "min_runway_ft": 4800,
+        "max_range_nm": 3500,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "wt_e550",
+        "name": "Working Title Embraer Praetor 600",
+        "developer": "Working Title / Microsoft",
+        "manufacturer": "Embraer",
+        "icao_type": "E550",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 466,
+        "min_runway_ft": 4450,
+        "max_range_nm": 4018,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "fsreborn_e55p",
+        "name": "FSReborn Embraer Phenom 300E",
+        "developer": "FSReborn",
+        "manufacturer": "Embraer",
+        "icao_type": "E55P",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 453,
+        "min_runway_ft": 3200,
+        "max_range_nm": 2010,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "fx_hjet",
+        "name": "FlightFX HondaJet HA-420",
+        "developer": "FlightFX",
+        "manufacturer": "Honda",
+        "icao_type": "HDJT",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 422,
+        "min_runway_ft": 3900,
+        "max_range_nm": 1437,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "fx_c750",
+        "name": "FlightFX Cessna Citation X",
+        "developer": "FlightFX",
+        "manufacturer": "Cessna",
+        "icao_type": "C750",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 525,
+        "min_runway_ft": 5280,
+        "max_range_nm": 3460,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "ms_pc24",
+        "name": "Pilatus PC-24",
+        "developer": "Carenado / Microsoft",
+        "manufacturer": "Pilatus",
+        "icao_type": "PC24",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 440,
+        "min_runway_ft": 2930,
+        "max_range_nm": 2000,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "cockspur_c510",
+        "name": "Cockspur Cessna Citation Mustang",
+        "developer": "Cockspur",
+        "manufacturer": "Cessna",
+        "icao_type": "C510",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 340,
+        "min_runway_ft": 3110,
+        "max_range_nm": 1150,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+    },
+    {
+        "id": "flysimware_lj35",
+        "name": "Flysimware Learjet 35A",
+        "developer": "Flysimware",
+        "manufacturer": "Learjet",
+        "icao_type": "LJ35",
+        "family_group": "BIZJET",
+        "category": "Business Jet",
+        "cruise_kts": 460,
+        "min_runway_ft": 4900,
+        "max_range_nm": 2200,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
     },
     # --- Official / Streamed MSFS 2020 & MSFS 2024 Aircraft (Catalog-Inactive until added to Active Hangar) ---
     {
@@ -545,7 +658,7 @@ BASE_AIRCRAFT_CATALOG = [
         "min_runway_ft": 2100,
         "max_range_nm": 1275,
         "default_favorite": False,
-        "catalog_only_until_activated": True,
+        "catalog_only_until_activated": False,
     },
     {
         "id": "ms_pc12",
@@ -1471,15 +1584,40 @@ def _identify_catalog_aircraft_id(
     if "maddog" in combined or "md82" in combined or "md-8" in combined or icao_desig in ("MD82", "MD83", "MD88"):
         return "maddog_md82"
 
-    # 14. 787 / 747 / 737 MAX / CJ4
+    # 14. 787 / 747 / 737 MAX / Business Jets
     if "787" in combined or icao_desig in ("B788", "B789", "B78X"):
         return "horizon_789"
     if "747" in combined or icao_desig == "B748":
         return "salty_748"
     if "737max" in combined or "b38m" in combined or icao_desig == "B38M":
         return "ifly_b38m"
-    if "cj4" in combined or "longitude" in combined or icao_desig in ("C25C", "C700"):
+    if "e550" in combined or "praetor" in combined or "praetor" in title.lower() or "praetor" in ui_type.lower() or icao_desig == "E550":
+        return "wt_e550"
+    if (
+        "e55p" in combined
+        or "phenom300" in combined.replace("-", "").replace("_", "").replace(" ", "")
+        or "phenom 300" in title.lower()
+        or "phenom 300" in ui_type.lower()
+        or ("fsreborn" in combined and "phenom" in combined)
+        or icao_desig == "E55P"
+    ):
+        return "fsreborn_e55p"
+    if "longitude" in combined or "longitude" in title.lower() or "longitude" in ui_type.lower() or icao_desig == "C700":
+        return "wt_c700"
+    if "cj4" in combined or "cj4" in title.lower() or "cj4" in ui_type.lower() or icao_desig == "C25C":
         return "wt_cj4"
+    if "hjet" in combined or "hondajet" in combined or "ha420" in combined or "hondajet" in title.lower() or icao_desig == "HDJT":
+        return "fx_hjet"
+    if "sf50" in combined or "visionjet" in combined.replace("-", "").replace("_", "").replace(" ", "") or "vision jet" in title.lower() or icao_desig == "SF50":
+        return "ms_sf50"
+    if "c750" in combined or "citationx" in combined.replace("-", "").replace("_", "").replace(" ", "") or "citation x" in title.lower() or icao_desig == "C750":
+        return "fx_c750"
+    if "pc24" in combined or "pc-24" in combined or "pc-24" in title.lower() or icao_desig == "PC24":
+        return "ms_pc24"
+    if "c510" in combined or ("citation" in combined and "mustang" in combined) or ("citation" in title.lower() and "mustang" in title.lower()) or icao_desig == "C510":
+        return "cockspur_c510"
+    if "lj35" in combined or "learjet35" in combined.replace("-", "").replace("_", "").replace(" ", "") or "learjet 35" in title.lower() or icao_desig == "LJ35":
+        return "flysimware_lj35"
 
     return None
 
@@ -1944,6 +2082,30 @@ def _infer_basetype_from_airframe_label(label: str) -> str:
         return "BCS3"
     if re.search(r"\bA220[-\s]?100\b", up):
         return "BCS1"
+    if re.search(r"\bPRAETOR\s*600\b", up):
+        return "E550"
+    if re.search(r"\bPRAETOR\s*500\b", up):
+        return "E545"
+    if re.search(r"\bPHENOM\s*300E?\b", up):
+        return "E55P"
+    if re.search(r"\bPHENOM\s*100\b", up):
+        return "E50P"
+    if re.search(r"\bLONGITUDE\b", up):
+        return "C700"
+    if re.search(r"\bCITATION\s*X\b", up):
+        return "C750"
+    if re.search(r"\bCJ4\b", up):
+        return "C25C"
+    if re.search(r"\bHONDA\s*JET\b|\bHJET\b|\bHA[-\s]?420\b", up):
+        return "HDJT"
+    if re.search(r"\bVISION\s*JET\b|\bSF50\b", up):
+        return "SF50"
+    if re.search(r"\bPC[-\s]?24\b", up):
+        return "PC24"
+    if re.search(r"\bCITATION\s*MUSTANG\b", up):
+        return "C510"
+    if re.search(r"\bLEARJET\s*35\b|\bLJ35\b", up):
+        return "LJ35"
     # 2. Explicit ICAO type token
     for tok in re.split(r"[^A-Z0-9]+", up):
         if tok in (
@@ -1953,6 +2115,11 @@ def _infer_basetype_from_airframe_label(label: str) -> str:
             "B772", "B77L", "B77W", "B77F", "B788", "B789", "B78X",
             "CRJ7", "CRJ9", "CRJX", "AT46", "AT76", "E170", "E75L", "E75S", "E190", "E195",
             "B463", "RJ85", "RJ1H", "F28", "MD11", "MD82", "A148",
+            "E550", "E55P", "E545", "E50P", "C25A", "C25B", "C25C", "C510", "C525", "C550",
+            "C560", "C56X", "C680", "C68A", "C700", "C750", "CL30", "CL35", "CL60",
+            "GLF4", "GLF5", "GLF6", "GLEX", "GL5T", "GL7T", "FA50", "FA7X", "FA8X", "F900", "F2TH",
+            "HDJT", "SF50", "PC24", "LJ35", "LJ45", "LJ75", "HA4T", "BE40", "PRM1", "G280",
+            "PC12", "TBM9", "B350", "C208", "DHC6", "KODI", "BE58", "SR22", "DA62", "C172", "PA46",
         ):
             return tok
     # 3. Unambiguous engine sub-variants used by SimBrief
@@ -2477,7 +2644,21 @@ _CONTENT_XML_PACKAGE_RULES: list[tuple[str, str]] = [
     ("asobo-aircraft-b787-10", "horizon_789"),
     ("microsoft-aircraft-atr", "asobo_atr72"),
     ("asobo-aircraft-cj4", "wt_cj4"),
-    ("asobo-aircraft-longitude", "wt_cj4"),
+    ("asobo-aircraft-longitude", "wt_c700"),
+    ("microsoft-aircraft-e550", "wt_e550"),
+    ("workingtitle-aircraft-e550", "wt_e550"),
+    ("fsreborn-aircraft-phenom", "fsreborn_e55p"),
+    ("fsreborn-phenom", "fsreborn_e55p"),
+    ("fsreborn-aircraft-e55p", "fsreborn_e55p"),
+    ("fsreborn-e55p", "fsreborn_e55p"),
+    ("flightfx-aircraft-hjet", "fx_hjet"),
+    ("flightfx-hjet", "fx_hjet"),
+    ("flightfx-aircraft-sf50", "ms_sf50"),
+    ("flightfx-aircraft-c750", "fx_c750"),
+    ("microsoft-aircraft-pc24", "ms_pc24"),
+    ("carenado-aircraft-pc24", "ms_pc24"),
+    ("cockspur-aircraft-c510", "cockspur_c510"),
+    ("flysimware-aircraft-lj35", "flysimware_lj35"),
     ("microsoft-aircraft-belugaxl", "ms_belugaxl"),
     ("microsoft-aircraft-a400m", "ms_a400m"),
     ("asobo-aircraft-es30", "ms_es30"),
@@ -2538,11 +2719,14 @@ _CONTENT_XML_EXTRA_LIBRARY_MAP: dict[str, tuple[str, str, str, str, int, int, in
 def _discover_msfs_content_xml_installed_aircraft(
     scan_dirs: list[str] | None = None,
     extra_dyn_out: dict[str, dict] | None = None,
+    auto_active_out: set[str] | None = None,
 ) -> tuple[set[str], dict[str, list[dict]]]:
     """
     Fast (<3 ms) reader for MSFS 2020 / MSFS 2024 `Content.xml` to index cloud-streamed and
     official aircraft packages (`Activated`) so the MSFS Library in My Hangar lists all flyable
     simulator aircraft without cluttering `ACTIVE HANGAR`.
+    Business Jets and third-party Marketplace aircraft are additionally recorded in `auto_active_out`
+    so they surface directly in `ACTIVE HANGAR` by default.
     """
     found_catalog_ids: set[str] = set()
     streamed_liveries: dict[str, list[dict]] = {}
@@ -2603,19 +2787,27 @@ def _discover_msfs_content_xml_installed_aircraft(
             continue
 
         for m in re.finditer(r'<Package\s+name="([^"]+)"\s+active="([^"]+)"', txt, re.IGNORECASE):
-            pkg_low = m.group(1).strip().lower()
+            raw_pkg_name = m.group(1).strip()
+            pkg_low = raw_pkg_name.lower()
             act_low = m.group(2).strip().lower()
             if act_low not in ("activated", "true", "system"):
                 continue
-            if "passive" in pkg_low or "traffic" in pkg_low or "simattachment" in pkg_low:
+            # Never synthesize duplicate aircraft from Community entries in Content.xml (Community is scanned directly from disk
+            # and Content.xml retains stale/livery Community entries like `communityfs20-fnx-aircraft-320-easyjet`).
+            if pkg_low.startswith(("communityfs20-", "communityfs24-", "community-")):
+                continue
+            if pkg_low.startswith(("fs-base-", "asobo-base-", "microsoft-base-")):
+                continue
+            if any(sk in pkg_low for sk in ("passive", "traffic", "simattachment", "checklist", "soundpack", "camera", "-common", "-icao", "-shared")):
                 continue
 
             matched_ac_id = None
+            is_livery_pkg = ("-livery" in pkg_low or "liveries" in pkg_low or "repaint" in pkg_low)
             for sub_kw, target_id in _CONTENT_XML_PACKAGE_RULES:
                 if sub_kw in pkg_low:
                     matched_ac_id = target_id
                     break
-            if not matched_ac_id and "-livery-" not in pkg_low:
+            if not matched_ac_id and not is_livery_pkg:
                 for extra_kw, meta_tup in _CONTENT_XML_EXTRA_LIBRARY_MAP.items():
                     if f"-aircraft-{extra_kw}" in pkg_low:
                         nm, dev, ic_t, cat_lbl, kts, min_rwy, rng = meta_tup
@@ -2639,10 +2831,65 @@ def _discover_msfs_content_xml_installed_aircraft(
                                 "is_dynamic_pkg": True,
                             }
                         break
+            if not matched_ac_id and not is_livery_pkg and "-aircraft-" in pkg_low:
+                # Dynamic fallback for any uncatalogued Marketplace / Streamed aircraft package in Content.xml
+                clean_pkg = re.sub(r"^(fs20|fs24)-", "", pkg_low)
+                parts = clean_pkg.split("-aircraft-", 1)
+                vend_raw = parts[0].replace("-", " ").replace("_", " ").strip()
+                model_raw = parts[1].replace("-", " ").replace("_", " ").strip() if len(parts) > 1 else ""
+                if model_raw and not any(sk in model_raw for sk in ("common", "shared", "generic", "ai", "static", "tutorial", "mission", "activity", "icao", "base")):
+                    # Try canonical BASE_AIRCRAFT_CATALOG match first so we never create duplicates
+                    canon_hit = _identify_catalog_aircraft_id(clean_pkg, "", {}, {"title": model_raw}, {})
+                    if canon_hit:
+                        matched_ac_id = canon_hit
+                    else:
+                        inferred_ic = _infer_basetype_from_airframe_label(f"{raw_pkg_name} {model_raw}")
+                        if not inferred_ic:
+                            m_ic = re.search(r"\b([a-z][a-z0-9]{2,3})\b", model_raw)
+                            cand_ic = m_ic.group(1).upper() if m_ic else ""
+                            if cand_ic and any(ch.isdigit() for ch in cand_ic):
+                                inferred_ic = cand_ic
+                        fam_g, cat_lbl, kts, min_rwy, rng = _infer_aircraft_category_and_perf(
+                            inferred_ic or "ACFT",
+                            f"{raw_pkg_name} {vend_raw} {model_raw}",
+                        )
+                        dev_clean = vend_raw.title() if vend_raw else "MSFS Addon"
+                        nm_clean = f"{dev_clean} {model_raw.title()}".strip()
+                        slug = re.sub(r"[^a-z0-9]+", "_", clean_pkg).strip("_")[:40]
+                        if slug:
+                            dyn_id = f"msfsxml_{slug}"
+                            matched_ac_id = dyn_id
+                            cat_only = _should_aircraft_be_catalog_only(
+                                raw_pkg_name, dev_clean, cat_lbl, is_community_pkg=False, catalog_id=None
+                            )
+                            if isinstance(extra_dyn_out, dict) and dyn_id not in extra_dyn_out:
+                                extra_dyn_out[dyn_id] = {
+                                    "id": dyn_id,
+                                    "name": nm_clean,
+                                    "developer": dev_clean,
+                                    "manufacturer": dev_clean,
+                                    "icao_type": inferred_ic or "ACFT",
+                                    "family_group": fam_g,
+                                    "category": cat_lbl,
+                                    "cruise_kts": kts,
+                                    "min_runway_ft": min_rwy,
+                                    "max_range_nm": rng,
+                                    "default_favorite": False,
+                                    "catalog_only_until_activated": cat_only,
+                                    "is_dynamic_pkg": True,
+                                }
             if not matched_ac_id:
                 continue
 
             found_catalog_ids.add(matched_ac_id)
+            if isinstance(auto_active_out, set) and not is_livery_pkg:
+                cat_def = CATALOG_BY_ID.get(matched_ac_id) or (extra_dyn_out.get(matched_ac_id) if isinstance(extra_dyn_out, dict) else None) or {}
+                # Streamed Content.xml auto-activation: ONLY Business Jets and genuine 3rd-party Marketplace addons;
+                # stock first-party MSFS/Asobo airliners & GA stay tucked in ALL INSTALLED until manually added.
+                is_bizjet_cat = (cat_def.get("category") == "Business Jet")
+                is_third_party_stream = not _is_default_first_party_pkg(raw_pkg_name, cat_def.get("developer", ""))
+                if is_bizjet_cat or is_third_party_stream:
+                    auto_active_out.add(matched_ac_id)
 
             if "-livery-" in pkg_low:
                 liv_suffix = pkg_low.split("-livery-", 1)[1].strip()
@@ -2668,6 +2915,129 @@ def _discover_msfs_content_xml_installed_aircraft(
                             })
 
     return found_catalog_ids, streamed_liveries
+
+
+_BIZJET_DETECTION_TOKENS = (
+    "CJ4", "C25A", "C25B", "C25C", "C510", "C525", "C550", "C560", "C56X", "C680", "C68A",
+    "C700", "C750", "CL30", "CL35", "CL60", "GLF4", "GLF5", "GLF6", "GLEX", "GL5T", "GL7T",
+    "E550", "E55P", "E545", "E50P", "SF50", "HDJT", "HJET", "PC24", "LJ35", "LJ45", "LJ75",
+    "FA50", "FA7X", "FA8X", "F900", "F2TH", "HA4T", "BE40", "PRM1", "G280",
+    "PRAETOR", "PHENOM", "LONGITUDE", "CITATION", "HONDAJET", "VISION JET", "LEARJET",
+    "CHALLENGER", "GULFSTREAM", "FALCON", "BIZJET",
+)
+
+_FIRST_PARTY_PKG_PREFIXES = (
+    "asobo-aircraft-",
+    "microsoft-aircraft-",
+    "fs20-asobo-aircraft-",
+    "fs24-asobo-aircraft-",
+    "fs20-microsoft-aircraft-",
+    "fs24-microsoft-aircraft-",
+)
+
+
+def _infer_aircraft_category_and_perf(icao_type: str, text_blob: str = "") -> tuple[str, str, int, int, int]:
+    """
+    Infers `(family_group, category, cruise_kts, min_runway_ft, max_range_nm)` from an ICAO type
+    designator and descriptive name/package text.
+    """
+    ic = str(icao_type or "").strip().upper()
+    up_all = f" {ic} {text_blob} ".upper()
+
+    # Exact high-precision presets for known Business Jets
+    if ic == "E550" or "PRAETOR 600" in up_all or "PRAETOR600" in up_all:
+        return ("BIZJET", "Business Jet", 466, 4450, 4018)
+    if ic == "E545" or "PRAETOR 500" in up_all:
+        return ("BIZJET", "Business Jet", 466, 4220, 3340)
+    if ic == "E55P" or "PHENOM 300" in up_all or "PHENOM300" in up_all:
+        return ("BIZJET", "Business Jet", 453, 3200, 2010)
+    if ic == "E50P" or "PHENOM 100" in up_all:
+        return ("BIZJET", "Business Jet", 406, 3190, 1178)
+    if ic == "C700" or "LONGITUDE" in up_all:
+        return ("BIZJET", "Business Jet", 476, 4800, 3500)
+    if ic == "C750" or "CITATION X" in up_all:
+        return ("BIZJET", "Business Jet", 525, 5280, 3460)
+    if ic == "C25C" or "CJ4" in up_all:
+        return ("BIZJET", "Business Jet", 451, 3400, 2165)
+    if ic == "HDJT" or "HONDAJET" in up_all or "HJET" in up_all:
+        return ("BIZJET", "Business Jet", 422, 3900, 1437)
+    if ic == "SF50" or "VISION JET" in up_all:
+        return ("BIZJET", "Business Jet", 305, 2100, 1275)
+    if ic == "PC24" or "PC-24" in up_all:
+        return ("BIZJET", "Business Jet", 440, 2930, 2000)
+    if ic == "C510" or ("CITATION" in up_all and "MUSTANG" in up_all):
+        return ("BIZJET", "Business Jet", 340, 3110, 1150)
+    if ic in ("CL30", "CL35", "CL60") or "CHALLENGER" in up_all:
+        return ("BIZJET", "Business Jet", 470, 4850, 3400)
+    if ic in ("GLF4", "GLF5", "GLF6", "GLEX", "GL5T", "GL7T", "FA7X", "FA8X") or "GULFSTREAM" in up_all:
+        return ("BIZJET", "Business Jet", 495, 5400, 5800)
+
+    if any(k in up_all for k in ("A318", "A319", "A19N", "A320", "A20N", "A321", "A21N", "B73", "B38M", "B39M", "B75", "MD8", "BCS", "A220")):
+        fam = "A320_FAM" if any(k in up_all for k in ("A3", "A19N", "A20N", "A21N")) else ("A220_FAM" if any(k in up_all for k in ("BCS", "A220")) else "B737_FAM")
+        return (fam, "Narrowbody", 450, 5200, 3100)
+    if any(k in up_all for k in ("B74", "B76", "B77", "B78", "A33", "A34", "A35", "A38", "A300", "A306", "A310", "MD11")):
+        fam = "B777_FAM" if "B77" in up_all else ("B787_FAM" if "B78" in up_all else ("B747_FAM" if "B74" in up_all else ("A350_FAM" if "A35" in up_all else ("A380_FAM" if "A38" in up_all else "A330_FAM"))))
+        return (fam, "Widebody", 480, 7500, 6200)
+    if any(k in up_all for k in ("CRJ", "E17", "E75", "E19", "E29", "ERJ", "RJ85", "RJ1", "B46", "F28", "F70", "F100", "A148", "AN-148", "AN148")):
+        return ("REGIONAL_JET", "Regional", 430, 4600, 1600)
+    if any(k in up_all for k in _BIZJET_DETECTION_TOKENS):
+        return ("BIZJET", "Business Jet", 440, 3600, 2400)
+    if any(k in up_all for k in ("ATR", "AT4", "AT7", "DH8", "DHC6", "PC12", "TBM", "B350", "C208", "KODIAK", "KODI", "DUKE", "M500", "FSR500", "PA46", "STARSHIP", "CARAVAN", "KING AIR")):
+        return ("TURBOPROP", "Turboprop", 260, 2600, 1200)
+    return ("GA_PISTON", "General Aviation", 140, 2000, 700)
+
+
+def _is_default_first_party_pkg(pkg_name: str, developer: str = "") -> bool:
+    """Returns True if package is a stock Microsoft/Asobo first-party base-sim aircraft (not a 3rd-party addon)."""
+    pkg_low = str(pkg_name or "").strip().lower()
+    dev_low = str(developer or "").strip().lower()
+    # Explicitly treat third-party vendor prefixes as non-stock addons even when installed in Official/Steam
+    third_party_markers = (
+        "fsreborn", "flightfx", "pmdg", "fenix", "fnx-", "justflight", "aerosoft",
+        "blacksquare", "cockspur", "flysimware", "leonardo", "tfdi", "fss-", "ifly",
+        "headwind", "horizon", "fbw", "flybywire", "fslabs", "synaptic", "a2a",
+        "simworks", "sws-", "milviz", "blackbird", "gotfriends", "cowansim",
+        "hypeperformance", "parallel42", "cows-", "azurpoly", "indiafoxtecho",
+    )
+    if any(m in pkg_low or m in dev_low for m in third_party_markers):
+        return False
+    if pkg_low.startswith(_FIRST_PARTY_PKG_PREFIXES):
+        return True
+    if dev_low in ("asobo", "asobo studio", "microsoft", "microsoft / asobo", "asobo / microsoft"):
+        return True
+    return False
+
+
+def _should_aircraft_be_catalog_only(
+    pkg_name: str,
+    developer: str,
+    category: str,
+    is_community_pkg: bool,
+    catalog_id: str | None = None,
+) -> bool:
+    """
+    Determines whether an installed aircraft stays tucked in `ALL INSTALLED` (`True`) or
+    appears directly in `ACTIVE HANGAR` by default (`False`).
+    Policy (v2.0.3):
+      - All Business Jets (`category == "Business Jet"`) -> ACTIVE HANGAR by default!
+      - All third-party addons & Marketplace payware (Community or Official/Steam/OneStore) -> ACTIVE HANGAR by default!
+      - Default Asobo / Microsoft stock GA, Historic, Special, and catalog-marked stock MSFS aircraft -> ALL INSTALLED until added.
+    """
+    cat_norm = str(category or "").strip()
+    if catalog_id and catalog_id in CATALOG_BY_ID:
+        cat_def = CATALOG_BY_ID[catalog_id]
+        if cat_def.get("category") == "Business Jet":
+            return False
+        if bool(cat_def.get("catalog_only_until_activated")):
+            return True
+        return False
+
+    if cat_norm == "Business Jet":
+        return False
+    if not _is_default_first_party_pkg(pkg_name, developer):
+        return False
+    # First-party stock Asobo / Microsoft dynamic aircraft (GA, Historic, Special, default)
+    return True
 
 
 def _build_dynamic_aircraft_catalog_entry(pkg_name: str, airplane_folder: str, gen_sec: dict, flt_sec: dict, is_community_pkg: bool) -> dict | None:
@@ -2699,38 +3069,10 @@ def _build_dynamic_aircraft_catalog_entry(pkg_name: str, airplane_folder: str, g
         return None
     dyn_id = f"custom_{slug}"
 
-    # Infer reasonable performance defaults from ICAO type / name
-    icao_out = raw_icao or "ACFT"
-    fam = "GA_PISTON"
-    cat = "General Aviation"
-    kts = 140
-    min_rwy = 2000
-    rng = 700
-
-    up_all = f"{icao_out} {full_name}".upper()
-    if any(k in up_all for k in ("A318", "A319", "A320", "A321", "B73", "B75", "MD8", "BCS", "A220")):
-        fam = "A320_FAM" if "A3" in up_all else "B737_FAM"
-        cat = "Narrowbody"
-        kts, min_rwy, rng = 450, 5200, 3100
-    elif any(k in up_all for k in ("B74", "B76", "B77", "B78", "A33", "A34", "A35", "A38", "A300", "A310")):
-        fam = "A330_FAM"
-        cat = "Widebody"
-        kts, min_rwy, rng = 480, 7500, 6200
-    elif any(k in up_all for k in ("CRJ", "E17", "E19", "ERJ", "RJ85", "RJ1", "B46", "F28", "F70", "F100")):
-        fam = "REGIONAL_JET"
-        cat = "Regional"
-        kts, min_rwy, rng = 430, 4600, 1600
-    elif any(k in up_all for k in ("ATR", "DH8", "DHC6", "PC12", "TBM", "B350", "C208", "KODIAK", "DUKE")):
-        fam = "TURBOPROP"
-        cat = "Turboprop"
-        kts, min_rwy, rng = 260, 2600, 1200
-    elif any(k in up_all for k in ("CJ4", "C25", "C510", "C700", "GLF", "GLEX", "CL3", "CL6", "E55P", "SF50", "HJET", "LEAR")):
-        fam = "BIZJET"
-        cat = "Business Jet"
-        kts, min_rwy, rng = 430, 3500, 2000
-
-    # Keep GA / default aircraft catalog-inactive until user clicks '+ Add to Hangar' so Active Hangar stays clean
-    catalog_only = (cat in ("General Aviation", "Historic", "Special")) or (not is_community_pkg)
+    inferred_ic = raw_icao or _infer_basetype_from_airframe_label(f"{pkg_name} {airplane_folder} {full_name}")
+    icao_out = inferred_ic or "ACFT"
+    fam, cat, kts, min_rwy, rng = _infer_aircraft_category_and_perf(icao_out, f"{pkg_name} {airplane_folder} {full_name}")
+    catalog_only = _should_aircraft_be_catalog_only(pkg_name, ui_dev, cat, is_community_pkg, catalog_id=None)
 
     return {
         "id": dyn_id,
@@ -2747,6 +3089,160 @@ def _build_dynamic_aircraft_catalog_entry(pkg_name: str, airplane_folder: str, g
         "catalog_only_until_activated": catalog_only,
         "is_dynamic_pkg": True,
     }
+
+
+_MANIFEST_NON_FLYABLE_KEYWORDS = (
+    "livery", "liveries", "repaint", "texture", "passive", "traffic", "fsltl", "aig-",
+    "simattachment", "checklist", "soundpack", "sound-pack", "camera", "gsx",
+    "cockpit-mod", "improvement-mod", "enhancement-mod", "flight-model-mod",
+    "seatback", "-ife", " ife", "cabin-mod", "cabin-pack", "interior-mod", "efb-",
+    "tower", "pushback", "marshaller", "boat", "ship", "animal", "balloon", "blimp",
+)
+
+
+def _scan_package_manifest_fallback(pkg_path: str, pkg_name: str, is_community_root: bool) -> tuple[str | None, dict | None]:
+    """
+    Marketplace DRM (`.fsarchive`) & MSFS 2024 fallback:
+    When a package has encrypted `.fsarchive` files (so plain-text `aircraft.cfg` is absent or
+    `SimObjects/Airplanes` does not exist on disk), inspects plain-text `manifest.json`
+    (`content_type == "AIRCRAFT"`) and `layout.json` virtual paths to identify the flyable aircraft.
+    Returns `(catalog_or_dynamic_id, dynamic_catalog_dict_or_None)`.
+    """
+    manifest_path = os.path.join(pkg_path, "manifest.json")
+    if not _safe_exists(manifest_path):
+        return (None, None)
+    try:
+        with open(manifest_path, "r", encoding="utf-8-sig", errors="ignore") as mf:
+            manifest = json.load(mf)
+    except Exception:
+        return (None, None)
+    if not isinstance(manifest, dict):
+        return (None, None)
+
+    content_type = str(manifest.get("content_type") or "").strip().upper()
+    if content_type != "AIRCRAFT":
+        return (None, None)
+
+    title = str(manifest.get("title") or "").strip()
+    creator = str(manifest.get("creator") or "").strip()
+    manufacturer = str(manifest.get("manufacturer") or "").strip()
+    pkg_low = pkg_name.lower()
+    title_low = title.lower()
+    check_blob = f"{pkg_low} {title_low}"
+    if any(kw in check_blob for kw in _MANIFEST_NON_FLYABLE_KEYWORDS):
+        return (None, None)
+
+    # Inspect layout.json (when present) to confirm this is a real flyable aircraft package
+    # (not a standalone Community livery pack that set content_type="AIRCRAFT").
+    layout_path = os.path.join(pkg_path, "layout.json")
+    layout_airplane_folders: list[str] = []
+    has_fsarchive = False
+    has_airplane_paths = False
+    has_base_aircraft_files = False
+    has_only_livery_paths = False
+    try:
+        if os.path.isfile(layout_path) and os.path.getsize(layout_path) <= 15 * 1024 * 1024:
+            with open(layout_path, "r", encoding="utf-8-sig", errors="ignore") as lf:
+                lay_data = json.load(lf)
+            entries = lay_data.get("content") if isinstance(lay_data, dict) else None
+            if isinstance(entries, list) and entries:
+                airplane_paths: list[str] = []
+                for ent in entries:
+                    p_raw = str(ent.get("path") or "").replace("\\", "/") if isinstance(ent, dict) else ""
+                    if not p_raw:
+                        continue
+                    p_low = p_raw.lower()
+                    if p_low.endswith(".fsarchive"):
+                        has_fsarchive = True
+                    if "simobjects/airplanes/" in p_low:
+                        has_airplane_paths = True
+                        airplane_paths.append(p_low)
+                        after = p_raw.split("/", 2)[2] if p_low.startswith("simobjects/airplanes/") and p_raw.count("/") >= 2 else ""
+                        if after:
+                            ac_sub = after.split("/", 1)[0].strip()
+                            if ac_sub and ac_sub not in layout_airplane_folders and len(layout_airplane_folders) < 4:
+                                layout_airplane_folders.append(ac_sub)
+                        if any(
+                            p_low.endswith(sfx)
+                            for sfx in ("/flight_model.cfg", "/engines.cfg", "/systems.cfg", "/cockpit.cfg", "/common/config/aircraft.cfg", ".gltf", ".mdl")
+                        ):
+                            has_base_aircraft_files = True
+                if airplane_paths and not has_fsarchive and not has_base_aircraft_files:
+                    if all(("/liveries/" in ap or ap.endswith("/livery.cfg") or "/texture." in ap) for ap in airplane_paths):
+                        has_only_livery_paths = True
+    except Exception:
+        pass
+
+    # Also check direct .fsarchive presence on disk when layout.json wasn't parsed
+    if not has_fsarchive:
+        for ent in _safe_scandir_entries(pkg_path):
+            if ent.name.lower().endswith(".fsarchive"):
+                has_fsarchive = True
+                break
+
+    if has_only_livery_paths:
+        return (None, None)
+    if not has_fsarchive and not has_base_aircraft_files:
+        # Must contain either encrypted .fsarchive DRM OR actual base aircraft simobject files
+        # (prevents cabin/IFE/panel/texture enhancement mods that set content_type="AIRCRAFT" from creating fake aircraft).
+        return (None, None)
+
+    layout_hint = " ".join(layout_airplane_folders)
+    inferred_icao = _infer_basetype_from_airframe_label(f"{pkg_name} {title} {layout_hint}")
+    gen_hint = {
+        "icao_type_designator": inferred_icao,
+        "icao_manufacturer": manufacturer,
+        "icao_model": title,
+    }
+    flt_hint = {
+        "title": title or pkg_name,
+        "ui_type": title or (layout_airplane_folders[0] if layout_airplane_folders else pkg_name),
+        "ui_manufacturer": manufacturer,
+        "ui_createdby": creator or manufacturer or "MSFS Addon",
+    }
+
+    cat_id = _identify_catalog_aircraft_id(pkg_name, layout_hint, gen_hint, flt_hint, {})
+    if cat_id:
+        return (cat_id, None)
+
+    # Dynamic entry built cleanly from manifest.json + layout.json
+    clean_title = title or (layout_airplane_folders[0].replace("_", " ").replace("-", " ").strip() if layout_airplane_folders else pkg_name)
+    if clean_title.upper().startswith("TT:"):
+        clean_title = (layout_airplane_folders[0] if layout_airplane_folders else pkg_name).replace("_", " ").replace("-", " ").strip()
+    dev_out = creator or manufacturer or ("Community Addon" if is_community_root else "Marketplace Addon")
+    if dev_out.upper().startswith("TT:"):
+        dev_out = "MSFS Addon"
+    mfr_out = manufacturer if (manufacturer and not manufacturer.upper().startswith("TT:")) else dev_out
+
+    full_name = f"{mfr_out} {clean_title}".strip() if (mfr_out and mfr_out.lower() not in clean_title.lower() and mfr_out.lower() not in ("microsoft", "asobo", "msfs addon", "community addon", "marketplace addon")) else clean_title
+    slug = re.sub(r"[^a-z0-9]+", "_", pkg_low).strip("_")[:40]
+    if not slug or not full_name:
+        return (None, None)
+    dyn_id = f"custom_{slug}"
+
+    icao_out = inferred_icao or "ACFT"
+    fam, cat, kts, min_rwy, rng = _infer_aircraft_category_and_perf(icao_out, f"{pkg_name} {layout_hint} {full_name}")
+    catalog_only = _should_aircraft_be_catalog_only(pkg_name, dev_out, cat, is_community_root, catalog_id=None)
+
+    return (
+        dyn_id,
+        {
+            "id": dyn_id,
+            "name": full_name,
+            "developer": dev_out,
+            "manufacturer": mfr_out,
+            "icao_type": icao_out,
+            "family_group": fam,
+            "category": cat,
+            "cruise_kts": kts,
+            "min_runway_ft": min_rwy,
+            "max_range_nm": rng,
+            "default_favorite": False,
+            "catalog_only_until_activated": catalog_only,
+            "is_dynamic_pkg": True,
+            "detected_via": "manifest_drm" if has_fsarchive else "manifest_layout",
+        },
+    )
 
 
 _SKIPPED_MOUNT_WARNINGS: set[str] = set()
@@ -2792,8 +3288,27 @@ def _safe_walk_error(exc: OSError) -> None:
     _log_skipped_mount_once(getattr(exc, "filename", "") or "", exc)
 
 
+_MSFS_NESTED_CONTAINER_NAMES = (
+    "Official",
+    "Official2020",
+    "Official2024",
+    "OneStore",
+    "Steam",
+    "StreamedPackages",
+    "Community",
+    "Community2024",
+)
+_MSFS_NESTED_CONTAINER_SET_LOW = {n.lower() for n in _MSFS_NESTED_CONTAINER_NAMES}
+HANGAR_CACHE_SCHEMA_VERSION = 3
+
+
 def _expand_hangar_scan_roots(custom_scan_paths: list | None = None) -> tuple[list[str], list[tuple[str, bool]]]:
-    """Resolves active MSFS scan directories and expanded (root_path, is_community) pairs."""
+    """
+    Resolves active MSFS scan directories and expanded `(root_path, is_community)` pairs.
+    Automatically discovers nested MSFS 2020 / MSFS 2024 package containers up to 2 levels deep
+    (e.g. `D:\\Fs2024\\Community2024\\Official2024\\Steam`, `Official\\OneStore`, `StreamedPackages`)
+    with `os.path.realpath` deduplication to prevent symlink/junction cycles.
+    """
     settings = get_settings()
     raw_paths = custom_scan_paths if custom_scan_paths is not None else settings.get("scan_paths", [])
 
@@ -2807,22 +3322,44 @@ def _expand_hangar_scan_roots(custom_scan_paths: list | None = None) -> tuple[li
 
     expanded_roots: list[tuple[str, bool]] = []
     seen_roots: set[str] = set()
+    queue: list[tuple[str, int, bool]] = []
+
+    def _classify_is_community(dir_path: str, parent_is_non_comm: bool = False) -> bool:
+        if parent_is_non_comm:
+            return False
+        base_low = os.path.basename(os.path.normpath(dir_path)).lower()
+        if any(tok in base_low for tok in ("official", "onestore", "steam", "streamed")):
+            return False
+        return "community" in base_low
+
+    def _enqueue_root(dir_path: str, depth: int, parent_is_non_comm: bool = False) -> None:
+        if not dir_path or not _safe_is_dir(dir_path):
+            return
+        try:
+            real_k = os.path.normcase(os.path.realpath(dir_path))
+        except OSError:
+            real_k = os.path.normcase(os.path.normpath(dir_path))
+        if real_k in seen_roots:
+            return
+        seen_roots.add(real_k)
+        is_comm = _classify_is_community(dir_path, parent_is_non_comm=parent_is_non_comm)
+        expanded_roots.append((dir_path, is_comm))
+        if depth < 2:
+            queue.append((dir_path, depth, not is_comm))
+
     for base_dir in active_dirs:
-        if not base_dir or not _safe_exists(base_dir):
-            continue
-        norm_b = os.path.normcase(os.path.normpath(base_dir))
-        base_low = os.path.basename(norm_b).lower()
-        is_comm = ("community" in base_low) and ("official" not in base_low) and ("streamed" not in base_low)
-        if norm_b not in seen_roots:
-            seen_roots.add(norm_b)
-            expanded_roots.append((base_dir, is_comm))
-        for sub_store in ("OneStore", "Steam"):
-            cand_store = os.path.join(base_dir, sub_store)
-            if _safe_is_dir(cand_store):
-                norm_s = os.path.normcase(os.path.normpath(cand_store))
-                if norm_s not in seen_roots:
-                    seen_roots.add(norm_s)
-                    expanded_roots.append((cand_store, False))
+        if base_dir and _safe_exists(base_dir):
+            _enqueue_root(base_dir, depth=0, parent_is_non_comm=False)
+
+    while queue:
+        cur_dir, depth, cur_non_comm = queue.pop(0)
+        for sub_name in _MSFS_NESTED_CONTAINER_NAMES:
+            cand = os.path.join(cur_dir, sub_name)
+            if _safe_is_dir(cand):
+                sub_low = sub_name.lower()
+                sub_non_comm = cur_non_comm or (sub_low not in ("community", "community2024"))
+                _enqueue_root(cand, depth=depth + 1, parent_is_non_comm=sub_non_comm)
+
     return active_dirs, expanded_roots
 
 
@@ -2831,13 +3368,21 @@ def _compute_hangar_packages_fingerprint(custom_scan_paths: list | None = None) 
     Computes a fast (~75ms) SHA-1 fingerprint of installed aircraft & livery packages across
     MSFS 2020/2024 scan paths. Captures:
       - Standalone Community livery/aircraft packages added, removed, or updated
+      - Encrypted Marketplace DRM (`.fsarchive` / `manifest.json`) packages in Official/Steam/OneStore/Community
       - Multi-livery container updates (Fenix Livery Manager, iniManager, PMDG OC3) via both
         layout.json (size + mtime) AND SimObjects/Airplanes/*/liveries/* directory contents
-      - Official/Streamed aircraft additions/removals & Content.xml changes
+      - Official/Streamed aircraft additions/removals & Content.xml changes (MS Store & Steam profiles)
     Strictly ignores non-aircraft airport scenery packages so Route Scenery Isolation never
     triggers false Hangar rescans.
     """
     active_dirs, expanded_roots = _expand_hangar_scan_roots(custom_scan_paths)
+    expanded_real_set: set[str] = set()
+    for rd, _ in expanded_roots:
+        try:
+            expanded_real_set.add(os.path.normcase(os.path.realpath(rd)))
+        except OSError:
+            expanded_real_set.add(os.path.normcase(os.path.normpath(rd)))
+
     h = hashlib.sha1()
     for root_dir, is_comm in sorted(expanded_roots, key=lambda x: x[0].lower()):
         h.update(f"R:{root_dir.lower()}:{int(is_comm)}\n".encode("utf-8", "ignore"))
@@ -2845,15 +3390,46 @@ def _compute_hangar_packages_fingerprint(custom_scan_paths: list | None = None) 
         for entry in entries:
             try:
                 nl = entry.name.lower()
-                if nl.endswith(".disabled"):
+                if nl.endswith(".disabled") or nl in _MSFS_NESTED_CONTAINER_SET_LOW:
                     continue
-                if not is_comm:
-                    if any(k in nl for k in ("aircraft", "livery", "liveries", "plane", "asobo", "microsoft-aircraft", "ini", "pmdg", "fnx")):
-                        h.update(f"O:{nl}\n".encode("utf-8", "ignore"))
+                if not _safe_is_dir(entry):
                     continue
+                try:
+                    if os.path.normcase(os.path.realpath(entry.path)) in expanded_real_set:
+                        continue
+                except OSError:
+                    pass
+
                 ap_dir = os.path.join(entry.path, "SimObjects", "Airplanes")
-                if not _safe_is_dir(ap_dir):
+                has_ap_dir = _safe_is_dir(ap_dir)
+                if not is_comm:
+                    # Official/Steam/OneStore: skip obvious airport/scenery packages so scenery isolation never invalidates Hangar
+                    if any(sk in nl for sk in ("-airport-", "-scenery-", "-city-", "-poi-", "-dem-", "-mesh-", "-bushtrip-", "-landingchallenge-", "-activity-")):
+                        continue
+                    mf_path = os.path.join(entry.path, "manifest.json")
+                    try:
+                        mst = os.stat(mf_path)
+                        h.update(f"O:{nl}:{mst.st_size}:{mst.st_mtime_ns}\n".encode("utf-8", "ignore"))
+                    except OSError:
+                        if has_ap_dir or any(k in nl for k in ("aircraft", "livery", "liveries", "plane", "asobo", "microsoft-aircraft", "ini", "pmdg", "fnx", "fsreborn", "flightfx", "phenom", "praetor", "e550", "e55p")):
+                            h.update(f"O:{nl}\n".encode("utf-8", "ignore"))
                     continue
+
+                if not has_ap_dir:
+                    # Capture DRM `.fsarchive` aircraft packages placed in Community/nested roots too
+                    if any(sk in nl for sk in ("-airport-", "-scenery-", "-city-", "-poi-", "-gsx-", "gsx")):
+                        continue
+                    has_fsarch = any(sub_e.name.lower().endswith(".fsarchive") for sub_e in _safe_scandir_entries(entry.path))
+                    if not has_fsarch:
+                        continue
+                    mf_path = os.path.join(entry.path, "manifest.json")
+                    try:
+                        mst = os.stat(mf_path)
+                        h.update(f"D:{nl}:{mst.st_size}:{mst.st_mtime_ns}\n".encode("utf-8", "ignore"))
+                    except OSError:
+                        h.update(f"D:{nl}:0\n".encode("utf-8", "ignore"))
+                    continue
+
                 try:
                     st_dir = entry.stat(follow_symlinks=True)
                     h.update(f"P:{nl}:{st_dir.st_mtime_ns}\n".encode("utf-8", "ignore"))
@@ -2891,23 +3467,35 @@ def _compute_hangar_packages_fingerprint(custom_scan_paths: list | None = None) 
                 _log_skipped_mount_once(getattr(entry, "path", root_dir), exc)
                 continue
 
-    # Include MSFS Content.xml stat if adjacent to scan paths (cloud-streamed aircraft updates)
+    # Include MSFS Content.xml stat (adjacent to scan paths + MS Store & Steam user profile folders)
     seen_cxml: set[str] = set()
+
+    def _hash_cxml(cxml_p: str) -> None:
+        if not cxml_p:
+            return
+        norm_c = os.path.normcase(os.path.normpath(cxml_p))
+        if norm_c in seen_cxml:
+            return
+        seen_cxml.add(norm_c)
+        try:
+            cst = os.stat(cxml_p)
+            h.update(f"C:{norm_c}:{cst.st_size}:{cst.st_mtime_ns}\n".encode("utf-8", "ignore"))
+        except OSError:
+            pass
+
+    try:
+        import scanner as _sc_fp
+        for sx in (_sc_fp.get_content_xml_paths() or []):
+            _hash_cxml(sx)
+    except Exception:
+        pass
+
     for base_dir in active_dirs:
         if not base_dir:
             continue
         parent_dir = os.path.dirname(os.path.normpath(base_dir))
         for cand_base in (parent_dir, os.path.dirname(parent_dir)):
-            cxml = os.path.join(cand_base, "Content.xml")
-            norm_c = os.path.normcase(os.path.normpath(cxml))
-            if norm_c in seen_cxml:
-                continue
-            seen_cxml.add(norm_c)
-            try:
-                cst = os.stat(cxml)
-                h.update(f"C:{norm_c}:{cst.st_size}:{cst.st_mtime_ns}\n".encode("utf-8", "ignore"))
-            except OSError:
-                pass
+            _hash_cxml(os.path.join(cand_base, "Content.xml"))
 
     return h.hexdigest()
 
@@ -2915,8 +3503,9 @@ def _compute_hangar_packages_fingerprint(custom_scan_paths: list | None = None) 
 def scan_hangar_packages(custom_scan_paths: list | None = None) -> dict:
     """
     Scans MSFS 2020 and MSFS 2024 package directories for:
-      1. Legacy & MSFS 2024 `SimObjects/Airplanes/*/aircraft.cfg` (and `presets/*/*/config/aircraft.cfg`)
+      1. Legacy & MSFS 2024 `SimObjects/Airplanes/*/aircraft.cfg` (and `common/config/` + `presets/*/*/config/aircraft.cfg`)
       2. MSFS 2024 modular `SimObjects/Airplanes/*/liveries/*/*/livery.cfg`
+      3. Encrypted Marketplace DRM (`.fsarchive`) aircraft packages via plain-text `manifest.json` + `layout.json`
     Applies the 2-Tier Airline Matcher and merges user Hangar preferences.
     """
     with _HANGAR_SCAN_LOCK:
@@ -2929,12 +3518,40 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
     active_dirs, expanded_roots = _expand_hangar_scan_roots(custom_scan_paths)
     packages_fp = _compute_hangar_packages_fingerprint(custom_scan_paths)
 
+    expanded_real_set: set[str] = set()
+    for rd, _ in expanded_roots:
+        try:
+            expanded_real_set.add(os.path.normcase(os.path.realpath(rd)))
+        except OSError:
+            expanded_real_set.add(os.path.normcase(os.path.normpath(rd)))
+
     detected_aircraft_ids = set()
     catalog_installed_ids = set()
     dynamic_aircraft_by_id: dict[str, dict] = {}
     # Map aircraft_id -> list of livery dicts
     liveries_by_aircraft: dict[str, list[dict]] = {ac["id"]: [] for ac in BASE_AIRCRAFT_CATALOG}
     seen_livery_keys = set()
+
+    def _register_found_aircraft(ac_id: str, pkg_name: str, is_comm_root: bool, dyn_entry: dict | None = None) -> None:
+        if dyn_entry is not None:
+            if ac_id not in dynamic_aircraft_by_id:
+                dynamic_aircraft_by_id[ac_id] = dyn_entry
+            liveries_by_aircraft.setdefault(ac_id, [])
+            cat_only = bool(dyn_entry.get("catalog_only_until_activated"))
+        else:
+            cat_def = CATALOG_BY_ID.get(ac_id, {})
+            liveries_by_aircraft.setdefault(ac_id, [])
+            cat_only = _should_aircraft_be_catalog_only(
+                pkg_name,
+                cat_def.get("developer", ""),
+                cat_def.get("category", ""),
+                is_comm_root,
+                catalog_id=ac_id if ac_id in CATALOG_BY_ID else None,
+            )
+        if not cat_only:
+            detected_aircraft_ids.add(ac_id)
+        else:
+            catalog_installed_ids.add(ac_id)
 
     for base_dir, is_community_root in expanded_roots:
         if not _safe_exists(base_dir):
@@ -2946,160 +3563,83 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
                 if not _safe_is_dir(pkg_entry):
                     continue
                 pkg_name = pkg_entry.name
-                if _is_excluded_package(pkg_name):
+                if pkg_name.lower() in _MSFS_NESTED_CONTAINER_SET_LOW:
                     continue
-
-                sim_airplanes_dir = os.path.join(pkg_entry.path, "SimObjects", "Airplanes")
-                if not _safe_exists(sim_airplanes_dir):
+                try:
+                    if os.path.normcase(os.path.realpath(pkg_entry.path)) in expanded_real_set:
+                        continue
+                except OSError:
+                    pass
+                if _is_excluded_package(pkg_name):
                     continue
             except OSError as exc:
                 _log_skipped_mount_once(getattr(pkg_entry, "path", base_dir), exc)
                 continue
 
-            # Walk inside SimObjects/Airplanes for aircraft.cfg and livery.cfg (resilient to untrusted mount points)
-            for root_dir, _, files in os.walk(sim_airplanes_dir, onerror=_safe_walk_error):
-                files_lower = {f.lower(): f for f in files}
-
-                # --- CASE A: MSFS 2024 Modular `livery.cfg` ---
-                if "livery.cfg" in files_lower:
-                    cfg_path = os.path.join(root_dir, files_lower["livery.cfg"])
-                    rel_path = os.path.relpath(cfg_path, pkg_entry.path)
-                    livery_folder = os.path.basename(root_dir)
-                    sections = _parse_cfg_sections(cfg_path)
-
-                    gen_sec = sections.get("GENERAL", {})
-                    flt_sec = sections.get("FLTSIM", sections.get("FLTSIM.0", {}))
-                    sel_sec = sections.get("SELECTION", {})
-                    dyn_sec = sections.get("PANEL_DYNAMICPARAMETERS", {})
-
-                    merged_fields = {}
-                    merged_fields.update(gen_sec)
-                    merged_fields.update(flt_sec)
-                    merged_fields.update(sel_sec)
-                    merged_fields.update(dyn_sec)
-
-                    ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, flt_sec, sel_sec)
-                    if not ac_id:
+            found_aircraft_in_pkg = False
+            sim_airplanes_dir = os.path.join(pkg_entry.path, "SimObjects", "Airplanes")
+            if _safe_exists(sim_airplanes_dir):
+                # Pre-collect MSFS 2024 modular `common/config/aircraft.cfg` [GENERAL] metadata per airplane subfolder
+                # so preset configs under `presets/*/*/config/aircraft.cfg` inherit `icao_type_designator` & model info.
+                common_general_by_ac_root: dict[str, dict[str, str]] = {}
+                for ac_sub in _safe_scandir_entries(sim_airplanes_dir):
+                    if not _safe_is_dir(ac_sub):
                         continue
+                    common_cfg = os.path.join(ac_sub.path, "common", "config", "aircraft.cfg")
+                    if _safe_exists(common_cfg):
+                        c_secs = _parse_cfg_sections(common_cfg)
+                        c_gen = c_secs.get("GENERAL", {})
+                        if c_gen:
+                            common_general_by_ac_root[os.path.normcase(os.path.normpath(ac_sub.path))] = c_gen
 
-                    cat_def = CATALOG_BY_ID.get(ac_id, {})
-                    if is_community_root and not cat_def.get("catalog_only_until_activated"):
-                        detected_aircraft_ids.add(ac_id)
-                    else:
-                        catalog_installed_ids.add(ac_id)
-                    display_name = gen_sec.get("name") or flt_sec.get("title") or livery_folder
-                    variation = flt_sec.get("ui_variation") or ""
+                # Walk inside SimObjects/Airplanes for aircraft.cfg and livery.cfg (resilient to untrusted mount points)
+                for root_dir, _, files in os.walk(sim_airplanes_dir, onerror=_safe_walk_error):
+                    files_lower = {f.lower(): f for f in files}
 
-                    if _is_factory_house_livery(livery_folder, display_name, variation):
-                        continue
+                    # Determine top-level airplane folder name under SimObjects/Airplanes (useful for modular presets)
+                    rel_from_sim = os.path.relpath(root_dir, sim_airplanes_dir)
+                    top_ac_folder = rel_from_sim.split(os.sep, 1)[0] if rel_from_sim and rel_from_sim != "." else os.path.basename(root_dir)
+                    top_ac_key = os.path.normcase(os.path.normpath(os.path.join(sim_airplanes_dir, top_ac_folder)))
+                    inherited_common_gen = common_general_by_ac_root.get(top_ac_key, {})
 
-                    airline_info = resolve_airline_2tier(merged_fields, folder_hint=livery_folder, pkg_hint=pkg_name)
-                    if not airline_info:
-                        continue
+                    # --- CASE A: MSFS 2024 Modular `livery.cfg` ---
+                    if "livery.cfg" in files_lower:
+                        cfg_path = os.path.join(root_dir, files_lower["livery.cfg"])
+                        rel_path = os.path.relpath(cfg_path, pkg_entry.path)
+                        livery_folder = os.path.basename(root_dir)
+                        sections = _parse_cfg_sections(cfg_path)
 
-                    reg = format_canonical_registration(_extract_registration(merged_fields, display_name, livery_folder))
-                    selcal = _extract_selcal(merged_fields, display_name)
-                    eng_var, wt_var = _extract_livery_variant_tags(merged_fields, display_name, livery_folder, rel_path)
-                    norm_reg_key = normalize_registration(reg)
-                    dedup_key = (
-                        ac_id,
-                        airline_info["airline_icao"],
-                        norm_reg_key or display_name.lower(),
-                        eng_var,
-                        "SL" if wt_var == "SL" else "WT",
-                    )
-                    if dedup_key in seen_livery_keys:
-                        continue
-                    seen_livery_keys.add(dedup_key)
-
-                    liveries_by_aircraft[ac_id].append({
-                        "title": display_name,
-                        "registration": reg,
-                        "selcal": selcal,
-                        "engine_variant": eng_var,
-                        "wingtip_variant": wt_var,
-                        "airline_icao": airline_info["airline_icao"],
-                        "airline_iata": airline_info["airline_iata"],
-                        "airline_name": airline_info["airline_name"],
-                        "route_db_names": airline_info["route_db_names"],
-                        "match_tier": airline_info["match_tier"],
-                        "package": pkg_name,
-                        "format": "MSFS2024_LIVERY_CFG",
-                        "is_manual": False,
-                    })
-
-                # --- CASE B: Legacy MSFS 2020 & MSFS 2024 Preset `aircraft.cfg` ---
-                if "aircraft.cfg" in files_lower:
-                    cfg_path = os.path.join(root_dir, files_lower["aircraft.cfg"])
-                    rel_path = os.path.relpath(cfg_path, pkg_entry.path)
-                    airplane_folder = os.path.basename(root_dir)
-                    sections = _parse_cfg_sections(cfg_path)
-                    gen_sec = sections.get("GENERAL", {})
-
-                    # Collect all [FLTSIM.x] sections
-                    fltsim_keys = [k for k in sections.keys() if k == "FLTSIM" or k.startswith("FLTSIM.")]
-                    if not fltsim_keys:
-                        # Base preset config without fltsim variations
-                        ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, {}, {})
-                        if ac_id:
-                            cat_def = CATALOG_BY_ID.get(ac_id, {})
-                            if is_community_root and not cat_def.get("catalog_only_until_activated"):
-                                detected_aircraft_ids.add(ac_id)
-                            else:
-                                catalog_installed_ids.add(ac_id)
-                        continue
-
-                    for fk in fltsim_keys:
-                        flt_sec = sections[fk]
-                        # Skip AI traffic or non-user-selectable entries
-                        if str(flt_sec.get("isairtraffic", "0")).strip() == "1":
-                            continue
-                        if str(flt_sec.get("isuserselectable", "1")).strip() == "0":
-                            continue
-
-                        ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, flt_sec, {})
-                        if not ac_id:
-                            # Dynamic fallback for flyable Community/Official aircraft not in BASE_AIRCRAFT_CATALOG (e.g. Bagolu C172M)
-                            # Only index base aircraft packages (with panel/model/flight_model.cfg or icao_type_designator), never standalone livery-only packs for unknown addons
-                            has_base_simobj = any(
-                                bf in files_lower for bf in ("flight_model.cfg", "engines.cfg", "systems.cfg", "cockpit.cfg")
-                            ) or bool(gen_sec.get("icao_type_designator"))
-                            if has_base_simobj:
-                                dyn_entry = _build_dynamic_aircraft_catalog_entry(pkg_name, airplane_folder, gen_sec, flt_sec, is_community_root)
-                                if dyn_entry:
-                                    ac_id = dyn_entry["id"]
-                                    if ac_id not in dynamic_aircraft_by_id:
-                                        dynamic_aircraft_by_id[ac_id] = dyn_entry
-                                    liveries_by_aircraft.setdefault(ac_id, [])
-                                    if is_community_root and not dyn_entry.get("catalog_only_until_activated"):
-                                        detected_aircraft_ids.add(ac_id)
-                                    else:
-                                        catalog_installed_ids.add(ac_id)
-                            if not ac_id:
-                                continue
-                        else:
-                            cat_def = CATALOG_BY_ID.get(ac_id, {})
-                            if is_community_root and not cat_def.get("catalog_only_until_activated"):
-                                detected_aircraft_ids.add(ac_id)
-                            else:
-                                catalog_installed_ids.add(ac_id)
-                        display_name = flt_sec.get("title") or flt_sec.get("ui_variation") or airplane_folder
-                        variation = flt_sec.get("ui_variation") or ""
-
-                        if _is_factory_house_livery(airplane_folder, display_name, variation):
-                            continue
+                        gen_sec = dict(inherited_common_gen)
+                        gen_sec.update(sections.get("GENERAL", {}))
+                        flt_sec = sections.get("FLTSIM", sections.get("FLTSIM.0", {}))
+                        sel_sec = sections.get("SELECTION", {})
+                        dyn_sec = sections.get("PANEL_DYNAMICPARAMETERS", {})
 
                         merged_fields = {}
                         merged_fields.update(gen_sec)
                         merged_fields.update(flt_sec)
+                        merged_fields.update(sel_sec)
+                        merged_fields.update(dyn_sec)
 
-                        airline_info = resolve_airline_2tier(merged_fields, folder_hint=airplane_folder, pkg_hint=pkg_name)
+                        ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, flt_sec, sel_sec)
+                        if not ac_id:
+                            continue
+
+                        found_aircraft_in_pkg = True
+                        _register_found_aircraft(ac_id, pkg_name, is_community_root, dyn_entry=None)
+                        display_name = gen_sec.get("name") or flt_sec.get("title") or livery_folder
+                        variation = flt_sec.get("ui_variation") or ""
+
+                        if _is_factory_house_livery(livery_folder, display_name, variation):
+                            continue
+
+                        airline_info = resolve_airline_2tier(merged_fields, folder_hint=livery_folder, pkg_hint=pkg_name)
                         if not airline_info:
                             continue
 
-                        reg = format_canonical_registration(_extract_registration(merged_fields, display_name, airplane_folder))
+                        reg = format_canonical_registration(_extract_registration(merged_fields, display_name, livery_folder))
                         selcal = _extract_selcal(merged_fields, display_name)
-                        eng_var, wt_var = _extract_livery_variant_tags(merged_fields, display_name, airplane_folder, rel_path)
+                        eng_var, wt_var = _extract_livery_variant_tags(merged_fields, display_name, livery_folder, rel_path)
                         norm_reg_key = normalize_registration(reg)
                         dedup_key = (
                             ac_id,
@@ -3124,12 +3664,113 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
                             "route_db_names": airline_info["route_db_names"],
                             "match_tier": airline_info["match_tier"],
                             "package": pkg_name,
-                            "format": "AIRCRAFT_CFG",
+                            "format": "MSFS2024_LIVERY_CFG",
                             "is_manual": False,
                         })
 
+                    # --- CASE B: Legacy MSFS 2020 & MSFS 2024 Modular/Preset `aircraft.cfg` ---
+                    if "aircraft.cfg" in files_lower:
+                        cfg_path = os.path.join(root_dir, files_lower["aircraft.cfg"])
+                        rel_path = os.path.relpath(cfg_path, pkg_entry.path)
+                        airplane_folder = top_ac_folder if os.path.basename(root_dir).lower() == "config" else os.path.basename(root_dir)
+                        sections = _parse_cfg_sections(cfg_path)
+                        gen_sec = dict(inherited_common_gen)
+                        gen_sec.update(sections.get("GENERAL", {}))
+
+                        has_base_simobj = any(
+                            bf in files_lower for bf in ("flight_model.cfg", "engines.cfg", "systems.cfg", "cockpit.cfg")
+                        ) or bool(gen_sec.get("icao_type_designator")) or bool(inherited_common_gen)
+
+                        # Collect all [FLTSIM.x] sections
+                        fltsim_keys = [k for k in sections.keys() if k == "FLTSIM" or k.startswith("FLTSIM.")]
+                        if not fltsim_keys:
+                            # Base modular config (`common/config/aircraft.cfg`) without [FLTSIM.x] variations
+                            ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, {}, {})
+                            if ac_id:
+                                found_aircraft_in_pkg = True
+                                _register_found_aircraft(ac_id, pkg_name, is_community_root, dyn_entry=None)
+                            elif has_base_simobj:
+                                dyn_entry = _build_dynamic_aircraft_catalog_entry(pkg_name, airplane_folder, gen_sec, {}, is_community_root)
+                                if dyn_entry:
+                                    found_aircraft_in_pkg = True
+                                    _register_found_aircraft(dyn_entry["id"], pkg_name, is_community_root, dyn_entry=dyn_entry)
+                            continue
+
+                        for fk in fltsim_keys:
+                            flt_sec = sections[fk]
+                            # Skip AI traffic or non-user-selectable entries
+                            if str(flt_sec.get("isairtraffic", "0")).strip() == "1":
+                                continue
+                            if str(flt_sec.get("isuserselectable", "1")).strip() == "0":
+                                continue
+
+                            ac_id = _identify_catalog_aircraft_id(pkg_name, rel_path, gen_sec, flt_sec, {})
+                            if not ac_id:
+                                if has_base_simobj:
+                                    dyn_entry = _build_dynamic_aircraft_catalog_entry(pkg_name, airplane_folder, gen_sec, flt_sec, is_community_root)
+                                    if dyn_entry:
+                                        ac_id = dyn_entry["id"]
+                                        found_aircraft_in_pkg = True
+                                        _register_found_aircraft(ac_id, pkg_name, is_community_root, dyn_entry=dyn_entry)
+                                if not ac_id:
+                                    continue
+                            else:
+                                found_aircraft_in_pkg = True
+                                _register_found_aircraft(ac_id, pkg_name, is_community_root, dyn_entry=None)
+
+                            display_name = flt_sec.get("title") or flt_sec.get("ui_variation") or airplane_folder
+                            variation = flt_sec.get("ui_variation") or ""
+
+                            if _is_factory_house_livery(airplane_folder, display_name, variation):
+                                continue
+
+                            merged_fields = {}
+                            merged_fields.update(gen_sec)
+                            merged_fields.update(flt_sec)
+
+                            airline_info = resolve_airline_2tier(merged_fields, folder_hint=airplane_folder, pkg_hint=pkg_name)
+                            if not airline_info:
+                                continue
+
+                            reg = format_canonical_registration(_extract_registration(merged_fields, display_name, airplane_folder))
+                            selcal = _extract_selcal(merged_fields, display_name)
+                            eng_var, wt_var = _extract_livery_variant_tags(merged_fields, display_name, airplane_folder, rel_path)
+                            norm_reg_key = normalize_registration(reg)
+                            dedup_key = (
+                                ac_id,
+                                airline_info["airline_icao"],
+                                norm_reg_key or display_name.lower(),
+                                eng_var,
+                                "SL" if wt_var == "SL" else "WT",
+                            )
+                            if dedup_key in seen_livery_keys:
+                                continue
+                            seen_livery_keys.add(dedup_key)
+
+                            liveries_by_aircraft[ac_id].append({
+                                "title": display_name,
+                                "registration": reg,
+                                "selcal": selcal,
+                                "engine_variant": eng_var,
+                                "wingtip_variant": wt_var,
+                                "airline_icao": airline_info["airline_icao"],
+                                "airline_iata": airline_info["airline_iata"],
+                                "airline_name": airline_info["airline_name"],
+                                "route_db_names": airline_info["route_db_names"],
+                                "match_tier": airline_info["match_tier"],
+                                "package": pkg_name,
+                                "format": "AIRCRAFT_CFG",
+                                "is_manual": False,
+                            })
+
+            # --- CASE C: Marketplace DRM (`.fsarchive`) & Manifest Fallback ---
+            if not found_aircraft_in_pkg:
+                mf_ac_id, mf_dyn = _scan_package_manifest_fallback(pkg_entry.path, pkg_name, is_community_root)
+                if mf_ac_id:
+                    _register_found_aircraft(mf_ac_id, pkg_name, is_community_root, dyn_entry=mf_dyn)
+
     # Specialized rule: if `fnx-aircraft-319-321` is installed, mark both `fenix_a319` and `fenix_a321` as detected!
-    for base_dir in active_dirs:
+    for base_dir, _ in expanded_roots:
         if _safe_exists(os.path.join(base_dir, "fnx-aircraft-319-321")):
             detected_aircraft_ids.add("fenix_a319")
             detected_aircraft_ids.add("fenix_a321")
@@ -3137,8 +3778,15 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
             detected_aircraft_ids.add("inibuilds_a359")
             detected_aircraft_ids.add("inibuilds_a35k")
 
-    # Also index cloud-streamed & Official MSFS 2020/2024 aircraft from Content.xml into `catalog_installed_ids`
-    cxml_ids, cxml_livs = _discover_msfs_content_xml_installed_aircraft(active_dirs, dynamic_aircraft_by_id)
+    # Also index cloud-streamed & Official MSFS 2020/2024 aircraft from Content.xml
+    cxml_auto_active: set[str] = set()
+    cxml_ids, cxml_livs = _discover_msfs_content_xml_installed_aircraft(
+        active_dirs,
+        dynamic_aircraft_by_id,
+        auto_active_out=cxml_auto_active,
+    )
+    for cid in cxml_auto_active:
+        detected_aircraft_ids.add(cid)
     for cid in cxml_ids:
         if cid not in detected_aircraft_ids:
             catalog_installed_ids.add(cid)
@@ -3153,7 +3801,7 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
     elapsed_ms = int((time.time() - t0) * 1000)
 
     raw_scan = {
-        "schema_version": 2,
+        "schema_version": HANGAR_CACHE_SCHEMA_VERSION,
         "packages_fingerprint": packages_fp,
         "scanned_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "scan_duration_ms": elapsed_ms,
@@ -3183,6 +3831,9 @@ def get_hangar_preferences() -> dict:
     sb_map = prefs.get("simbrief_airframes")
     if not isinstance(sb_map, dict):
         sb_map = {}
+    custom_ac = prefs.get("custom_aircraft")
+    if not isinstance(custom_ac, list):
+        custom_ac = []
     return {
         "favorite_aircraft_ids": prefs.get("favorite_aircraft_ids"),  # None until initialized
         "manual_installed_aircraft_ids": prefs.get("manual_installed_aircraft_ids", []),
@@ -3190,6 +3841,7 @@ def get_hangar_preferences() -> dict:
         "manual_liveries": prefs.get("manual_liveries", []),  # Preserved for backward-compatible state safety
         "disabled_liveries": prefs.get("disabled_liveries", []),  # List of "aircraft_id:airline_icao"
         "simbrief_airframes": dict(sb_map),  # Map of aircraft_id -> custom SimBrief Airframe ID ("" = AUTO addon variant)
+        "custom_aircraft": [dict(c) for c in custom_ac if isinstance(c, dict) and c.get("id")],
     }
 
 
@@ -3217,6 +3869,18 @@ def save_hangar_preferences(new_prefs: dict) -> dict:
             if norm_v:
                 cleaned_sb[str(k)] = norm_v
         current["simbrief_airframes"] = cleaned_sb
+    if "custom_aircraft" in new_prefs and isinstance(new_prefs["custom_aircraft"], list):
+        dedup_custom: list[dict] = []
+        seen_cids: set[str] = set()
+        for item in new_prefs["custom_aircraft"]:
+            if not isinstance(item, dict):
+                continue
+            cid = str(item.get("id") or "").strip()
+            if not cid or cid in seen_cids:
+                continue
+            seen_cids.add(cid)
+            dedup_custom.append(item)
+        current["custom_aircraft"] = dedup_custom
 
     settings["hangar_preferences"] = current
     save_settings(settings)
@@ -3229,6 +3893,186 @@ def save_hangar_preferences(new_prefs: dict) -> dict:
     except Exception:
         pass
     return get_or_scan_hangar_state(force_rescan=False, check_disk=False)
+
+
+_CATEGORY_DEFAULT_SPECS: dict[str, tuple[str, int, int, int]] = {
+    "Business Jet": ("BIZJET", 450, 3600, 2600),
+    "Narrowbody": ("A320_FAM", 455, 5500, 3200),
+    "Widebody": ("A330_FAM", 480, 7500, 6500),
+    "Regional": ("REGIONAL_JET", 430, 4600, 1600),
+    "Turboprop": ("TURBOPROP", 270, 2600, 1300),
+    "General Aviation": ("GA_PISTON", 150, 2000, 750),
+}
+
+
+def add_custom_hangar_aircraft(spec: dict) -> dict:
+    """
+    Adds or updates a user-defined custom aircraft (manual entry or imported from SimBrief Saved Airframes)
+    inside `settings.json -> hangar_preferences.custom_aircraft` and activates it in `ACTIVE HANGAR`.
+    """
+    if not isinstance(spec, dict):
+        raise ValueError("Invalid aircraft specification.")
+    icao_raw = re.sub(r"[^A-Z0-9]", "", str(spec.get("icao_type") or "").strip().upper())[:4]
+    name_raw = str(spec.get("name") or "").strip()
+    if not icao_raw or len(icao_raw) < 2:
+        raise ValueError("Valid ICAO aircraft type is required (e.g. E550, E55P, C700).")
+    if not name_raw:
+        name_raw = f"Custom {icao_raw}"
+
+    inferred_fam, inferred_cat, inf_kts, inf_rwy, inf_rng = _infer_aircraft_category_and_perf(icao_raw, name_raw)
+    req_cat = str(spec.get("category") or "").strip()
+    if req_cat in _CATEGORY_DEFAULT_SPECS:
+        cat_final = req_cat
+        cat_fam, cat_kts, cat_rwy, cat_rng = _CATEGORY_DEFAULT_SPECS[req_cat]
+        # Keep exact ICAO preset specs when category matches inferred category (e.g. E550 -> 4018 NM)
+        if cat_final == inferred_cat:
+            fam_final = str(spec.get("family_group") or inferred_fam).strip().upper() or inferred_fam
+            def_kts, def_rwy, def_rng = inf_kts, inf_rwy, inf_rng
+        else:
+            fam_final = str(spec.get("family_group") or cat_fam).strip().upper() or cat_fam
+            def_kts, def_rwy, def_rng = cat_kts, cat_rwy, cat_rng
+    else:
+        cat_final = inferred_cat
+        fam_final = str(spec.get("family_group") or inferred_fam).strip().upper() or inferred_fam
+        def_kts, def_rwy, def_rng = inf_kts, inf_rwy, inf_rng
+
+    def _safe_int(val, fallback, lo, hi):
+        try:
+            iv = int(round(float(val)))
+            return max(lo, min(hi, iv)) if iv > 0 else fallback
+        except Exception:
+            return fallback
+
+    cruise_kts = _safe_int(spec.get("cruise_kts"), def_kts, 60, 620)
+    min_rwy_ft = _safe_int(spec.get("min_runway_ft"), def_rwy, 500, 12000)
+    max_rng_nm = _safe_int(spec.get("max_range_nm"), def_rng, 100, 11000)
+    dev_raw = str(spec.get("developer") or "").strip() or ("SimBrief Airframe" if spec.get("source") == "simbrief" else "Custom Aircraft")
+    mfr_raw = str(spec.get("manufacturer") or "").strip() or name_raw.split()[0]
+    reg_raw = format_canonical_registration(str(spec.get("registration") or "").strip())
+    sb_id = normalize_simbrief_airframe_id(spec.get("simbrief_airframe_id") or "")
+    source_tag = "simbrief" if str(spec.get("source") or "").strip().lower() == "simbrief" else "manual"
+
+    explicit_id = str(spec.get("id") or "").strip()
+    if explicit_id and explicit_id.startswith("user_"):
+        ac_id = re.sub(r"[^a-z0-9_]+", "_", explicit_id.lower()).strip("_")[:48]
+    else:
+        slug_base = re.sub(r"[^a-z0-9]+", "_", f"{icao_raw}_{name_raw}".lower()).strip("_")[:38]
+        ac_id = f"user_{slug_base}" if slug_base else f"user_{icao_raw.lower()}"
+
+    entry = {
+        "id": ac_id,
+        "name": name_raw,
+        "developer": dev_raw,
+        "manufacturer": mfr_raw,
+        "icao_type": icao_raw,
+        "family_group": fam_final,
+        "category": cat_final,
+        "cruise_kts": cruise_kts,
+        "min_runway_ft": min_rwy_ft,
+        "max_range_nm": max_rng_nm,
+        "registration": reg_raw,
+        "default_registration": reg_raw,
+        "simbrief_airframe_id": sb_id,
+        "source": source_tag,
+        "default_favorite": False,
+        "catalog_only_until_activated": False,
+        "is_custom_user_aircraft": True,
+    }
+
+    prefs = get_hangar_preferences()
+    custom_list = [c for c in (prefs.get("custom_aircraft") or []) if isinstance(c, dict) and c.get("id") != ac_id]
+    custom_list.append(entry)
+
+    hidden_list = [hid for hid in (prefs.get("manual_disabled_aircraft_ids") or []) if hid != ac_id]
+    sb_map = dict(prefs.get("simbrief_airframes") or {})
+    if sb_id:
+        sb_map[ac_id] = sb_id
+
+    payload_upd: dict = {
+        "custom_aircraft": custom_list,
+        "manual_disabled_aircraft_ids": hidden_list,
+        "simbrief_airframes": sb_map,
+    }
+    return save_hangar_preferences(payload_upd)
+
+
+def remove_custom_hangar_aircraft(aircraft_id: str) -> dict:
+    """Deletes a user-defined custom aircraft from `settings.json -> hangar_preferences.custom_aircraft`."""
+    ac_id = str(aircraft_id or "").strip()
+    if not ac_id:
+        return get_or_scan_hangar_state(force_rescan=False, check_disk=False)
+    prefs = get_hangar_preferences()
+    custom_list = [c for c in (prefs.get("custom_aircraft") or []) if isinstance(c, dict) and c.get("id") != ac_id]
+    hidden_list = [hid for hid in (prefs.get("manual_disabled_aircraft_ids") or []) if hid != ac_id]
+    manual_act_list = [mid for mid in (prefs.get("manual_installed_aircraft_ids") or []) if mid != ac_id]
+    sb_map = dict(prefs.get("simbrief_airframes") or {})
+    sb_map.pop(ac_id, None)
+    upd: dict = {
+        "custom_aircraft": custom_list,
+        "manual_disabled_aircraft_ids": hidden_list,
+        "manual_installed_aircraft_ids": manual_act_list,
+        "simbrief_airframes": sb_map,
+    }
+    if isinstance(prefs.get("favorite_aircraft_ids"), list):
+        upd["favorite_aircraft_ids"] = [fid for fid in prefs["favorite_aircraft_ids"] if fid != ac_id]
+    return save_hangar_preferences(upd)
+
+
+def import_simbrief_airframe_to_hangar(airframe_id: str) -> dict:
+    """
+    Creates (or updates) an active Hangar entry directly from a synced SimBrief Saved Airframe
+    in `simbrief_saved_airframes.json` (useful when an MSFS 2024 Marketplace aircraft is streamed-only or DRM-encrypted).
+    """
+    target_id = normalize_simbrief_airframe_id(airframe_id)
+    if not target_id:
+        raise ValueError("SimBrief Airframe ID is required.")
+    saved_list, _ = load_saved_simbrief_airframes()
+    match = next((sa for sa in saved_list if isinstance(sa, dict) and str(sa.get("airframe_id") or "").strip() == target_id), None)
+    if not match:
+        raise ValueError(f"SimBrief Saved Airframe '{target_id}' not found in local synced airframes.")
+
+    label = str(match.get("label") or "").strip()
+    reg = str(match.get("reg") or "").strip()
+    base_type = str(match.get("base_type") or "").strip().upper()
+    if not base_type:
+        base_type = _infer_basetype_from_airframe_label(f"{label} {match.get('name', '')}")
+    if not base_type:
+        raise ValueError(f"Could not infer ICAO aircraft type from SimBrief airframe '{label or target_id}'. Please add it manually.")
+
+    # Check if this SimBrief airframe matches a known BASE_AIRCRAFT_CATALOG entry (for clean canonical name/perf)
+    known_cat = next((c for c in BASE_AIRCRAFT_CATALOG if str(c.get("icao_type") or "").upper() == base_type and c.get("category") == "Business Jet"), None)
+    if known_cat is None:
+        known_cat = next((c for c in BASE_AIRCRAFT_CATALOG if str(c.get("icao_type") or "").upper() == base_type), None)
+
+    clean_display = label or (known_cat["name"] if known_cat else f"{base_type} (SimBrief)")
+    # Strip leading registration prefix from label if redundant (e.g. "N600PR - Embraer Praetor 600")
+    if reg and clean_display.upper().startswith(reg.upper()):
+        rest = re.sub(r"^[\s\-|:/]+", "", clean_display[len(reg):]).strip()
+        if len(rest) >= 3:
+            clean_display = rest
+
+    fam, cat, kts, min_rwy, rng = _infer_aircraft_category_and_perf(base_type, f"{clean_display} {label}")
+    if known_cat:
+        dev_name = known_cat.get("developer") or "SimBrief Airframe"
+        mfr_name = known_cat.get("manufacturer") or clean_display.split()[0]
+    else:
+        dev_name = "SimBrief Airframe"
+        mfr_name = clean_display.split()[0]
+
+    return add_custom_hangar_aircraft({
+        "name": clean_display,
+        "icao_type": base_type,
+        "category": cat,
+        "family_group": fam,
+        "developer": dev_name,
+        "manufacturer": mfr_name,
+        "cruise_kts": kts,
+        "min_runway_ft": min_rwy,
+        "max_range_nm": rng,
+        "registration": reg,
+        "simbrief_airframe_id": target_id,
+        "source": "simbrief",
+    })
 
 
 def set_hangar_simbrief_airframe(aircraft_id: str, airframe_id: str) -> dict:
@@ -3344,8 +4188,17 @@ def set_hangar_aircraft_hidden(aircraft_id: str, hidden: bool | None = None) -> 
             except Exception:
                 detected_set = set()
 
+    custom_user_ids = {
+        str(c.get("id") or "").strip()
+        for c in (prefs.get("custom_aircraft") or [])
+        if isinstance(c, dict) and c.get("id")
+    }
     cat_def = CATALOG_BY_ID.get(ac_id, {})
-    is_auto_active_addon = (ac_id in detected_set) and not bool(cat_def.get("catalog_only_until_activated"))
+    is_auto_active_addon = (
+        (ac_id in custom_user_ids)
+        or ((ac_id in detected_set) and not bool(cat_def.get("catalog_only_until_activated")))
+        or (cat_def.get("category") == "Business Jet" and not bool(cat_def.get("catalog_only_until_activated")))
+    )
     currently_active = (ac_id not in hidden_set) if is_auto_active_addon else (ac_id in manual_act_set and ac_id not in hidden_set)
 
     target_hidden = currently_active if hidden is None else bool(hidden)
@@ -3390,7 +4243,9 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
     raw_liv_map = dict(raw_scan.get("liveries_by_aircraft") or {})
 
     # Live Content.xml enrichment (<3 ms) so existing cached Hangar states immediately populate MSFS Library
+    # and auto-activate newly streamed Business Jets / third-party Marketplace aircraft.
     live_cxml_dyn: dict[str, dict] = {}
+    live_cxml_auto_active: set[str] = set()
     try:
         settings_now = get_settings()
         active_scan_dirs = [
@@ -3398,7 +4253,13 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
             for it in (settings_now.get("scan_paths") or [])
             if (isinstance(it, dict) and it.get("enabled", True) and it.get("path")) or (isinstance(it, str) and it.strip())
         ]
-        live_cxml_ids, live_cxml_livs = _discover_msfs_content_xml_installed_aircraft(active_scan_dirs, live_cxml_dyn)
+        live_cxml_ids, live_cxml_livs = _discover_msfs_content_xml_installed_aircraft(
+            active_scan_dirs,
+            live_cxml_dyn,
+            auto_active_out=live_cxml_auto_active,
+        )
+        for cid in live_cxml_auto_active:
+            detected_set.add(cid)
         for cid in live_cxml_ids:
             if cid not in detected_set:
                 catalog_installed_set.add(cid)
@@ -3413,10 +4274,18 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
     except Exception:
         pass
 
-    # Merge BASE_AIRCRAFT_CATALOG with any dynamically discovered Community/Official/Content.xml aircraft
+    # Merge BASE_AIRCRAFT_CATALOG with dynamically discovered aircraft AND user custom aircraft
+    custom_user_aircraft_list = [
+        dict(c) for c in (prefs.get("custom_aircraft") or [])
+        if isinstance(c, dict) and c.get("id")
+    ]
+    custom_user_ids = {c["id"] for c in custom_user_aircraft_list}
+    for cid in custom_user_ids:
+        detected_set.add(cid)
+
     combined_catalog: list[dict] = list(BASE_AIRCRAFT_CATALOG)
     seen_cat_ids = {c["id"] for c in combined_catalog}
-    for dyn_ac in list(raw_scan.get("dynamic_aircraft") or []) + list(live_cxml_dyn.values()):
+    for dyn_ac in list(raw_scan.get("dynamic_aircraft") or []) + list(live_cxml_dyn.values()) + custom_user_aircraft_list:
         if isinstance(dyn_ac, dict) and dyn_ac.get("id") and dyn_ac["id"] not in seen_cat_ids:
             combined_catalog.append(dyn_ac)
             seen_cat_ids.add(dyn_ac["id"])
@@ -3639,17 +4508,22 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
         )
         type_saved_airframes = get_saved_airframes_for_aircraft(ac_icao_type, saved_sb_list)
 
+        is_custom_user = bool(cat_item.get("is_custom_user_aircraft") or ac_id in custom_user_ids)
+        default_reg = str(cat_item.get("default_registration") or cat_item.get("registration") or "").strip()
+
         aircraft_list.append({
             **cat_item,
-            "is_auto_detected": is_auto_active_addon,
-            "is_manual_added": ac_id in manual_act_set,
-            "is_detected_on_disk": True,
+            "is_auto_detected": is_auto_active_addon and not is_custom_user,
+            "is_custom_user_aircraft": is_custom_user,
+            "default_registration": default_reg,
+            "is_manual_added": (ac_id in manual_act_set) or is_custom_user,
+            "is_detected_on_disk": not is_custom_user,
             "is_catalog_inactive": is_catalog_inactive,
             "is_active": is_active,
             "is_hidden": is_hidden,
             "is_installed": is_installed,
             "is_favorite": is_favorite,
-            "simbrief_airframe_id": user_sb_airframes.get(ac_id, ""),
+            "simbrief_airframe_id": user_sb_airframes.get(ac_id, "") or str(cat_item.get("simbrief_airframe_id") or ""),
             "simbrief_default_basetype": default_basetype,
             "simbrief_default_type": default_sb_type,
             "simbrief_presets": OFFICIAL_SIMBRIEF_AIRFRAME_PRESETS.get(ac_id, []),
@@ -3664,6 +4538,32 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
     # Sort aircraft: Active first, Favorites first, Airliners before GA, then by name
     cat_rank = {"Narrowbody": 0, "Widebody": 1, "Regional": 2, "Turboprop": 3, "Business Jet": 4, "Transport": 5, "General Aviation": 6, "Historic": 7, "Special": 8}
     aircraft_list.sort(key=lambda x: (not x["is_active"], not x["is_favorite"], cat_rank.get(x.get("category", ""), 9), x["name"]))
+
+    # Collect personal SimBrief Saved Airframes whose ICAO type / airframe_id is not yet represented in Active Hangar
+    active_icao_set = {str(a.get("icao_type") or "").upper() for a in aircraft_list if a.get("is_active")}
+    pinned_sb_ids = {str(a.get("simbrief_airframe_id") or "").strip() for a in aircraft_list if a.get("is_active") and a.get("simbrief_airframe_id")}
+    unmatched_simbrief_airframes = []
+    for sa in saved_sb_list:
+        if not isinstance(sa, dict):
+            continue
+        af_id = str(sa.get("airframe_id") or "").strip()
+        if not af_id or af_id in pinned_sb_ids:
+            continue
+        bt = str(sa.get("base_type") or "").strip().upper()
+        if not bt:
+            bt = _infer_basetype_from_airframe_label(str(sa.get("label") or ""))
+        if not bt:
+            continue
+        if bt not in active_icao_set:
+            fam_u, cat_u, _, _, _ = _infer_aircraft_category_and_perf(bt, str(sa.get("label") or ""))
+            unmatched_simbrief_airframes.append({
+                "airframe_id": af_id,
+                "base_type": bt,
+                "label": str(sa.get("label") or bt).strip(),
+                "reg": str(sa.get("reg") or "").strip(),
+                "category": cat_u,
+                "family_group": fam_u,
+            })
 
     known_airlines_dropdown = sorted(
         [
@@ -3695,6 +4595,7 @@ def build_hangar_state_payload(raw_scan: dict) -> dict:
         "simbrief_airframes": dict(user_sb_airframes),
         "saved_simbrief_airframes": saved_sb_list,
         "saved_simbrief_airframes_synced_at": saved_sb_synced_at,
+        "unmatched_simbrief_airframes": unmatched_simbrief_airframes,
         "aircraft": aircraft_list,
         "known_airlines": known_airlines_dropdown,
     }
@@ -3719,7 +4620,7 @@ def get_or_scan_hangar_state(force_rescan: bool = False, check_disk: bool = True
             if (
                 isinstance(raw_scan, dict)
                 and "detected_aircraft_ids" in raw_scan
-                and raw_scan.get("schema_version") == 2
+                and raw_scan.get("schema_version") == HANGAR_CACHE_SCHEMA_VERSION
             ):
                 if not check_disk:
                     return build_hangar_state_payload(raw_scan)

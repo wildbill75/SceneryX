@@ -1111,6 +1111,11 @@ function getAirlineLogoUrls(al, icaoHint = '', iataHint = '') {
         cleanIc = clean.toUpperCase();
     }
 
+    // Private / Executive Charter mode: never fetch remote commercial airline logos for PVT
+    if (cleanIc === 'PVT' || lower === 'private charter' || lower === 'private' || lower === 'executive charter') {
+        return { logoUrl: '', fallbackLogoUrl: '', fallbackChain: [], cacheKey: '' };
+    }
+
     // Specific overrides for airlines with reassigned/legacy IATA codes (e.g. Air Berlin vs Bonza)
     if (cleanIc === 'BER' || lower === 'air berlin' || lower === 'airberlin' || norm === 'air berlin' || norm === 'airberlin') {
         return {
@@ -46415,6 +46420,7 @@ async function loadHangarState(forceRescan = false) {
                 updateClassicSidebarHangarBadge();
                 if (typeof populateDispatchAircraftDropdown === 'function') populateDispatchAircraftDropdown();
                 renderHangarUI();
+                if (typeof renderAddCustomAircraftSimBriefList === 'function') renderAddCustomAircraftSimBriefList();
                 if (changed) {
                     window._airportDispatchCache = {};
                     if (typeof renderDispatchBoardingTray === 'function' && window.dispatchActiveRotation) {
@@ -46975,6 +46981,9 @@ function renderHangarUI() {
                 statusChipHtml = `<span class="px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold uppercase bg-[#181E2B] text-[#64748B] border border-[#253046] shrink-0" title="Hidden from Active Hangar and Smart Dispatch">HIDDEN</span>`;
             } else if (isCatalogInactive) {
                 statusChipHtml = `<span class="px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold uppercase bg-[#141B29] text-[#64748B] border border-[#253046] shrink-0" title="Installed in MSFS | inactive in My Hangar until added">MSFS</span>`;
+            } else if (ac.is_custom_user_aircraft) {
+                const cBadge = (ac.source === 'simbrief') ? 'SIMBRIEF' : 'CUSTOM';
+                statusChipHtml = `<span class="px-1.5 py-0.5 rounded text-[8.5px] font-mono font-bold uppercase bg-[#162538] text-[#38BDF8] border border-[#28486B] shrink-0" title="${ac.source === 'simbrief' ? 'Imported from SimBrief Saved Airframes' : 'Manually added custom aircraft'}">${cBadge}</span>`;
             }
 
             let rightActionHtml = '';
@@ -46991,6 +47000,19 @@ function renderHangarUI() {
                                            title="Add ${escapeHtml(ac.name)} to Active Hangar &amp; Smart Dispatch"
                                            class="px-2 py-0.5 rounded bg-[#10283F] hover:bg-[#00A8FF] text-[#38BDF8] hover:text-[#0B0D11] border border-[#234E78] hover:border-[#00A8FF] text-[9px] font-mono font-extrabold uppercase cursor-pointer shrink-0 transition-colors">
                                        + ADD
+                                   </button>`;
+            } else if (ac.is_custom_user_aircraft) {
+                rightActionHtml = `<button type="button"
+                                           onclick="toggleHangarFavorite('${safeAcIdJs}', event)"
+                                           title="${ac.is_favorite ? 'Favorite aircraft prioritized in Smart Dispatch (click to unstar)' : 'Star as Favorite aircraft to prioritize in Smart Dispatch'}"
+                                           class="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold uppercase cursor-pointer shrink-0 transition-colors ${favBtnCls}">
+                                       FAV
+                                   </button>
+                                   <button type="button"
+                                           onclick="removeCustomHangarAircraftUI('${safeAcIdJs}', event)"
+                                           title="Delete custom aircraft ${escapeHtml(ac.name)} from My Hangar"
+                                           class="px-2 py-0.5 rounded bg-[#181E2B] hover:bg-[#242E42] text-[#94A3B8] hover:text-white border border-[#2D3A54] text-[9px] font-mono font-bold uppercase cursor-pointer shrink-0 transition-colors">
+                                       DELETE
                                    </button>`;
             } else {
                 const isCatalogManual = Boolean(ac.is_manual_added && !ac.is_auto_detected);
@@ -47288,9 +47310,16 @@ async function assignHangarLiveryToDispatchUI(acId, liveryKey, event = null) {
     };
     if (window.globalDispatchFilters) {
         window.globalDispatchFilters.aircraft_filter = acId;
+        if (window.dispatchKeepLocks) window.dispatchKeepLocks.aircraft = true;
         const alN = String((tail && tail.airline_name) || '').trim();
+        const isCharterAc = Boolean(
+            ac && (ac.category === 'Business Jet' || ac.category === 'General Aviation' || ac.family_group === 'BIZJET' || ac.family_group === 'GA_PISTON')
+        );
         if (alN && !['generic', 'house', 'private'].includes(alN.toLowerCase())) {
             window.globalDispatchFilters.airline_query = alN;
+        } else if (isCharterAc) {
+            window.globalDispatchFilters.airline_query = '';
+            if (window.dispatchKeepLocks) window.dispatchKeepLocks.airline = false;
         }
     }
     renderHangarUI();
@@ -47754,13 +47783,20 @@ function renderHangarSelectedAircraftPanel() {
         const defPlusCls = defaultAssigned
             ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400/70'
             : 'bg-[#10283F] hover:bg-[#00A8FF] text-[#38BDF8] hover:text-[#0B0D11] border-[#234E78] hover:border-[#00A8FF]';
+        const isCharterCat = (ac.category === 'Business Jet' || ac.category === 'General Aviation' || ac.family_group === 'BIZJET' || ac.family_group === 'GA_PISTON');
+        const defRegTag = ac.default_registration
+            ? `<span class="ml-1.5 px-1.5 py-[1px] rounded bg-[#0E121A] border border-[#2D3A54] text-[10px] font-mono font-bold text-[#F1F5F9]">${escapeHtml(ac.default_registration)}</span>`
+            : '';
+        const defSubTxt = isCharterCat
+            ? `Private / Executive Charter ready in Smart Dispatch &amp; SimBrief (${escapeHtml(ac.icao_type)})`
+            : `No external Community airline livery required | ready for Dispatch &amp; SimBrief (${escapeHtml(ac.icao_type)})`;
         html += `
             <div class="hangar-livery-row px-3 py-2.5 rounded-[5px] bg-[#151C28] border border-[#253046] flex items-center justify-between gap-3">
                 <div class="min-w-0 flex items-center gap-3">
-                    <div class="hangar-airline-logo-box w-[64px] h-[30px] rounded-[4px] bg-[#0E121A] border border-[#2D3A54] flex items-center justify-center text-[10px] font-mono font-bold text-[#38BDF8] shrink-0">MSFS</div>
+                    <div class="hangar-airline-logo-box w-[64px] h-[30px] rounded-[4px] bg-[#0E121A] border border-[#2D3A54] flex items-center justify-center text-[10px] font-mono font-bold text-[#38BDF8] shrink-0">${isCharterCat ? 'PVT' : 'MSFS'}</div>
                     <div class="min-w-0">
-                        <div class="hangar-airline-title text-[14.5px] font-sans font-bold text-[#F8FAFC] truncate">${escapeHtml(ac.name)} | Default / House Livery</div>
-                        <div class="text-[10.5px] font-mono text-[#94A3B8] truncate">No external Community airline livery required | ready for Dispatch &amp; SimBrief (${escapeHtml(ac.icao_type)})</div>
+                        <div class="hangar-airline-title text-[14.5px] font-sans font-bold text-[#F8FAFC] truncate">${escapeHtml(ac.name)} | ${isCharterCat ? 'Private / House Livery' : 'Default / House Livery'}${defRegTag}</div>
+                        <div class="text-[10.5px] font-mono text-[#94A3B8] truncate">${defSubTxt}</div>
                     </div>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
@@ -47768,7 +47804,7 @@ function renderHangarSelectedAircraftPanel() {
                     <button type="button"
                             onmousedown="event.stopPropagation()"
                             onclick="assignHangarLiveryToDispatchUI('${safeAcIdJs}', '', event)"
-                            title="Assign this aircraft &amp; registration to current Dispatch leg"
+                            title="Assign this aircraft to Smart Dispatch"
                             class="w-7 h-7 rounded-[4px] border flex items-center justify-center text-[14px] leading-none font-mono font-black cursor-pointer shrink-0 transition-colors ${defPlusCls}">
                         ${defaultAssigned ? '&#10003;' : '+'}
                     </button>
@@ -47779,6 +47815,277 @@ function renderHangarSelectedAircraftPanel() {
 
     livListEl.innerHTML = html;
 }
+
+const _CUSTOM_AC_CATEGORY_DEFAULTS = {
+    'Business Jet':     { cruise: 450, rwy: 3600, range: 2600 },
+    'Narrowbody':       { cruise: 455, rwy: 5500, range: 3200 },
+    'Widebody':         { cruise: 480, rwy: 7500, range: 6500 },
+    'Regional':         { cruise: 430, rwy: 4600, range: 1600 },
+    'Turboprop':        { cruise: 270, rwy: 2600, range: 1300 },
+    'General Aviation': { cruise: 150, rwy: 2000, range: 750  },
+};
+
+const _CUSTOM_AC_KNOWN_ICAO_PRESETS = {
+    'E550': { name: 'Working Title Embraer Praetor 600', category: 'Business Jet', dev: 'Working Title', cruise: 466, rwy: 4450, range: 4018 },
+    'E545': { name: 'Embraer Praetor 500',               category: 'Business Jet', dev: 'Embraer',       cruise: 466, rwy: 4220, range: 3340 },
+    'E55P': { name: 'FSReborn Embraer Phenom 300E',      category: 'Business Jet', dev: 'FSReborn',      cruise: 453, rwy: 3200, range: 2010 },
+    'E50P': { name: 'Embraer Phenom 100',                category: 'Business Jet', dev: 'Embraer',       cruise: 406, rwy: 3190, range: 1178 },
+    'C700': { name: 'Cessna Citation Longitude',         category: 'Business Jet', dev: 'Working Title', cruise: 476, rwy: 4800, range: 3500 },
+    'C750': { name: 'FlightFX Cessna Citation X',        category: 'Business Jet', dev: 'FlightFX',      cruise: 525, rwy: 5280, range: 3460 },
+    'C25C': { name: 'Cessna Citation CJ4',               category: 'Business Jet', dev: 'Working Title', cruise: 451, rwy: 3400, range: 2165 },
+    'HDJT': { name: 'FlightFX HondaJet HA-420',          category: 'Business Jet', dev: 'FlightFX',      cruise: 422, rwy: 3900, range: 1437 },
+    'SF50': { name: 'Cirrus Vision Jet SF50',            category: 'Business Jet', dev: 'FlightFX',      cruise: 305, rwy: 2100, range: 1275 },
+    'PC24': { name: 'Pilatus PC-24',                     category: 'Business Jet', dev: 'Carenado',      cruise: 440, rwy: 2930, range: 2000 },
+    'C510': { name: 'Cockspur Citation Mustang',         category: 'Business Jet', dev: 'Cockspur',      cruise: 340, rwy: 3110, range: 1150 },
+    'CL35': { name: 'Bombardier Challenger 350',         category: 'Business Jet', dev: 'Custom Addon',  cruise: 470, rwy: 4835, range: 3200 },
+    'CL60': { name: 'Bombardier Challenger 650',         category: 'Business Jet', dev: 'Custom Addon',  cruise: 470, rwy: 5640, range: 4000 },
+    'LJ35': { name: 'Flysimware Learjet 35A',            category: 'Business Jet', dev: 'Flysimware',    cruise: 460, rwy: 4900, range: 2200 },
+};
+
+function openAddCustomAircraftModal(defaultTab = '') {
+    if (window.IS_LITE) {
+        if (typeof showUnlockProModal === 'function') showUnlockProModal();
+        return;
+    }
+    const modalEl = document.getElementById('hangar-add-aircraft-modal');
+    if (!modalEl) return;
+    modalEl.classList.remove('hidden');
+    const unmatched = (currentHangarState && Array.isArray(currentHangarState.unmatched_simbrief_airframes))
+        ? currentHangarState.unmatched_simbrief_airframes
+        : [];
+    const targetTab = defaultTab || (unmatched.length > 0 ? 'simbrief' : 'manual');
+    switchAddCustomAircraftTab(targetTab);
+    renderAddCustomAircraftSimBriefList();
+}
+
+function closeAddCustomAircraftModal() {
+    const modalEl = document.getElementById('hangar-add-aircraft-modal');
+    if (modalEl) modalEl.classList.add('hidden');
+}
+
+function switchAddCustomAircraftTab(tabName) {
+    const isSb = (tabName === 'simbrief');
+    const tabSb = document.getElementById('hangar-add-tab-simbrief');
+    const tabMan = document.getElementById('hangar-add-tab-manual');
+    const paneSb = document.getElementById('hangar-add-pane-simbrief');
+    const paneMan = document.getElementById('hangar-add-pane-manual');
+    if (tabSb) tabSb.classList.toggle('sx-btn-flat-primary', isSb);
+    if (tabMan) tabMan.classList.toggle('sx-btn-flat-primary', !isSb);
+    if (paneSb) paneSb.classList.toggle('hidden', !isSb);
+    if (paneMan) paneMan.classList.toggle('hidden', isSb);
+    if (isSb) {
+        renderAddCustomAircraftSimBriefList();
+    } else {
+        const icaoInp = document.getElementById('hangar-custom-icao');
+        if (icaoInp) setTimeout(() => icaoInp.focus(), 40);
+    }
+}
+
+function renderAddCustomAircraftSimBriefList() {
+    const listEl = document.getElementById('hangar-add-simbrief-list');
+    if (!listEl) return;
+    const unmatched = (currentHangarState && Array.isArray(currentHangarState.unmatched_simbrief_airframes))
+        ? currentHangarState.unmatched_simbrief_airframes
+        : [];
+    const allSaved = (currentHangarState && Array.isArray(currentHangarState.saved_simbrief_airframes))
+        ? currentHangarState.saved_simbrief_airframes
+        : [];
+
+    if (unmatched.length === 0) {
+        const msg = allSaved.length === 0
+            ? 'No synced SimBrief Saved Airframes found yet. Click SYNC SIMBRIEF to import your personal airframes, or use MANUAL ENTRY.'
+            : 'All your synced SimBrief Saved Airframes already match aircraft in Active Hangar. You can still add any custom airframe via MANUAL ENTRY.';
+        listEl.innerHTML = `
+            <div class="p-4 rounded-[5px] bg-[#12161F] border border-[#253046] text-[11.5px] font-sans text-[#94A3B8] space-y-3">
+                <div>${escapeHtml(msg)}</div>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="syncSimBriefSavedAirframesUI()" class="sx-btn-flat sx-btn-flat-primary h-8 px-3 text-[10.5px] font-mono font-bold uppercase">SYNC SIMBRIEF AIRFRAMES</button>
+                    <button type="button" onclick="switchAddCustomAircraftTab('manual')" class="sx-btn-flat h-8 px-3 text-[10.5px] font-mono font-bold uppercase">SWITCH TO MANUAL ENTRY</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = unmatched.map(sa => {
+        const safeAfId = _escHangarJsStr(sa.airframe_id || '');
+        const regChip = sa.reg
+            ? `<span class="px-1.5 py-0.5 rounded bg-[#0E121A] border border-[#2D3A54] text-[10px] font-mono font-bold text-[#F1F5F9]">${escapeHtml(sa.reg)}</span>`
+            : '';
+        return `
+            <div class="px-3 py-2.5 rounded-[5px] bg-[#12161F] border border-[#253046] flex items-center justify-between gap-3">
+                <div class="min-w-0 flex items-center gap-2.5">
+                    <span class="px-2 py-0.5 rounded bg-[#0E121A] border border-[#2D3A54] text-[11px] font-mono font-extrabold text-[#38BDF8] shrink-0">${escapeHtml(sa.base_type || 'ACFT')}</span>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-[13px] font-sans font-bold text-white truncate">${escapeHtml(sa.label || sa.base_type)}</span>
+                            ${regChip}
+                        </div>
+                        <div class="text-[10px] font-mono text-[#94A3B8] uppercase">${escapeHtml(sa.category || 'Custom')} • SIMBRIEF ID ${escapeHtml(sa.airframe_id || '')}</div>
+                    </div>
+                </div>
+                <button type="button"
+                        onclick="importSimBriefAirframeToHangarUI('${safeAfId}')"
+                        title="Add ${escapeHtml(sa.label || sa.base_type)} directly to Active Hangar &amp; Smart Dispatch"
+                        class="sx-btn-flat sx-btn-flat-primary h-8 px-3 text-[10.5px] font-mono font-extrabold uppercase shrink-0">
+                    + ADD TO HANGAR
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+function onAddCustomAircraftCategoryChange() {
+    const catEl = document.getElementById('hangar-custom-category');
+    const spec = _CUSTOM_AC_CATEGORY_DEFAULTS[catEl ? catEl.value : 'Business Jet'] || _CUSTOM_AC_CATEGORY_DEFAULTS['Business Jet'];
+    const cEl = document.getElementById('hangar-custom-cruise');
+    const rEl = document.getElementById('hangar-custom-rwy');
+    const gEl = document.getElementById('hangar-custom-range');
+    if (cEl) cEl.value = String(spec.cruise);
+    if (rEl) rEl.value = String(spec.rwy);
+    if (gEl) gEl.value = String(spec.range);
+}
+
+function onAddCustomAircraftIcaoInput() {
+    const icaoEl = document.getElementById('hangar-custom-icao');
+    if (!icaoEl) return;
+    const code = String(icaoEl.value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const preset = _CUSTOM_AC_KNOWN_ICAO_PRESETS[code];
+    if (!preset) return;
+    const nameEl = document.getElementById('hangar-custom-name');
+    const catEl = document.getElementById('hangar-custom-category');
+    const devEl = document.getElementById('hangar-custom-dev');
+    const cEl = document.getElementById('hangar-custom-cruise');
+    const rEl = document.getElementById('hangar-custom-rwy');
+    const gEl = document.getElementById('hangar-custom-range');
+    if (nameEl && !nameEl.value.trim()) nameEl.value = preset.name;
+    if (devEl && !devEl.value.trim()) devEl.value = preset.dev;
+    if (catEl) catEl.value = preset.category;
+    if (cEl) cEl.value = String(preset.cruise);
+    if (rEl) rEl.value = String(preset.rwy);
+    if (gEl) gEl.value = String(preset.range);
+}
+
+async function submitAddCustomAircraftForm() {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.add_hangar_custom_aircraft) return;
+    const icao = String((document.getElementById('hangar-custom-icao') || {}).value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const name = String((document.getElementById('hangar-custom-name') || {}).value || '').trim();
+    const category = String((document.getElementById('hangar-custom-category') || {}).value || 'Business Jet').trim();
+    const registration = String((document.getElementById('hangar-custom-reg') || {}).value || '').trim().toUpperCase();
+    const developer = String((document.getElementById('hangar-custom-dev') || {}).value || '').trim();
+    const cruise_kts = parseInt((document.getElementById('hangar-custom-cruise') || {}).value, 10) || 450;
+    const min_runway_ft = parseInt((document.getElementById('hangar-custom-rwy') || {}).value, 10) || 3600;
+    const max_range_nm = parseInt((document.getElementById('hangar-custom-range') || {}).value, 10) || 2600;
+
+    if (!icao || icao.length < 2) {
+        if (typeof showToast === 'function') showToast('Please enter a valid ICAO aircraft type (e.g. E550, E55P, C700).', 'warning');
+        return;
+    }
+    if (!name) {
+        if (typeof showToast === 'function') showToast('Please enter a display name for this aircraft.', 'warning');
+        return;
+    }
+
+    try {
+        const raw = await window.pywebview.api.add_hangar_custom_aircraft(JSON.stringify({
+            icao_type: icao,
+            name,
+            category,
+            registration,
+            developer,
+            cruise_kts,
+            min_runway_ft,
+            max_range_nm,
+            source: 'manual',
+        }));
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.status === 'ok') {
+            currentHangarState = res;
+            window.currentHangarState = res;
+            window._airportDispatchCache = {};
+            const addedAc = (res.aircraft || []).find(a => a.is_custom_user_aircraft && String(a.icao_type || '').toUpperCase() === icao && a.name === name);
+            if (addedAc) selectedHangarAircraftId = addedAc.id;
+            currentHangarFilter = 'ACTIVE';
+            closeAddCustomAircraftModal();
+            ['hangar-custom-icao', 'hangar-custom-name', 'hangar-custom-reg', 'hangar-custom-dev'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            renderHangarUI();
+            updateClassicSidebarHangarBadge();
+            if (typeof populateDispatchAircraftDropdown === 'function') populateDispatchAircraftDropdown();
+            if (typeof showToast === 'function') showToast(`Added ${name} (${icao}) to Active Hangar.`, 'success');
+        } else if (typeof showToast === 'function') {
+            showToast((res && res.message) || 'Failed to add custom aircraft.', 'error');
+        }
+    } catch (e) {
+        console.error('[My Hangar] Add custom aircraft error:', e);
+        if (typeof showToast === 'function') showToast('Failed to add custom aircraft.', 'error');
+    }
+}
+
+async function importSimBriefAirframeToHangarUI(airframeId) {
+    if (!airframeId || !window.pywebview || !window.pywebview.api || !window.pywebview.api.import_simbrief_airframe_to_hangar) return;
+    try {
+        const raw = await window.pywebview.api.import_simbrief_airframe_to_hangar(String(airframeId));
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.status === 'ok') {
+            currentHangarState = res;
+            window.currentHangarState = res;
+            window._airportDispatchCache = {};
+            const importedAc = (res.aircraft || []).find(a => String(a.simbrief_airframe_id || '').trim() === String(airframeId).trim());
+            if (importedAc) selectedHangarAircraftId = importedAc.id;
+            currentHangarFilter = 'ACTIVE';
+            renderHangarUI();
+            renderAddCustomAircraftSimBriefList();
+            updateClassicSidebarHangarBadge();
+            if (typeof populateDispatchAircraftDropdown === 'function') populateDispatchAircraftDropdown();
+            if (typeof showToast === 'function') {
+                showToast(`Imported ${importedAc ? importedAc.name : 'SimBrief airframe'} into Active Hangar.`, 'success');
+            }
+            if (!res.unmatched_simbrief_airframes || res.unmatched_simbrief_airframes.length === 0) {
+                closeAddCustomAircraftModal();
+            }
+        } else if (typeof showToast === 'function') {
+            showToast((res && res.message) || 'Could not import SimBrief airframe.', 'error');
+        }
+    } catch (e) {
+        console.error('[My Hangar] Import SimBrief airframe error:', e);
+        if (typeof showToast === 'function') showToast('Could not import SimBrief airframe.', 'error');
+    }
+}
+
+async function removeCustomHangarAircraftUI(acId, event = null) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    if (!acId || !window.pywebview || !window.pywebview.api || !window.pywebview.api.remove_hangar_custom_aircraft) return;
+    try {
+        const raw = await window.pywebview.api.remove_hangar_custom_aircraft(String(acId));
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.status === 'ok') {
+            if (window.globalDispatchFilters && String(window.globalDispatchFilters.aircraft_filter || '') === String(acId)) {
+                window.globalDispatchFilters.aircraft_filter = 'ACTIVE';
+            }
+            currentHangarState = res;
+            window.currentHangarState = res;
+            window._airportDispatchCache = {};
+            renderHangarUI();
+            updateClassicSidebarHangarBadge();
+            if (typeof populateDispatchAircraftDropdown === 'function') populateDispatchAircraftDropdown();
+            if (typeof showToast === 'function') showToast('Removed custom aircraft from My Hangar.', 'info');
+        }
+    } catch (e) {
+        console.error('[My Hangar] Remove custom aircraft error:', e);
+    }
+}
+
+window.openAddCustomAircraftModal = openAddCustomAircraftModal;
+window.closeAddCustomAircraftModal = closeAddCustomAircraftModal;
+window.switchAddCustomAircraftTab = switchAddCustomAircraftTab;
+window.onAddCustomAircraftCategoryChange = onAddCustomAircraftCategoryChange;
+window.onAddCustomAircraftIcaoInput = onAddCustomAircraftIcaoInput;
+window.submitAddCustomAircraftForm = submitAddCustomAircraftForm;
+window.importSimBriefAirframeToHangarUI = importSimBriefAirframeToHangarUI;
+window.removeCustomHangarAircraftUI = removeCustomHangarAircraftUI;
 
 window.loadHangarState = loadHangarState;
 window.openHangarManager = openHangarManager;
@@ -51291,7 +51598,7 @@ function getAircraftDeveloperLogoHtml(ac, sizePx = 18) {
         `<img src="${src}" alt="${escapeHtml(altTxt)}" class="w-full h-full object-contain pointer-events-none" draggable="false" />` +
         `</span>`;
 
-    // 1. Official Transparent PNG Studio Marks (Fenix Simulations, iniBuilds, PMDG)
+    // 1. Official Transparent Studio Marks (26 Real Developer Logos in assets/developers/)
     if (idLow.startsWith('fenix_') || devLow.includes('fenix') || nameLow.startsWith('fenix ')) {
         return imgWrap('assets/developers/fenix.png', devRaw || 'Fenix Simulations');
     }
@@ -51301,148 +51608,88 @@ function getAircraftDeveloperLogoHtml(ac, sizePx = 18) {
     if (idLow.startsWith('pmdg_') || devLow.includes('pmdg') || nameLow.startsWith('pmdg ')) {
         return imgWrap('assets/developers/pmdg.png', devRaw || 'PMDG');
     }
+    if (idLow.startsWith('synaptic_') || devLow.includes('synaptic') || nameLow.startsWith('synaptic ')) {
+        return imgWrap('assets/developers/synaptic.png', devRaw || 'Synaptic Simulations');
+    }
+    if (idLow.startsWith('fsl_') || devLow.includes('flight sim labs') || devLow.includes('fslabs') || nameLow.startsWith('fslabs ')) {
+        return imgWrap('assets/developers/fslabs.png', devRaw || 'Flight Sim Labs');
+    }
+    if (idLow.startsWith('fbw_') || devLow.includes('flybywire') || nameLow.startsWith('flybywire ')) {
+        return imgWrap('assets/developers/flybywire.svg', devRaw || 'FlyByWire Simulations');
+    }
+    if (idLow.startsWith('fsreborn_') || devLow.includes('fsreborn') || nameLow.startsWith('fsreborn ')) {
+        return imgWrap('assets/developers/fsreborn.png', devRaw || 'FSReborn');
+    }
+    if (idLow.startsWith('flightfx_') || idLow.startsWith('fx_') || devLow.includes('flightfx') || nameLow.startsWith('flightfx ')) {
+        return imgWrap('assets/developers/flightfx.svg', devRaw || 'FlightFX');
+    }
+    if (idLow.startsWith('aerosoft_') || devLow.includes('aerosoft') || nameLow.startsWith('aerosoft ')) {
+        return imgWrap('assets/developers/aerosoft.png', devRaw || 'Aerosoft');
+    }
+    if (idLow.startsWith('tfdi_') || devLow.includes('tfdi') || nameLow.startsWith('tfdi ')) {
+        return imgWrap('assets/developers/tfdi.png', devRaw || 'TFDi Design');
+    }
+    if (idLow.startsWith('maddog_') || devLow.includes('leonardo')) {
+        return imgWrap('assets/developers/leonardo.png', devRaw || 'Leonardo Software House');
+    }
+    if (idLow.startsWith('headwind_') || devLow.includes('headwind') || nameLow.startsWith('headwind ')) {
+        return imgWrap('assets/developers/headwind.png', devRaw || 'Headwind Simulations');
+    }
+    if (idLow.startsWith('fss_') || devLow.includes('flightsim studio') || nameLow.startsWith('fss ')) {
+        return imgWrap('assets/developers/fss.png', devRaw || 'FlightSim Studio');
+    }
+    if (idLow.startsWith('ifly_') || devLow.includes('ifly') || nameLow.startsWith('ifly ')) {
+        return imgWrap('assets/developers/ifly.png', devRaw || 'iFly');
+    }
+    if (idLow.startsWith('horizon_') || devLow.includes('horizon') || nameLow.startsWith('horizon ')) {
+        return imgWrap('assets/developers/horizon.png', devRaw || 'Horizon Simulations');
+    }
+    if (idLow.startsWith('salty_') || devLow.includes('salty') || nameLow.startsWith('salty ')) {
+        return imgWrap('assets/developers/salty.png', devRaw || 'Salty Simulations');
+    }
+    if (idLow.startsWith('cockspur_') || devLow.includes('cockspur') || nameLow.startsWith('cockspur ')) {
+        return imgWrap('assets/developers/cockspur.png', devRaw || 'Cockspur');
+    }
+    if (idLow.startsWith('flysimware_') || devLow.includes('flysimware') || nameLow.startsWith('flysimware ')) {
+        return imgWrap('assets/developers/flysimware.png', devRaw || 'Flysimware');
+    }
+    if (idLow.startsWith('blackbird_') || devLow.includes('blackbird') || devLow.includes('milviz')) {
+        return imgWrap('assets/developers/blackbird.png', devRaw || 'Blackbird Simulations');
+    }
+    if (idLow.startsWith('jf_') || devLow.includes('just flight')) {
+        return imgWrap('assets/developers/justflight.png', devRaw || 'Just Flight');
+    }
+    if (idLow.startsWith('carenado_') || devLow.includes('carenado')) {
+        return imgWrap('assets/developers/carenado.png', devRaw || 'Carenado');
+    }
+    if (devLow.includes('got friends') || idLow.includes('gotfriends')) {
+        return imgWrap('assets/developers/gotfriends.png', devRaw || 'Got Friends');
+    }
+    if (devLow.includes('aeroplane heaven')) {
+        return imgWrap('assets/developers/aeroplaneheaven.png', devRaw || 'Aeroplane Heaven');
+    }
+    if (idLow.startsWith('wt_') || devLow.startsWith('working title') || (devLow.includes('working title') && !devLow.startsWith('asobo'))) {
+        return imgWrap('assets/developers/workingtitle.png', devRaw || 'Working Title');
+    }
+    if (idLow.startsWith('asobo_') || devLow.includes('asobo')) {
+        return imgWrap('assets/developers/asobo.png', devRaw || 'Asobo Studio');
+    }
+    if (idLow.startsWith('ms_') || idLow.startsWith('msfslib_') || devLow.includes('microsoft')) {
+        return imgWrap('assets/developers/microsoft.png', devRaw || 'Microsoft');
+    }
 
-    // 2. Crisp Transparent Vector Studio Emblems for Other Developers (Zero Background Rectangles)
+    // 2. Fallback Vector Marks for Niche / Custom Third-Party Studios
     const svgWrap = (innerSvg, labelTxt) =>
         `<span class="inline-flex items-center justify-center shrink-0 select-none" style="width:${px}px;height:${px}px;" title="${escapeHtml(labelTxt)}">` +
         `<svg viewBox="0 0 24 24" width="${px}" height="${px}" fill="none" xmlns="http://www.w3.org/2000/svg" class="pointer-events-none">${innerSvg}</svg>` +
         `</span>`;
 
-    if (idLow.startsWith('synaptic_') || devLow.includes('synaptic') || nameLow.startsWith('synaptic ')) {
-        return svgWrap(
-            `<path d="M18.5 6.5C15.2 4.3 9.5 4.6 7.3 7.6C5.6 9.9 7.8 11.4 12 12C16.2 12.6 18.4 14.1 16.7 16.4C14.5 19.4 8.8 19.7 5.5 17.5" stroke="#38BDF8" stroke-width="2.6" stroke-linecap="round"/>` +
-            `<circle cx="18.5" cy="6.5" r="2.1" fill="#00A8FF"/><circle cx="5.5" cy="17.5" r="2.1" fill="#38BDF8"/>`,
-            devRaw || 'Synaptic Simulations'
-        );
-    }
-    if (idLow.startsWith('fsl_') || devLow.includes('flight sim labs') || devLow.includes('fslabs') || nameLow.startsWith('fslabs ')) {
-        return svgWrap(
-            `<path d="M4 18.5L13.2 5L20 18.5H15.2L12.6 12.8L8.8 18.5H4Z" fill="#60A5FA"/>` +
-            `<path d="M9.5 18.5L13.5 11.2L16.5 18.5H9.5Z" fill="#1D4ED8"/>`,
-            devRaw || 'Flight Sim Labs'
-        );
-    }
-    if (idLow.startsWith('fbw_') || devLow.includes('flybywire') || nameLow.startsWith('flybywire ')) {
-        return svgWrap(
-            `<path d="M3.5 15.5L12 6.5L20.5 15.5" stroke="#22D3EE" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>` +
-            `<path d="M7 18.5L12 13L17 18.5" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>`,
-            devRaw || 'FlyByWire Simulations'
-        );
-    }
-    if (idLow.startsWith('aerosoft_') || devLow.includes('aerosoft')) {
-        return svgWrap(
-            `<path d="M3.5 17.5L14.5 5.5L20.5 17.5H15.8L13.6 13H9.2L5.5 17.5H3.5Z" fill="#F87171"/>`,
-            devRaw || 'Aerosoft'
-        );
-    }
-    if (idLow.startsWith('jf_') || devLow.includes('just flight')) {
-        return svgWrap(
-            `<circle cx="12" cy="12" r="8.5" stroke="#FB923C" stroke-width="2.3"/>` +
-            `<path d="M6.5 13.2L17.5 9.5L13.2 15.8L11.2 13.2L6.5 13.2Z" fill="#FDBA74"/>`,
-            devRaw || 'Just Flight'
-        );
-    }
-    if (idLow.startsWith('tfdi_') || devLow.includes('tfdi')) {
-        return svgWrap(
-            `<polygon points="12,3.5 20.5,18.5 3.5,18.5" stroke="#A78BFA" stroke-width="2.3" fill="none"/>` +
-            `<circle cx="12" cy="13.5" r="2.4" fill="#C4B5FD"/>`,
-            devRaw || 'TFDi Design'
-        );
-    }
-    if (idLow.startsWith('maddog_') || devLow.includes('leonardo')) {
-        return svgWrap(
-            `<path d="M4 17.5L9.5 6.5L13.5 13.5L16.5 8.5L20 17.5H4Z" fill="#FB7185"/>`,
-            devRaw || 'Leonardo Software'
-        );
-    }
-    if (idLow.startsWith('headwind_') || devLow.includes('headwind')) {
-        return svgWrap(
-            `<path d="M4 9.5H16.5C18.2 9.5 19.5 8.2 19.5 6.8M4 13.5H18.5M6.5 17.5H15C16.7 17.5 18 18.8 18 20" stroke="#34D399" stroke-width="2.4" stroke-linecap="round"/>`,
-            devRaw || 'Headwind Simulations'
-        );
-    }
-    if (idLow.startsWith('fss_') || devLow.includes('flightsim studio')) {
-        return svgWrap(
-            `<rect x="4" y="5" width="16" height="14" rx="3.5" stroke="#38BDF8" stroke-width="2.2"/>` +
-            `<path d="M8 14.5L12 8.5L16 14.5" stroke="#E2E8F0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>`,
-            devRaw || 'FlightSim Studio'
-        );
-    }
-    if (idLow.startsWith('ifly_') || devLow.includes('ifly')) {
-        return svgWrap(
-            `<path d="M4 15.5C8.5 8.5 14.5 6.5 20 7.5C16.2 11.2 12.8 14.8 9.5 18.5L7.5 15.2L4 15.5Z" fill="#38BDF8"/>`,
-            devRaw || 'iFly'
-        );
-    }
     if (idLow.startsWith('bksq_') || idLow.startsWith('blacksquare_') || devLow.includes('black square') || nameLow.includes('black square')) {
         return svgWrap(
-            `<rect x="4.2" y="4.2" width="15.6" height="15.6" rx="2.2" stroke="#E2E8F0" stroke-width="2.2"/>` +
-            `<line x1="12" y1="12" x2="16.5" y2="7.5" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>` +
-            `<circle cx="12" cy="12" r="2.1" fill="#FBBF24"/>`,
+            `<rect x="3.5" y="3.5" width="17" height="17" rx="1.5" fill="#090C12" stroke="#E2E8F0" stroke-width="2.1"/>` +
+            `<line x1="12" y1="12" x2="16.2" y2="7.8" stroke="#38BDF8" stroke-width="2.1" stroke-linecap="round"/>` +
+            `<circle cx="12" cy="12" r="2" fill="#FBBF24"/>`,
             devRaw || 'Black Square'
-        );
-    }
-    if (idLow.startsWith('horizon_') || devLow.includes('horizon')) {
-        return svgWrap(
-            `<path d="M5 14.5A7 7 0 0 1 19 14.5" stroke="#FBBF24" stroke-width="2.4" stroke-linecap="round"/>` +
-            `<line x1="3" y1="15.5" x2="21" y2="15.5" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>` +
-            `<line x1="6.5" y1="18.8" x2="17.5" y2="18.8" stroke="#60A5FA" stroke-width="1.8" stroke-linecap="round"/>`,
-            devRaw || 'Horizon Simulations'
-        );
-    }
-    if (idLow.startsWith('salty_') || devLow.includes('salty')) {
-        return svgWrap(
-            `<path d="M3.5 14.5C6.2 11.5 9.2 11.5 12 14.5C14.8 17.5 17.8 17.5 20.5 14.5" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round"/>` +
-            `<path d="M5.5 9.5C8 7 10.5 7 13 9.5C15.5 12 18 12 19.8 9.8" stroke="#7DD3FC" stroke-width="2.1" stroke-linecap="round"/>`,
-            devRaw || 'Salty Simulations'
-        );
-    }
-    if (idLow.startsWith('flightfx_') || devLow.includes('flightfx')) {
-        return svgWrap(
-            `<path d="M4 17.5L10.5 6.5H15.5L11.8 11.8H18.5L9.2 18.8L11 13.8H6.2L4 17.5Z" fill="#818CF8"/>`,
-            devRaw || 'FlightFX'
-        );
-    }
-    if (idLow.startsWith('blackbird_') || devLow.includes('blackbird')) {
-        return svgWrap(
-            `<path d="M3 14.5L12 6.2L21 14.5L15.5 13.2L12 18.2L8.5 13.2L3 14.5Z" fill="#CBD5E1"/>`,
-            devRaw || 'Blackbird Simulations'
-        );
-    }
-    if (idLow.startsWith('carenado_') || devLow.includes('carenado')) {
-        return svgWrap(
-            `<path d="M18.2 7.5C15.8 5.4 11.5 5.4 8.6 7.8C5.8 10.2 5.8 14.2 8.6 16.5C11.5 18.8 15.8 18.6 18.2 16.5" stroke="#60A5FA" stroke-width="2.5" stroke-linecap="round"/>` +
-            `<path d="M11 12H19.5" stroke="#93C5FD" stroke-width="2.2" stroke-linecap="round"/>`,
-            devRaw || 'Carenado'
-        );
-    }
-    if (devLow.includes('got friends')) {
-        return svgWrap(
-            `<circle cx="12" cy="12" r="8.2" stroke="#34D399" stroke-width="2.2"/>` +
-            `<path d="M7.5 13.5L12 8.5L16.5 13.5" stroke="#6EE7B7" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`,
-            devRaw || 'Got Friends'
-        );
-    }
-    if (devLow.includes('aeroplane heaven')) {
-        return svgWrap(
-            `<circle cx="12" cy="12" r="2.6" fill="#FBBF24"/>` +
-            `<path d="M3 10.5H9M15 10.5H21M5.5 14H9.5M14.5 14H18.5" stroke="#FCD34D" stroke-width="2.1" stroke-linecap="round"/>`,
-            devRaw || 'Aeroplane Heaven'
-        );
-    }
-    if (devLow.includes('dc designs') || devLow.includes('nemeth')) {
-        return svgWrap(
-            `<polygon points="12,4 19.5,18.5 12,15.2 4.5,18.5" fill="#F87171"/>`,
-            devRaw || 'Third-Party Studio'
-        );
-    }
-    if (idLow.startsWith('asobo_') || idLow.startsWith('ms_') || idLow.startsWith('msfslib_') || idLow.startsWith('wt_') || devLow.includes('asobo') || devLow.includes('microsoft') || devLow.includes('working title')) {
-        return svgWrap(
-            `<rect x="4" y="4" width="7.2" height="7.2" rx="1.2" fill="#38BDF8"/>` +
-            `<rect x="12.8" y="4" width="7.2" height="7.2" rx="1.2" fill="#60A5FA"/>` +
-            `<rect x="4" y="12.8" width="7.2" height="7.2" rx="1.2" fill="#94A3B8"/>` +
-            `<rect x="12.8" y="12.8" width="7.2" height="7.2" rx="1.2" fill="#CBD5E1"/>`,
-            devRaw || 'Microsoft / Asobo'
         );
     }
 
@@ -52351,23 +52598,40 @@ function selectDispatchAircraftFilter(val, event = null) {
     window.globalDispatchFilters.aircraft_filter = cleanVal;
     window.dispatchKeepLocks.aircraft = (cleanVal !== 'ACTIVE');
 
-    // Bidirectional cross-filter: if user explicitly picks an incompatible aircraft while an airline is selected, reset airline to All Airlines so routes appear immediately
+    // Bidirectional cross-filter: if user picks a Business Jet / GA aircraft OR an incompatible aircraft while an airline is selected,
+    // reset airline to All Airlines so Private Charter / compatible routes appear immediately.
     const curAlQuery = String(window.globalDispatchFilters.airline_query || '').trim();
+    const pickedAcObj = (window.currentHangarState && Array.isArray(window.currentHangarState.aircraft))
+        ? window.currentHangarState.aircraft.find(a => a && a.id === cleanVal)
+        : null;
+    const isPickedCharterAc = Boolean(
+        pickedAcObj && (
+            pickedAcObj.category === 'Business Jet' ||
+            pickedAcObj.category === 'General Aviation' ||
+            pickedAcObj.family_group === 'BIZJET' ||
+            pickedAcObj.family_group === 'GA_PISTON'
+        )
+    );
     if (curAlQuery && cleanVal !== 'ACTIVE') {
-        const alMeta = _findDispatchAirlineMetaJS(curAlQuery);
-        const compatIds = (alMeta && Array.isArray(alMeta.compatible_aircraft_ids)) ? alMeta.compatible_aircraft_ids : [];
-        if (compatIds.length > 0) {
-            if (cleanVal === 'FAVORITES') {
-                const favIds = (window.currentHangarState && Array.isArray(window.currentHangarState.aircraft))
-                    ? window.currentHangarState.aircraft.filter(a => !a.is_hidden && a.is_active !== false && a.is_installed !== false && a.is_favorite).map(a => a.id)
-                    : [];
-                if (favIds.length > 0 && !favIds.some(fid => compatIds.includes(fid))) {
+        if (isPickedCharterAc && curAlQuery.toLowerCase() !== 'private charter') {
+            window.globalDispatchFilters.airline_query = '';
+            window.dispatchKeepLocks.airline = false;
+        } else {
+            const alMeta = _findDispatchAirlineMetaJS(curAlQuery);
+            const compatIds = (alMeta && Array.isArray(alMeta.compatible_aircraft_ids)) ? alMeta.compatible_aircraft_ids : [];
+            if (compatIds.length > 0) {
+                if (cleanVal === 'FAVORITES') {
+                    const favIds = (window.currentHangarState && Array.isArray(window.currentHangarState.aircraft))
+                        ? window.currentHangarState.aircraft.filter(a => !a.is_hidden && a.is_active !== false && a.is_installed !== false && a.is_favorite).map(a => a.id)
+                        : [];
+                    if (favIds.length > 0 && !favIds.some(fid => compatIds.includes(fid))) {
+                        window.globalDispatchFilters.airline_query = '';
+                        window.dispatchKeepLocks.airline = false;
+                    }
+                } else if (!compatIds.includes(cleanVal)) {
                     window.globalDispatchFilters.airline_query = '';
                     window.dispatchKeepLocks.airline = false;
                 }
-            } else if (!compatIds.includes(cleanVal)) {
-                window.globalDispatchFilters.airline_query = '';
-                window.dispatchKeepLocks.airline = false;
             }
         }
     }
@@ -73329,7 +73593,11 @@ function buildFlightReportModelFromFlight(fl) {
     const tdSubParts = tdParts.length ? tdParts : [hasTd ? 'Touchdown Rate' : 'No Telemetry'];
     const tdSub = tdSubParts.join('  ');
 
-    const rwyTxt = _frCleanSubText(details.landing_runway || details.arr_runway || fl.arr_runway || '').toUpperCase();
+    const rwyTxt = _frCleanSubText(details.matched_runway_ident || details.landing_runway || details.arr_runway || fl.arr_runway || '').toUpperCase();
+    const landingReport = (details && details.landing_report && typeof details.landing_report === 'object') ? details.landing_report : null;
+    const weatherTier = (details && details.weather_tier && typeof details.weather_tier === 'object')
+        ? details.weather_tier
+        : ((landingReport && landingReport.weather && typeof landingReport.weather === 'object') ? landingReport.weather : null);
     const handle = String((window.logbookState && window.logbookState.communityProfile && (window.logbookState.communityProfile.callsign || window.logbookState.communityProfile.pilot_handle)) || '').trim();
     const foqaDebrief = generateFoqaDebriefJS(fl, details);
     const punct = _frFormatPunctuality([fl]);
@@ -73396,6 +73664,8 @@ function buildFlightReportModelFromFlight(fl) {
         punctSub: punct.sub,
         punctTone: punct.tone,
         foqaDebrief,
+        landingReport,
+        weatherTier,
         tags,
         legsList: []
     };
@@ -73631,18 +73901,622 @@ function _frBuildAirlineLogoHtml(alIcao, alName) {
     </div>`;
 }
 
+function _frGradeColorJS(grade, score) {
+    const g = String(grade || '').toUpperCase();
+    const s = Number(score);
+    if (g === 'A+' || g === 'S' || g === 'A' || (Number.isFinite(s) && s >= 90)) return '#10B981';
+    if (g === 'B+' || g === 'B' || (Number.isFinite(s) && s >= 80)) return '#38BDF8';
+    if (g === 'C+' || g === 'C' || (Number.isFinite(s) && s >= 68)) return '#F59E0B';
+    return '#EF4444';
+}
+
+function _frBarColorJS(val) {
+    const v = Number(val);
+    if (!Number.isFinite(v)) return '#475569';
+    if (v >= 90) return '#10B981';
+    if (v >= 75) return '#38BDF8';
+    if (v >= 55) return '#F59E0B';
+    return '#EF4444';
+}
+
+function _frSmoothRolloutPointsJS(rawPts) {
+    const clean = (Array.isArray(rawPts) ? rawPts : [])
+        .filter(p => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+        .map(p => [Number(p[0]), Number(p[1])]);
+    if (clean.length <= 2) return clean;
+
+    // 1. Ensure strictly non-decreasing longitudinal progression along runway
+    const mono = [clean[0]];
+    for (let i = 1; i < clean.length; i++) {
+        if (clean[i][0] >= mono[mono.length - 1][0] - 1.0) {
+            mono.push(clean[i]);
+        }
+    }
+    if (mono.length <= 2) return mono;
+
+    // 2. Median-of-5 despiker on lateral offset (eliminates any 1-2 frame SimConnect tearing spikes)
+    const despiked = mono.map((pt, idx) => {
+        if (idx === 0 || idx === mono.length - 1) return [pt[0], pt[1]];
+        const win = [];
+        for (let k = Math.max(0, idx - 2); k <= Math.min(mono.length - 1, idx + 2); k++) {
+            win.push(mono[k][1]);
+        }
+        win.sort((a, b) => a - b);
+        return [pt[0], win[Math.floor(win.length / 2)]];
+    });
+
+    // 3. 3-pass weighted binomial smoothing (anchors start touchdown & final 30 kt endpoint)
+    let sm = despiked.map(p => [p[0], p[1]]);
+    for (let pass = 0; pass < 3; pass++) {
+        const next = sm.map(p => [p[0], p[1]]);
+        for (let i = 1; i < sm.length - 1; i++) {
+            next[i][1] = 0.25 * sm[i - 1][1] + 0.50 * sm[i][1] + 0.25 * sm[i + 1][1];
+        }
+        sm = next;
+    }
+
+    // 4. Uniform longitudinal resampling to 10-12 clean control points for a crisp, noise-free trajectory
+    const aStart = sm[0][0];
+    const aEnd = sm[sm.length - 1][0];
+    const span = aEnd - aStart;
+    if (span <= 20 || sm.length <= 6) return sm;
+
+    const targetN = Math.max(6, Math.min(12, Math.round(span / 140) + 2));
+    const sampled = [sm[0]];
+    let cursor = 0;
+    for (let j = 1; j < targetN - 1; j++) {
+        const targetA = aStart + (j / (targetN - 1)) * span;
+        while (cursor < sm.length - 2 && sm[cursor + 1][0] < targetA) cursor++;
+        const p0 = sm[cursor];
+        const p1 = sm[Math.min(sm.length - 1, cursor + 1)];
+        const dA = Math.max(0.01, p1[0] - p0[0]);
+        const frac = Math.max(0, Math.min(1, (targetA - p0[0]) / dA));
+        sampled.push([targetA, p0[1] + frac * (p1[1] - p0[1])]);
+    }
+    sampled.push(sm[sm.length - 1]);
+    return sampled;
+}
+
+function _frPointsToSmoothSvgPathJS(xyPts) {
+    if (!xyPts || xyPts.length < 2) return '';
+    if (xyPts.length === 2) {
+        return `M ${xyPts[0][0].toFixed(1)},${xyPts[0][1].toFixed(1)} L ${xyPts[1][0].toFixed(1)},${xyPts[1][1].toFixed(1)}`;
+    }
+    let d = `M ${xyPts[0][0].toFixed(1)},${xyPts[0][1].toFixed(1)}`;
+    for (let i = 1; i < xyPts.length - 1; i++) {
+        const midX = (xyPts[i][0] + xyPts[i + 1][0]) * 0.5;
+        const midY = (xyPts[i][1] + xyPts[i + 1][1]) * 0.5;
+        d += ` Q ${xyPts[i][0].toFixed(1)},${xyPts[i][1].toFixed(1)} ${midX.toFixed(1)},${midY.toFixed(1)}`;
+    }
+    const last = xyPts[xyPts.length - 1];
+    d += ` L ${last[0].toFixed(1)},${last[1].toFixed(1)}`;
+    return d;
+}
+
+function _frBuildProfileSvgJS(profile) {
+    const pts = Array.isArray(profile) ? profile.filter(p => p && Number.isFinite(Number(p.t))) : [];
+    const W = 440, H = 108;
+    const padL = 34, padR = 10, padT = 12, padB = 20;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const tMin = -75, tMax = 15;
+    const xOf = (t) => padL + ((Math.max(tMin, Math.min(tMax, Number(t))) - tMin) / (tMax - tMin)) * plotW;
+
+    if (pts.length < 3) {
+        return `<div class="bg-[#0B1120] border border-[#1E293B] rounded-[5px] h-[110px] flex items-center justify-center font-mono text-[11px] text-[#64748B]">Touchdown profile curve unavailable for this flight</div>`;
+    }
+
+    const maxRa = Math.max(1000, ...pts.map(p => Math.max(0, Number(p.ra) || 0)));
+    const maxVs = Math.max(1000, ...pts.map(p => Math.abs(Math.min(0, Number(p.vs) || 0))));
+    const yMax = Math.ceil(Math.max(maxRa, maxVs) / 250) * 250;
+    const yOf = (val) => padT + plotH - (Math.max(0, Math.min(yMax, Number(val) || 0)) / yMax) * plotH;
+
+    const raLine = pts.map(p => `${xOf(p.t).toFixed(1)},${yOf(Math.max(0, Number(p.ra) || 0)).toFixed(1)}`).join(' ');
+    const vsLine = pts.map(p => `${xOf(p.t).toFixed(1)},${yOf(Math.abs(Math.min(0, Number(p.vs) || 0))).toFixed(1)}`).join(' ');
+    const tdX = xOf(0).toFixed(1);
+
+    const yTicks = [0, Math.round(yMax * 0.25), Math.round(yMax * 0.5), Math.round(yMax * 0.75), yMax];
+    const gridHtml = yTicks.map(v => {
+        const y = yOf(v).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="#1E293B" stroke-width="1"/>
+                <text x="${padL - 5}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" fill="#64748B" font-size="8.5" font-family="ui-monospace,monospace">${v}</text>`;
+    }).join('');
+    const xTicks = [-75, -60, -45, -30, -15, 0, 15];
+    const xLblHtml = xTicks.map(t => {
+        const x = xOf(t).toFixed(1);
+        const lbl = t > 0 ? `+${t}s` : `${t}s`;
+        return `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="${t === 0 ? '#F59E0B' : '#64748B'}" font-size="8.5" font-weight="${t === 0 ? '700' : '500'}" font-family="ui-monospace,monospace">${lbl}</text>`;
+    }).join('');
+
+    return `
+        <div class="bg-[#0B1120] border border-[#1E293B] rounded-[5px] p-2">
+            <div class="flex items-center gap-4 text-[10px] font-mono text-[#94A3B8] mb-1 px-1">
+                <span class="inline-flex items-center gap-1.5"><span class="inline-block w-2.5 h-[2px] bg-[#CBD5E1]"></span>Radio height (ft)</span>
+                <span class="inline-flex items-center gap-1.5"><span class="inline-block w-2.5 h-[2px] bg-[#38BDF8]"></span>Descent rate (fpm)</span>
+            </div>
+            <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" aria-label="Touchdown altitude and descent rate profile">
+                ${gridHtml}
+                <line x1="${tdX}" y1="${padT}" x2="${tdX}" y2="${padT + plotH}" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="3,3"/>
+                <text x="${(Number(tdX) + 4).toFixed(1)}" y="${padT + 9}" fill="#F59E0B" font-size="8.5" font-weight="700" font-family="ui-monospace,monospace">Touchdown</text>
+                <polyline fill="none" stroke="#CBD5E1" stroke-width="1.6" points="${raLine}"/>
+                <polyline fill="none" stroke="#38BDF8" stroke-width="1.7" points="${vsLine}"/>
+                ${xLblHtml}
+            </svg>
+        </div>
+    `;
+}
+
+function _frBuildRunway2DSvgJS(lr) {
+    const td = (lr && lr.touchdown) ? lr.touchdown : {};
+    const ro = (lr && lr.rollout) ? lr.rollout : {};
+    const rwyLen = Number(lr && lr.runway_length_m) > 200 ? Number(lr.runway_length_m) : 3000;
+    const rwyIdent = String((lr && lr.runway_ident) || 'RWY');
+    const tdzM = Number.isFinite(Number(td.tdz_distance_m)) ? Number(td.tdz_distance_m) : null;
+    const clSigned = Number.isFinite(Number(td.centerline_signed_m))
+        ? Number(td.centerline_signed_m)
+        : (Number.isFinite(Number(td.centerline_offset_m)) ? (td.centerline_side === 'L' ? -Number(td.centerline_offset_m) : Number(td.centerline_offset_m)) : 0);
+
+    const W = 420, H = 84;
+    const rX = 12, rY = 14, rW = W - 24, rH = 46;
+    const midY = rY + rH / 2;
+    const halfWidthM = 22.5; // realistic 45 m airliner runway width (+/-22.5 m)
+    const xOfM = (m) => rX + (Math.max(-50, Math.min(rwyLen, Number(m) || 0)) / rwyLen) * rW;
+    const yOfC = (cm) => midY + (Math.max(-halfWidthM, Math.min(halfWidthM, Number(cm) || 0)) / halfWidthM) * (rH * 0.44);
+
+    // Threshold piano keys
+    const pianoKeys = [0, 1, 2, 3, 4, 5].map(i => {
+        const y = rY + 3.5 + i * 6.8;
+        return `<rect x="${rX + 4}" y="${y.toFixed(1)}" width="10" height="3" fill="#CBD5E1"/>`;
+    }).join('');
+
+    // TDZ box (150m .. min(900m, 30% rwyLen))
+    const tdzStartX = xOfM(150);
+    const tdzEndX = xOfM(Math.min(900, rwyLen * 0.30));
+
+    // Despiked, smoothed & Bezier-interpolated rollout trajectory
+    const smoothPts = _frSmoothRolloutPointsJS(ro.path);
+    let polyHtml = '';
+    let endDotHtml = '';
+    let endLblHtml = '';
+    if (smoothPts.length >= 2) {
+        const xyPts = smoothPts.map(p => [xOfM(p[0]), yOfC(p[1])]);
+        const pathD = _frPointsToSmoothSvgPathJS(xyPts);
+        polyHtml = `<path fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="${pathD}"/>`;
+        const lastXY = xyPts[xyPts.length - 1];
+        const ex = lastXY[0].toFixed(1);
+        const ey = lastXY[1].toFixed(1);
+        endDotHtml = `<circle cx="${ex}" cy="${ey}" r="3.4" fill="#10B981"/>`;
+        endLblHtml = `<text x="${ex}" y="${H - 4}" text-anchor="middle" fill="#10B981" font-size="9" font-weight="700" font-family="ui-monospace,monospace">30 kt</text>`;
+    }
+
+    let tdDotHtml = '';
+    let tdLblHtml = '';
+    if (tdzM != null) {
+        const tx = xOfM(tdzM).toFixed(1);
+        const ty = yOfC(clSigned).toFixed(1);
+        tdDotHtml = `<circle cx="${tx}" cy="${ty}" r="4.2" fill="#F59E0B" stroke="#0B1120" stroke-width="1.2"/>`;
+        const sideStr = td.centerline_side && td.centerline_side !== 'C' ? ` ${td.centerline_side}` : '';
+        const clTxt = td.centerline_offset_m != null ? ` · ${Number(td.centerline_offset_m).toFixed(1)} m${sideStr}` : '';
+        tdLblHtml = `<text x="${Math.max(rX + 6, Math.min(W - 140, Number(tx) - 18)).toFixed(1)}" y="${H - 4}" fill="#F59E0B" font-size="9" font-weight="700" font-family="ui-monospace,monospace">Touchdown ${Math.round(tdzM)} m${escapeHtml(clTxt)}</text>`;
+    }
+
+    return `
+        <div class="bg-[#0B1120] border border-[#1E293B] rounded-[5px] p-2">
+            <div class="flex items-center justify-between text-[10px] font-mono mb-1 px-1">
+                <span class="text-[#38BDF8] font-bold">Touchdown zone</span>
+                <span class="text-[#94A3B8]">${escapeHtml(rwyIdent)} · ${Math.round(rwyLen).toLocaleString('en-US')} m</span>
+            </div>
+            <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" aria-label="2D Runway touchdown and rollout diagram">
+                <rect x="${rX}" y="${rY}" width="${rW}" height="${rH}" rx="2" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+                ${pianoKeys}
+                <line x1="${rX + 18}" y1="${midY}" x2="${rX + rW - 6}" y2="${midY}" stroke="#64748B" stroke-width="1.2" stroke-dasharray="6,5"/>
+                <rect x="${tdzStartX.toFixed(1)}" y="${rY + 2}" width="${Math.max(12, tdzEndX - tdzStartX).toFixed(1)}" height="${rH - 4}" fill="none" stroke="#38BDF8" stroke-width="1" stroke-dasharray="3,2"/>
+                ${polyHtml}
+                ${endDotHtml}
+                ${tdDotHtml}
+                ${tdLblHtml}
+                ${endLblHtml}
+            </svg>
+        </div>
+    `;
+}
+
+function _frBuildFpsSparklineSvgJS(fpsObj) {
+    const pts = (fpsObj && Array.isArray(fpsObj.series)) ? fpsObj.series.filter(p => p && Number.isFinite(Number(p.t)) && Number.isFinite(Number(p.fps))) : [];
+    const W = 210, H = 96;
+    const padL = 24, padR = 6, padT = 10, padB = 18;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    if (pts.length < 3) {
+        return `<div class="bg-[#0B1120] border border-[#1E293B] rounded-[5px] h-[90px] flex items-center justify-center font-mono text-[10px] text-[#64748B]">No FPS window</div>`;
+    }
+    const tMin = -150, tMax = 50;
+    const maxF = Math.max(40, Math.ceil(Math.max(...pts.map(p => Number(p.fps))) / 10) * 10);
+    const xOf = (t) => padL + ((Math.max(tMin, Math.min(tMax, Number(t))) - tMin) / (tMax - tMin)) * plotW;
+    const yOf = (f) => padT + plotH - (Math.max(0, Math.min(maxF, Number(f))) / maxF) * plotH;
+
+    const linePts = pts.map(p => `${xOf(p.t).toFixed(1)},${yOf(p.fps).toFixed(1)}`).join(' ');
+    const tdX = xOf(0).toFixed(1);
+    const avgY = fpsObj.whole_flight_fps ? yOf(fpsObj.whole_flight_fps).toFixed(1) : null;
+    const y20 = yOf(20).toFixed(1);
+
+    const grid = [0, 20, maxF].map(v => {
+        const y = yOf(v).toFixed(1);
+        return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${v === 20 ? '#334155' : '#1E293B'}" stroke-width="1"/>
+                <text x="${padL - 4}" y="${(Number(y) + 3).toFixed(1)}" text-anchor="end" fill="#64748B" font-size="8" font-family="ui-monospace,monospace">${v}</text>`;
+    }).join('');
+    const xLbls = [-150, -100, -50, 0, 50].map(t => {
+        const lbl = t > 0 ? `+${t}s` : `${t}s`;
+        return `<text x="${xOf(t).toFixed(1)}" y="${H - 4}" text-anchor="middle" fill="${t === 0 ? '#F59E0B' : '#64748B'}" font-size="7.5" font-family="ui-monospace,monospace">${lbl}</text>`;
+    }).join('');
+
+    return `
+        <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" aria-label="Approach and landing frame rate">
+            ${grid}
+            ${avgY ? `<line x1="${padL}" y1="${avgY}" x2="${W - padR}" y2="${avgY}" stroke="#94A3B8" stroke-width="1" stroke-dasharray="3,3"/>` : ''}
+            <line x1="${tdX}" y1="${padT}" x2="${tdX}" y2="${padT + plotH}" stroke="#F59E0B" stroke-width="1.2" stroke-dasharray="3,2"/>
+            <polyline fill="none" stroke="#38BDF8" stroke-width="1.5" points="${linePts}"/>
+            ${xLbls}
+        </svg>
+    `;
+}
+
+function renderFlightReportLandingTabHtml(model) {
+    const lr = model && model.landingReport;
+    if (!lr || typeof lr !== 'object') {
+        return `<div class="fr-la-wrap"><div class="fr-la-panel font-mono text-[12px] text-[#94A3B8] text-center py-8">High-precision landing telemetry was not recorded for this flight.</div></div>`;
+    }
+    const td = lr.touchdown || {};
+    const sub = lr.subscores || {};
+    const ro = lr.rollout || {};
+    const app = lr.approach || {};
+    const wx = lr.weather || {};
+    const fps = lr.fps || null;
+    const tw = lr.touchdown_wind || null;
+
+    const rwyHeader = `${escapeHtml(model.arrIcao || '')}${lr.runway_ident ? ' ' + escapeHtml(lr.runway_ident) : ''}`;
+    const rwyLenStr = lr.runway_length_m ? `${Math.round(Number(lr.runway_length_m)).toLocaleString('en-US')} m` : '';
+
+    // Context top metrics
+    const windTopStr = tw && tw.dir_deg != null && tw.speed_kt != null
+        ? `${String(Math.round(tw.dir_deg)).padStart(3, '0')}\u00B0/${Math.round(tw.speed_kt)} kt`
+        : '-';
+    const oatStr = lr.touchdown_oat_c != null ? `${Math.round(lr.touchdown_oat_c)} \u00B0C` : '-';
+    const wtStr = lr.touchdown_weight_t != null ? `${Number(lr.touchdown_weight_t).toFixed(1)} t` : '-';
+    const zuluStr = lr.touchdown_zulu_str || '-';
+
+    // Weather tier pill
+    const wxCol = wx.color || '#94A3B8';
+    const wxBonusTxt = Number(wx.bonus_awarded || 0) > 0 ? ` +${Math.round(Number(wx.bonus_awarded))} PTS` : '';
+    const wxPillHtml = `<span class="px-2 py-[2px] rounded-[4px] bg-[#1E293B] border font-mono text-[10.5px] font-extrabold uppercase tracking-wide whitespace-nowrap" style="border-color:${wxCol}; color:${wxCol};" title="${escapeHtml(wx.summary || '')}">${escapeHtml(wx.label || 'CALM')}${wxBonusTxt}</span>`;
+
+    // 3 Score Cards
+    const landCol = _frGradeColorJS(lr.landing_grade, lr.landing_score);
+    const appCol = _frGradeColorJS(app.grade, app.score);
+    const fpsCol = fps ? _frGradeColorJS(fps.grade, fps.score) : '#64748B';
+    const tdSummaryLine = `${td.fpm != null ? td.fpm + ' fpm' : '-'}${lr.td_quality ? ' (' + lr.td_quality.toLowerCase() + ')' : ''}${td.g_force != null ? ' | ' + Number(td.g_force).toFixed(2) + ' g' : ''}${lr.runway_ident ? ' | ' + rwyHeader : ''}`;
+    const fpsSubLine = fps
+        ? `${fps.approach_avg_fps} fps avg | ${Math.round(fps.dips_under_20_sec || 0)} s dips${fps.whole_flight_fps ? ' | Flight ' + fps.whole_flight_fps + ' fps' : ''}`
+        : 'FPS window not captured';
+
+    // 8 Sub-score bars
+    const subEntries = [
+        ['Touchdown rate', sub.touchdown_rate],
+        ['Touchdown zone', sub.touchdown_zone],
+        ['Centreline', sub.centreline],
+        ['Alignment', sub.alignment],
+        ['G-force', sub.g_force],
+        ['Bank', sub.bank],
+        ['Pitch', sub.pitch],
+        ['Bounces', sub.bounces],
+    ];
+    const subBarsHtml = subEntries.map(([lbl, val]) => {
+        const hasV = val != null && Number.isFinite(Number(val));
+        const pct = hasV ? Math.max(0, Math.min(100, Math.round(Number(val)))) : 0;
+        const col = _frBarColorJS(val);
+        return `
+            <div class="fr-la-sub-row">
+                <span class="fr-la-sub-lbl">${escapeHtml(lbl)}</span>
+                <div class="fr-la-bar-track"><div class="fr-la-bar-fill" style="width:${pct}%; background-color:${col};"></div></div>
+                <span class="fr-la-sub-val">${hasV ? pct : '-'}</span>
+            </div>
+        `;
+    }).join('');
+
+    const wxBonusBarHtml = Number(wx.bonus_awarded || 0) > 0
+        ? `<div class="mt-1 px-2.5 py-1.5 rounded-[4px] bg-[#0B1120] border border-[#1E293B] flex items-center justify-between gap-2 text-[11px] font-mono">
+               <span style="color:${wxCol}; font-weight:800;">WEATHER MASTERY BONUS (${escapeHtml(wx.label || '')})</span>
+               <span class="text-[#10B981] font-extrabold">+${Math.round(Number(wx.bonus_awarded))} pts (${escapeHtml(wx.summary || '')})</span>
+           </div>`
+        : '';
+
+    // Detailed Wind string
+    let windDetStr = '-';
+    if (tw) {
+        const parts = [];
+        if (tw.dir_deg != null && tw.speed_kt != null) parts.push(`${String(Math.round(tw.dir_deg)).padStart(3, '0')}\u00B0/${Math.round(tw.speed_kt)} kt`);
+        if (tw.headwind_kt != null) {
+            const hw = Math.round(tw.headwind_kt);
+            parts.push(hw >= 0 ? `${hw} kt HW` : `${Math.abs(hw)} kt TW`);
+        }
+        if (tw.crosswind_kt != null && tw.crosswind_kt >= 0.5) {
+            const sideW = tw.crosswind_side === 'L' ? ' from L' : (tw.crosswind_side === 'R' ? ' from R' : '');
+            parts.push(`${Math.round(tw.crosswind_kt)} kt XW${sideW}`);
+        }
+        windDetStr = parts.join(' | ') || '-';
+    }
+
+    const alignStr = td.alignment_deg != null
+        ? `${Math.abs(Number(td.alignment_deg)).toFixed(1)}\u00B0 ${Number(td.alignment_deg) > 0.1 ? 'right' : (Number(td.alignment_deg) < -0.1 ? 'left' : 'aligned')}`
+        : '-';
+    const speedStr = td.ias_kt != null
+        ? `${Math.round(td.ias_kt)} kt IAS${td.gs_kt != null ? ' / ' + Math.round(td.gs_kt) + ' kt GS' : ''}`
+        : '-';
+    const bounceStr = Number(td.bounce_count || 0) > 0
+        ? `${td.bounce_count}${td.bounce_max_agl_ft != null ? ', max ' + Number(td.bounce_max_agl_ft).toFixed(1) + ' ft' : ''}`
+        : '0';
+    const flareStr = td.flare_duration_s != null
+        ? `${Number(td.flare_duration_s).toFixed(1)} s${td.flare_distance_m != null ? ' / ' + Math.round(td.flare_distance_m) + ' m' : ''}`
+        : '-';
+    const spoilersStr = ro.spoilers_deploy_delay_s != null ? `${Number(ro.spoilers_deploy_delay_s).toFixed(1)} s after TD` : '-';
+    const rollout30Str = ro.to_30kt_s != null
+        ? `${Math.round(ro.to_30kt_s)} s${ro.to_30kt_dist_m != null ? ' / ' + Math.round(ro.to_30kt_dist_m) + ' m' : ''}${ro.avg_decel_g != null ? ' (' + Number(ro.avg_decel_g).toFixed(2) + ' g)' : ''}`
+        : '-';
+    const rwyLeftStr = ro.runway_remaining_at_30kt_m != null ? `${Math.round(ro.runway_remaining_at_30kt_m).toLocaleString('en-US')} m` : '-';
+
+    // Approach Gates helper
+    const fmtGate = (g) => {
+        if (!g || typeof g !== 'object') return '-';
+        const bits = [];
+        if (g.ias_kt != null) bits.push(`${Math.round(g.ias_kt)} kt`);
+        if (g.vs_fpm != null) bits.push(`${Math.round(g.vs_fpm)} fpm`);
+        bits.push(g.gear_down ? 'gear down' : 'GEAR UP');
+        if (g.flaps_label) bits.push(g.flaps_label);
+        if (g.gp_deg != null) bits.push(`${Number(g.gp_deg).toFixed(1)}\u00B0 path`);
+        return bits.join(', ');
+    };
+    const fmtDev = (d) => {
+        if (!d || d.dots == null) return '-';
+        const src = d.source === 'GEOM' ? ' (geom)' : '';
+        const dist = d.dist_nm != null ? ` at ${Number(d.dist_nm).toFixed(1)} NM` : '';
+        return `${Number(d.dots).toFixed(1)} dots ${d.side || ''}${dist}${src}`;
+    };
+    const apOffStr = app.ap_off_agl_ft != null ? (Number(app.ap_off_agl_ft) <= 0 ? 'Autoland (0 ft)' : `at ${Math.round(app.ap_off_agl_ft)} ft`) : 'N/A';
+    const athrOffStr = app.athr_off_agl_ft != null ? (Number(app.athr_off_agl_ft) <= 0 ? 'At touchdown' : `at ${Math.round(app.athr_off_agl_ft)} ft`) : 'N/A';
+    const medSpdStr = app.approach_median_ias_kt != null ? `${Math.round(app.approach_median_ias_kt)} kt (500-100 ft)` : '-';
+    const thrStr = app.threshold_crossing_ft != null
+        ? `${Math.round(app.threshold_crossing_ft)} ft${app.threshold_crossing_ias_kt != null ? ' at ' + Math.round(app.threshold_crossing_ias_kt) + ' kt' : ''}`
+        : '-';
+    const hiDescStr = app.highest_descent_fpm != null
+        ? `${Math.round(app.highest_descent_fpm)} fpm${app.highest_descent_alt_ft != null ? ' at ' + Math.round(app.highest_descent_alt_ft) + ' ft' : ''}`
+        : '-';
+
+    const sideKpi = td.centerline_side && td.centerline_side !== 'C' ? ` ${td.centerline_side}` : '';
+
+    return `
+        <div class="fr-la-wrap">
+            <!-- Top Runway & Context Strip -->
+            <div class="fr-la-top-bar">
+                <div class="flex items-center gap-3 min-w-0 flex-wrap">
+                    <span class="font-mono text-[20px] font-black text-[#F8FAFC] tracking-tight">${rwyHeader}</span>
+                    ${rwyLenStr ? `<span class="font-mono text-[11.5px] font-bold text-[#94A3B8]">${rwyLenStr}</span>` : ''}
+                    ${wxPillHtml}
+                </div>
+                <div class="flex items-center gap-5 flex-wrap">
+                    <div class="flex flex-col items-end">
+                        <span class="font-mono text-[13px] font-extrabold text-[#F8FAFC] tabular-nums">${escapeHtml(zuluStr)}</span>
+                        <span class="font-mono text-[9.5px] uppercase text-[#64748B]">Touchdown</span>
+                    </div>
+                    <div class="flex flex-col items-end">
+                        <span class="font-mono text-[13px] font-extrabold text-[#F8FAFC] tabular-nums">${escapeHtml(wtStr)}</span>
+                        <span class="font-mono text-[9.5px] uppercase text-[#64748B]">Landing weight</span>
+                    </div>
+                    <div class="flex flex-col items-end">
+                        <span class="font-mono text-[13px] font-extrabold text-[#F8FAFC] tabular-nums">${escapeHtml(windTopStr)}</span>
+                        <span class="font-mono text-[9.5px] uppercase text-[#64748B]">Wind</span>
+                    </div>
+                    <div class="flex flex-col items-end">
+                        <span class="font-mono text-[13px] font-extrabold text-[#F8FAFC] tabular-nums">${escapeHtml(oatStr)}</span>
+                        <span class="font-mono text-[9.5px] uppercase text-[#64748B]">OAT</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 High-Level Score Cards -->
+            <div class="fr-la-score-grid">
+                <div class="fr-la-score-card">
+                    <span class="fr-la-grade-big" style="color:${landCol};">${escapeHtml(lr.landing_grade || '-')}</span>
+                    <div class="min-w-0">
+                        <div class="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">LANDING</div>
+                        <div class="font-sans text-[13px] font-bold text-[#F8FAFC]">${escapeHtml(lr.landing_label || '')} <span class="font-mono text-[11.5px] text-[#94A3B8]">${lr.landing_score != null ? lr.landing_score + '/100' : ''}</span></div>
+                        <div class="font-mono text-[10.5px] text-[#94A3B8] truncate">${escapeHtml(tdSummaryLine)}</div>
+                    </div>
+                </div>
+                <div class="fr-la-score-card">
+                    <span class="fr-la-grade-big" style="color:${appCol};">${escapeHtml(app.grade || '-')}</span>
+                    <div class="min-w-0">
+                        <div class="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">APPROACH</div>
+                        <div class="font-sans text-[13px] font-bold text-[#F8FAFC]">${escapeHtml(app.label || '')} <span class="font-mono text-[11.5px] text-[#94A3B8]">${app.score != null ? app.score + '/100' : ''}</span></div>
+                        <div class="font-mono text-[10.5px] text-[#94A3B8] truncate">${escapeHtml(app.status || '')}</div>
+                    </div>
+                </div>
+                <div class="fr-la-score-card">
+                    <span class="fr-la-grade-big" style="color:${fpsCol};">${escapeHtml(fps ? fps.grade : '-')}</span>
+                    <div class="min-w-0">
+                        <div class="font-mono text-[10px] uppercase tracking-wider text-[#64748B]">FRAME RATE ON APPROACH</div>
+                        <div class="font-sans text-[13px] font-bold text-[#F8FAFC]">${escapeHtml(fps ? fps.label : 'No Data')} <span class="font-mono text-[11.5px] text-[#94A3B8]">${fps ? fps.score + '/100' : ''}</span></div>
+                        <div class="font-mono text-[10.5px] text-[#94A3B8] truncate">${escapeHtml(fpsSubLine)}</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main 2-Column Stage: Touchdown Profile + Subscores | 2D Runway + Rollout Details -->
+            <div class="fr-la-main-grid">
+                <div class="fr-la-panel">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-mono text-[11px] font-extrabold uppercase tracking-wider text-[#94A3B8]">TOUCHDOWN &amp; FLARE</span>
+                        <span class="font-mono text-[11px] font-bold" style="color:${landCol};">${escapeHtml(lr.td_quality || '')}</span>
+                    </div>
+                    <div class="fr-la-kpi-row">
+                        <div class="fr-la-kpi-box">
+                            <div class="font-mono text-[17px] font-black text-[#F8FAFC] tabular-nums">${td.fpm != null ? td.fpm : '-'} <span class="text-[10px] font-semibold text-[#94A3B8]">fpm</span></div>
+                            <div class="text-[10px] text-[#64748B] font-mono uppercase">${escapeHtml(lr.td_quality || 'Rate')}</div>
+                        </div>
+                        <div class="fr-la-kpi-box">
+                            <div class="font-mono text-[17px] font-black text-[#F8FAFC] tabular-nums">${td.g_force != null ? Number(td.g_force).toFixed(2) : '-'} <span class="text-[10px] font-semibold text-[#94A3B8]">g</span></div>
+                            <div class="text-[10px] text-[#64748B] font-mono uppercase">Peak G</div>
+                        </div>
+                        <div class="fr-la-kpi-box">
+                            <div class="font-mono text-[17px] font-black text-[#F8FAFC] tabular-nums">${td.tdz_distance_m != null ? Math.round(td.tdz_distance_m) : '-'} <span class="text-[10px] font-semibold text-[#94A3B8]">m</span></div>
+                            <div class="text-[10px] text-[#64748B] font-mono uppercase">Past threshold</div>
+                        </div>
+                        <div class="fr-la-kpi-box">
+                            <div class="font-mono text-[17px] font-black text-[#F8FAFC] tabular-nums">${td.centerline_offset_m != null ? Number(td.centerline_offset_m).toFixed(1) : '-'} <span class="text-[10px] font-semibold text-[#94A3B8]">m${escapeHtml(sideKpi)}</span></div>
+                            <div class="text-[10px] text-[#64748B] font-mono uppercase">From axis</div>
+                        </div>
+                    </div>
+                    ${_frBuildProfileSvgJS(lr.profile)}
+                    <div class="fr-la-sub-grid">${subBarsHtml}</div>
+                    ${wxBonusBarHtml}
+                </div>
+
+                <div class="fr-la-panel">
+                    <span class="font-mono text-[11px] font-extrabold uppercase tracking-wider text-[#94A3B8]">ON THE RUNWAY</span>
+                    ${_frBuildRunway2DSvgJS(lr)}
+                    <div class="fr-la-detail-cols mt-1">
+                        <div>
+                            <div class="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] mb-1.5">TOUCHDOWN</div>
+                            <div class="fr-la-kv-list">
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Pitch</span><span class="fr-la-kv-v">${td.pitch_deg != null ? Number(td.pitch_deg).toFixed(1) + '\u00B0' : '-'}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Bank</span><span class="fr-la-kv-v">${td.bank_deg != null ? Math.abs(Number(td.bank_deg)).toFixed(1) + '\u00B0' : '-'}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Speed</span><span class="fr-la-kv-v">${escapeHtml(speedStr)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Wind</span><span class="fr-la-kv-v">${escapeHtml(windDetStr)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Flaps</span><span class="fr-la-kv-v">${escapeHtml(td.flaps_label || (td.flaps_pct != null ? Math.round(td.flaps_pct) + '%' : '-'))}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Bounces</span><span class="fr-la-kv-v">${escapeHtml(bounceStr)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Flare (50 ft)</span><span class="fr-la-kv-v">${escapeHtml(flareStr)}</span></div>
+                            </div>
+                        </div>
+                        <div>
+                            <div class="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#64748B] mb-1.5">RUNWAY &amp; ROLLOUT</div>
+                            <div class="fr-la-kv-list">
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Runway</span><span class="fr-la-kv-v">${rwyHeader}${rwyLenStr ? ', ' + rwyLenStr : ''}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Alignment</span><span class="fr-la-kv-v">${escapeHtml(alignStr)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Ground spoilers</span><span class="fr-la-kv-v">${escapeHtml(spoilersStr)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Rollout to 30 kt</span><span class="fr-la-kv-v">${escapeHtml(rollout30Str)}</span></div>
+                                <div class="fr-la-kv-row"><span class="fr-la-kv-k">Runway left (30 kt)</span><span class="fr-la-kv-v">${escapeHtml(rwyLeftStr)}</span></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom 2-Column Stage: Approach Gates | Frame Rate Around Landing -->
+            <div class="fr-la-bottom-grid">
+                <div class="fr-la-panel">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="font-mono text-[11px] font-extrabold uppercase tracking-wider" style="color:${appCol};">APPROACH | ${escapeHtml(app.label || '')} ${app.score != null ? app.score + '/100' : ''}</span>
+                        <span class="font-mono text-[10.5px] text-[#94A3B8]">${escapeHtml(app.status || '')}</span>
+                    </div>
+                    <div class="fr-la-detail-cols">
+                        <div class="fr-la-kv-list">
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Autopilot off</span><span class="fr-la-kv-v">${escapeHtml(apOffStr)}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Autothrust off</span><span class="fr-la-kv-v">${escapeHtml(athrOffStr)}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Approach speed</span><span class="fr-la-kv-v">${escapeHtml(medSpdStr)}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Over threshold</span><span class="fr-la-kv-v">${escapeHtml(thrStr)}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Max descent</span><span class="fr-la-kv-v">${escapeHtml(hiDescStr)}</span></div>
+                        </div>
+                        <div class="fr-la-kv-list">
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">At 1,000 ft</span><span class="fr-la-kv-v">${escapeHtml(fmtGate(app.gate_1000ft))}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">At 500 ft</span><span class="fr-la-kv-v">${escapeHtml(fmtGate(app.gate_500ft))}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Max off LOC</span><span class="fr-la-kv-v">${escapeHtml(fmtDev(app.max_loc_dev))}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Max off GS</span><span class="fr-la-kv-v">${escapeHtml(fmtDev(app.max_gs_dev))}</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="fr-la-panel">
+                    <span class="font-mono text-[11px] font-extrabold uppercase tracking-wider text-[#94A3B8]">FRAME RATE AROUND THE LANDING</span>
+                    <div class="grid grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] gap-3 items-center">
+                        <div class="fr-la-kv-list">
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Approach</span><span class="fr-la-kv-v">${fps ? fps.approach_avg_fps + ' avg, min ' + Math.round(fps.approach_min_fps) : '-'}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">At touchdown</span><span class="fr-la-kv-v">${fps && fps.touchdown_fps != null ? fps.touchdown_fps + ' fps' : '-'}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Rollout</span><span class="fr-la-kv-v">${fps && fps.rollout_avg_fps != null ? fps.rollout_avg_fps + ' fps avg' : '-'}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Whole flight</span><span class="fr-la-kv-v">${fps && fps.whole_flight_fps != null ? fps.whole_flight_fps + ' fps' : '-'}</span></div>
+                            <div class="fr-la-kv-row"><span class="fr-la-kv-k">Dips (&lt;20 fps)</span><span class="fr-la-kv-v">${fps ? Math.round(fps.dips_under_20_sec || 0) + ' s / ' + Math.round(fps.window_total_sec || 0) + ' s' : '-'}</span></div>
+                        </div>
+                        <div>${_frBuildFpsSparklineSvgJS(fps)}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function switchFlightReportTab(tabName, event = null) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    const st = window._scxFlightReportState;
+    if (!st || !st.currentModel) return;
+    const hasLanding = Boolean(st.currentModel.landingReport && typeof st.currentModel.landingReport === 'object');
+    const target = (tabName === 'landing' && hasLanding) ? 'landing' : 'overview';
+    st.activeTab = target;
+
+    const modal = document.getElementById('flight-report-modal');
+    if (modal) {
+        const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+        const vh = (typeof window !== 'undefined' && window.innerHeight) ? window.innerHeight : 900;
+        const desiredW = target === 'landing' ? Math.min(980, vw - 32) : Math.min(750, vw - 24);
+        modal.classList.toggle('is-landing-tab', target === 'landing');
+        modal.style.width = `${desiredW}px`;
+        modal.style.height = 'auto';
+        modal.style.maxHeight = target === 'landing' ? 'calc(100vh - 52px)' : 'calc(100vh - 76px)';
+        // Keep modal strictly inside viewport horizontally & vertically when expanding
+        const curLeft = parseFloat(modal.style.left);
+        if (Number.isFinite(curLeft) && (curLeft + desiredW) > (vw - 16)) {
+            modal.style.left = `${Math.max(12, Math.round(vw - desiredW - 16))}px`;
+        }
+        if (target === 'landing') {
+            const curTop = parseFloat(modal.style.top);
+            if (!Number.isFinite(curTop) || curTop > Math.max(24, Math.round(vh * 0.05))) {
+                modal.style.top = `${Math.max(24, Math.min(44, Math.round(vh * 0.04)))}px`;
+            }
+        }
+    }
+    renderFlightReportModalContent(st.currentModel);
+    const bodyEl = document.getElementById('flight-report-body');
+    if (bodyEl) bodyEl.scrollTop = 0;
+}
+window.switchFlightReportTab = switchFlightReportTab;
+
 function renderFlightReportModalContent(model) {
     if (!model) return;
     const titleEl = document.getElementById('flight-report-modal-title');
     const dateEl = document.getElementById('flight-report-modal-date');
     const swWrap = document.getElementById('flight-report-route-switcher');
     const swLabel = document.getElementById('flight-report-switcher-label');
+    const tabsWrap = document.getElementById('flight-report-tabs');
+    const tabOvBtn = document.getElementById('fr-tab-btn-overview');
+    const tabLaBtn = document.getElementById('fr-tab-btn-landing');
     const bodyEl = document.getElementById('flight-report-body');
 
     if (titleEl) titleEl.textContent = model.headerTitle || 'FLIGHT REPORT';
     if (dateEl) dateEl.textContent = model.dateStr || '';
 
     const st = window._scxFlightReportState;
+    const hasLandingTab = Boolean(model.landingReport && typeof model.landingReport === 'object');
+    const activeTab = (st.activeTab === 'landing' && hasLandingTab) ? 'landing' : 'overview';
+    st.activeTab = activeTab;
+
+    if (tabsWrap && tabOvBtn && tabLaBtn) {
+        if (hasLandingTab) {
+            tabsWrap.classList.remove('hidden');
+            tabOvBtn.classList.toggle('is-active', activeTab === 'overview');
+            tabLaBtn.classList.toggle('is-active', activeTab === 'landing');
+            tabLaBtn.textContent = 'LANDING ANALYSIS';
+        } else {
+            tabsWrap.classList.add('hidden');
+        }
+    }
+
     const matchCount = Array.isArray(st.routeMatches) ? st.routeMatches.length : 0;
     if (swWrap && swLabel) {
         if (matchCount > 1) {
@@ -73655,6 +74529,11 @@ function renderFlightReportModalContent(model) {
         }
     }
     if (!bodyEl) return;
+
+    if (activeTab === 'landing' && hasLandingTab) {
+        bodyEl.innerHTML = renderFlightReportLandingTabHtml(model);
+        return;
+    }
 
     // Row 2: Commanding Hero Airline Identity Strip (Mini-Batch 15V | 58px white logo plate + 20px/17px/13px typography)
     const logoHtml = _frBuildAirlineLogoHtml(model.airlineIcao, model.airlineName);
@@ -73919,7 +74798,7 @@ function renderFlightReportModalContent(model) {
         `;
     }
 
-    // Mini-Batch 15V: Compact Flat Matte FOQA Flight Debrief & Simulated Structural Incident Callouts
+    // Mini-Batch 15V + v2.0.3: Compact Flat Matte FOQA Flight Debrief + Weather Tier Pill + Quick Landing Analysis link
     let debriefSectionHtml = '';
     const dbObj = (model.foqaDebrief && typeof model.foqaDebrief === 'object') ? model.foqaDebrief : null;
     if (dbObj && dbObj.narrative) {
@@ -73933,10 +74812,23 @@ function renderFlightReportModalContent(model) {
                 return `<span${pTip} class="px-2 py-[2px] rounded-[3px] font-mono text-[10px] font-extrabold uppercase tracking-wide whitespace-nowrap" style="background-color:${pBg}; color:${pFg};">${escapeHtml(inc.label || inc.code || '')}</span>`;
             }).join('')}</div>`
             : '';
+        const wtObj = (model.weatherTier && typeof model.weatherTier === 'object') ? model.weatherTier : null;
+        const wtPillOv = (wtObj && Number(wtObj.tier || 0) >= 1)
+            ? `<span class="px-2 py-[1px] rounded-[3px] bg-[#1E293B] border font-mono text-[9.5px] font-extrabold uppercase tracking-wide whitespace-nowrap" style="border-color:${escapeHtml(wtObj.color || '#38BDF8')}; color:${escapeHtml(wtObj.color || '#38BDF8')};" title="${escapeHtml(wtObj.summary || '')}">${escapeHtml(wtObj.label || '')}${Number(wtObj.bonus_awarded || 0) > 0 ? ' +' + Math.round(Number(wtObj.bonus_awarded)) : ''}</span>`
+            : '';
+        const laLinkBtn = hasLandingTab
+            ? `<button type="button" onclick="switchFlightReportTab('landing', event)" class="px-2.5 py-0.5 rounded-[4px] bg-[#1E293B] hover:bg-[#334155] border border-[#334155] text-[#38BDF8] hover:text-[#F8FAFC] font-mono text-[10px] font-extrabold uppercase tracking-wider cursor-pointer transition-colors">LANDING ANALYSIS &rarr;</button>`
+            : '';
         debriefSectionHtml = `
             <div id="flight-report-debrief-section" class="px-5 pb-3 pt-0.5 bg-[#0B1120] border-t border-[#1E293B]">
                 <div class="fr-debrief-card">
-                    <div class="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#94A3B8] mb-1.5">FOQA FLIGHT DEBRIEF</div>
+                    <div class="flex items-center justify-between gap-2 flex-wrap mb-1.5">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-[10.5px] font-extrabold uppercase tracking-wider text-[#94A3B8]">FOQA FLIGHT DEBRIEF</span>
+                            ${wtPillOv}
+                        </div>
+                        ${laLinkBtn}
+                    </div>
                     ${incPillsHtml}
                     <p id="flight-report-debrief-text" class="text-[12.5px] font-sans text-[#E2E8F0] leading-relaxed m-0">${escapeHtml(dbObj.narrative)}</p>
                 </div>
@@ -73965,9 +74857,13 @@ function openFlightReportModal(model, options = {}) {
         window._scxFlightReportState.routePairKey = '';
     }
     window._scxFlightReportState.currentModel = model;
+    window._scxFlightReportState.activeTab = 'overview';
 
     const modal = document.getElementById('flight-report-modal');
     if (!modal) return;
+    const vwInit = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;
+    modal.classList.remove('is-landing-tab');
+    modal.style.width = `${Math.min(750, vwInit - 24)}px`;
 
     _ensureFlightReportDraggableJS(modal);
     renderFlightReportModalContent(model);
@@ -73975,13 +74871,8 @@ function openFlightReportModal(model, options = {}) {
     const wasHidden = modal.classList.contains('hidden');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
-    if (modal.style.setProperty) {
-        modal.style.setProperty('height', 'auto', 'important');
-    } else {
-        modal.style.height = 'auto';
-    }
-    modal.style.maxHeight = 'calc(100vh - 140px)';
-    modal.style.overflowY = 'auto';
+    modal.style.height = 'auto';
+    modal.style.maxHeight = 'calc(100vh - 76px)';
 
     if (wasHidden || !modal.style.left || !modal.style.top) {
         const vw = (typeof window !== 'undefined' && window.innerWidth) ? window.innerWidth : 1280;

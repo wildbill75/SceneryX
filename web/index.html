@@ -2665,8 +2665,22 @@
         .ph-lb-status-indicator.is-offline .ph-lb-status-label {
             color: #64748B;
         }
-        /* MINI-BATCH 15V: FLIGHT REPORT AUTO-HEIGHT, HERO AIRLINE PLATE & FOQA DEBRIEF CARD (100% FLAT MATTE) */
-        #flight-report-modal,
+        /* MINI-BATCH 15V + v2.0.3: FLIGHT REPORT AUTO-HEIGHT, SCROLLABLE BODY & RESIZABLE LANDING TAB (100% FLAT MATTE) */
+        #flight-report-modal {
+            max-height: calc(100vh - 76px) !important;
+            resize: both !important;
+            min-width: 560px;
+            min-height: 260px;
+        }
+        #flight-report-modal.is-landing-tab {
+            max-height: calc(100vh - 52px) !important;
+        }
+        #flight-report-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto !important;
+            overflow-x: hidden;
+        }
         #rotation-report-modal {
             height: auto !important;
             max-height: calc(100vh - 140px);
@@ -2700,6 +2714,199 @@
             border-radius: 6px;
             padding: 10px 14px;
             margin-top: 12px;
+        }
+        /* v2.0.3: FLIGHT REPORT 2-TAB HEADER & HIGH-PRECISION LANDING ANALYSIS (100% SOLID FLAT MATTE) */
+        .fr-tab-bar {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            background-color: #0F172A;
+            border: 1px solid #1E293B;
+            border-radius: 5px;
+            padding: 2px;
+        }
+        .fr-tab-btn {
+            height: 22px;
+            padding: 0 9px;
+            border-radius: 3px;
+            border: 1px solid transparent;
+            background-color: transparent;
+            color: #94A3B8;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+        }
+        .fr-tab-btn:hover {
+            background-color: #1E293B;
+            color: #F8FAFC;
+        }
+        .fr-tab-btn.is-active {
+            background-color: #0284C7;
+            border-color: #0284C7;
+            color: #FFFFFF;
+        }
+        .fr-la-wrap {
+            background-color: #0B1120;
+            padding: 10px 14px 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+            color: #E2E8F0;
+        }
+        .fr-la-top-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            background-color: #0F172A;
+            border: 1px solid #1E293B;
+            border-radius: 6px;
+            padding: 8px 12px;
+        }
+        .fr-la-score-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .fr-la-score-card {
+            background-color: #0F172A;
+            border: 1px solid #1E293B;
+            border-radius: 6px;
+            padding: 8px 11px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+        .fr-la-grade-big {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 25px;
+            font-weight: 900;
+            line-height: 1;
+            min-width: 36px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .fr-la-main-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+            gap: 10px;
+        }
+        .fr-la-panel {
+            background-color: #0F172A;
+            border: 1px solid #1E293B;
+            border-radius: 6px;
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-width: 0;
+        }
+        .fr-la-kpi-row {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .fr-la-kpi-box {
+            background-color: #0B1120;
+            border: 1px solid #1E293B;
+            border-radius: 5px;
+            padding: 7px 9px;
+        }
+        .fr-la-sub-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 6px 14px;
+        }
+        .fr-la-sub-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+        }
+        .fr-la-sub-lbl {
+            color: #94A3B8;
+            width: 96px;
+            flex-shrink: 0;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .fr-la-bar-track {
+            flex: 1;
+            height: 6px;
+            background-color: #1E293B;
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .fr-la-bar-fill {
+            height: 100%;
+            border-radius: 3px;
+        }
+        .fr-la-sub-val {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 11px;
+            font-weight: 700;
+            color: #E2E8F0;
+            width: 26px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
+        }
+        .fr-la-detail-cols {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+        .fr-la-kv-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        .fr-la-kv-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11px;
+            line-height: 1.35;
+        }
+        .fr-la-kv-k {
+            color: #94A3B8;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .fr-la-kv-v {
+            color: #F1F5F9;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-weight: 600;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .fr-la-bottom-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+            gap: 12px;
+        }
+        @media (max-width: 820px) {
+            .fr-la-score-grid,
+            .fr-la-main-grid,
+            .fr-la-bottom-grid,
+            .fr-la-detail-cols {
+                grid-template-columns: 1fr;
+            }
+            .fr-la-kpi-row {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
         }
         /* MINI-BATCH 15W/15Z: RESET PILOT LOGBOOK CONFIRM BUTTON (100% SOLID FLAT MATTE, ZERO RED HOVER) */
         .scx-reset-logbook-confirm-btn {
@@ -4158,7 +4365,7 @@
 
             <!-- Bottom Right Version & Copyright -->
             <div class="w-full flex justify-end pt-1">
-                <span class="text-[10px] text-[#64748B] font-medium tracking-wide">PRO_2.0.2 • &copy; 2026 Sidestick Priority</span>
+                <span class="text-[10px] text-[#64748B] font-medium tracking-wide">PRO_2.0.3 • &copy; 2026 Sidestick Priority</span>
             </div>
 
         </div>
@@ -4170,7 +4377,7 @@
         <div class="flex items-center gap-3 shrink-0 min-w-0">
             <div class="flex items-center gap-2 shrink-0">
                 <img src="header_logo.png?v=4" alt="SceneryX" class="h-6 w-auto object-contain select-none pointer-events-none" />
-                <span id="sx-topbar-edition-badge" class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.2">PRO 2.0.2</span>
+                <span id="sx-topbar-edition-badge" class="px-1.5 py-0.5 rounded-[4px] bg-[#0F172A] border border-[#263244] font-mono text-[11px] font-bold text-[#64748B] leading-none" title="SceneryX PRO_2.0.3">PRO 2.0.3</span>
                 <button type="button" id="sx-topbar-lite-upgrade-btn" onclick="openSceneryXProGumroad(event)" data-i18n-title="lite.topbar_upgrade_tip" title="Unlock Smart Dispatch, Pilot Hub, My Hangar &amp; Performance Suite on Gumroad" class="hidden items-center gap-1 h-[22px] px-2 rounded-[4px] bg-[#131C2B] hover:bg-[#1E293B] border border-[#334155] hover:border-[#0284C7] font-mono text-[10px] font-bold uppercase tracking-wider text-[#38BDF8] hover:text-white leading-none cursor-pointer transition-colors whitespace-nowrap">
                     <span data-i18n="lite.topbar_upgrade_btn">Pro &#8599;</span>
                 </button>
@@ -8485,7 +8692,7 @@
         </div>
 
         <!-- Main Body -->
-        <div class="modal-body p-4 space-y-3.5 bg-[#0F172A] font-sans">
+        <div class="modal-body relative p-4 space-y-3.5 bg-[#0F172A] font-sans">
 
             <!-- Unified Flat Toolbar Row (Zero Outer Card Box, Zero Nested Pill Wrappers) -->
             <div id="hangar-toolbar" class="flex items-center justify-between gap-3 flex-wrap pb-3 border-b border-[#1E293B]">
@@ -8522,8 +8729,16 @@
                     </div>
                 </div>
 
-                <!-- Right: SimBrief Airframes Manager & Rescan -->
+                <!-- Right: Add Custom Aircraft, SimBrief Airframes Manager & Rescan -->
                 <div class="flex items-center gap-1.5 shrink-0">
+                    <button type="button"
+                            onclick="openAddCustomAircraftModal()"
+                            id="hangar-btn-add-custom"
+                            data-sx-tip="Add a custom aircraft manually or import from your synced SimBrief Saved Airframes"
+                            title="Add a custom aircraft manually or import from your synced SimBrief Saved Airframes"
+                            class="sx-btn-flat h-8 px-2.5 text-[11px] font-mono font-bold uppercase text-[#38BDF8]">
+                        + ADD AIRCRAFT
+                    </button>
                     <button type="button"
                             onclick="syncSimBriefSavedAirframesUI()"
                             id="hangar-btn-sync-simbrief"
@@ -8602,6 +8817,168 @@
                     </div>
                 </div>
 
+            </div>
+
+            <!-- Inline Solid Flat Matte Overlay: Add Custom Aircraft / Import from SimBrief -->
+            <div id="hangar-add-aircraft-modal"
+                 class="hidden absolute inset-0 z-30 bg-[#0B0F19] p-4 flex flex-col justify-between">
+                <div class="flex flex-col flex-1 min-h-0">
+                    <div class="flex items-center justify-between gap-3 pb-3 border-b border-[#1E293B]">
+                        <div class="flex items-center gap-2.5">
+                            <span class="text-[12px] font-sans font-extrabold uppercase tracking-wider text-white">ADD CUSTOM AIRCRAFT</span>
+                            <span class="text-[10.5px] font-mono text-[#94A3B8]">MANUAL ENTRY OR SIMBRIEF AIRFRAME IMPORT</span>
+                        </div>
+                        <button type="button"
+                                onclick="closeAddCustomAircraftModal()"
+                                title="Back to My Hangar"
+                                class="sx-btn-flat h-7 px-2.5 text-[10.5px] font-mono font-bold uppercase">
+                            BACK
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2 pt-3 pb-3 border-b border-[#1E293B]">
+                        <button type="button"
+                                id="hangar-add-tab-simbrief"
+                                onclick="switchAddCustomAircraftTab('simbrief')"
+                                title="Import aircraft directly from your synced SimBrief Saved Airframes"
+                                class="sx-btn-flat sx-btn-flat-primary h-8 px-3 text-[11px] font-mono font-bold uppercase">
+                            IMPORT FROM SIMBRIEF
+                        </button>
+                        <button type="button"
+                                id="hangar-add-tab-manual"
+                                onclick="switchAddCustomAircraftTab('manual')"
+                                title="Manually register an aircraft by ICAO type, name, and category"
+                                class="sx-btn-flat h-8 px-3 text-[11px] font-mono font-bold uppercase">
+                            MANUAL ENTRY
+                        </button>
+                    </div>
+
+                    <!-- Tab 1: SimBrief Saved Airframes Import -->
+                    <div id="hangar-add-pane-simbrief" class="flex-1 min-h-0 flex flex-col pt-3">
+                        <div class="flex items-center justify-between gap-2 pb-2">
+                            <span class="text-[11px] font-sans text-[#94A3B8]">
+                                Select any synced SimBrief Saved Airframe (such as streamed or Marketplace-encrypted business jets) to add it directly to Active Hangar &amp; Smart Dispatch.
+                            </span>
+                            <button type="button"
+                                    onclick="syncSimBriefSavedAirframesUI()"
+                                    title="Open SimBrief to sync your personal Saved Airframes"
+                                    class="sx-btn-flat h-7 px-2.5 text-[10px] font-mono font-bold uppercase shrink-0">
+                                SYNC SIMBRIEF
+                            </button>
+                        </div>
+                        <div id="hangar-add-simbrief-list" class="flex-1 overflow-y-auto custom-scrollbar space-y-2 py-1 pr-1">
+                            <!-- Populated dynamically by renderAddCustomAircraftSimBriefList() -->
+                        </div>
+                    </div>
+
+                    <!-- Tab 2: Manual Custom Aircraft Form -->
+                    <div id="hangar-add-pane-manual" class="hidden flex-1 min-h-0 overflow-y-auto custom-scrollbar pt-3 pr-1">
+                        <div class="max-w-[700px] space-y-3.5">
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label for="hangar-custom-icao" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">ICAO TYPE *</label>
+                                    <input type="text"
+                                           id="hangar-custom-icao"
+                                           maxlength="4"
+                                           placeholder="e.g. E550"
+                                           oninput="onAddCustomAircraftIcaoInput()"
+                                           title="ICAO 3 or 4-character aircraft type designator (e.g. E550, E55P, C700, PC24)"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-mono font-bold uppercase text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                                <div class="col-span-2">
+                                    <label for="hangar-custom-name" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">DISPLAY NAME *</label>
+                                    <input type="text"
+                                           id="hangar-custom-name"
+                                           placeholder="e.g. Working Title Embraer Praetor 600"
+                                           title="Display name shown in My Hangar and Smart Dispatch"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-sans text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label for="hangar-custom-category" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">CATEGORY / FAMILY</label>
+                                    <select id="hangar-custom-category"
+                                            onchange="onAddCustomAircraftCategoryChange()"
+                                            title="Aircraft operational category (Business Jet and General Aviation enable Private Charter routes in Smart Dispatch)"
+                                            class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-sans text-white focus:outline-none focus:border-[#0EA5E9]">
+                                        <option value="Business Jet">Business Jet</option>
+                                        <option value="Narrowbody">Narrowbody</option>
+                                        <option value="Widebody">Widebody</option>
+                                        <option value="Regional">Regional</option>
+                                        <option value="Turboprop">Turboprop</option>
+                                        <option value="General Aviation">General Aviation</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label for="hangar-custom-reg" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">REGISTRATION (OPTIONAL)</label>
+                                    <input type="text"
+                                           id="hangar-custom-reg"
+                                           maxlength="12"
+                                           placeholder="e.g. N600WT"
+                                           title="Optional tail registration used for Private Charter flights and SimBrief dispatch"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-mono uppercase text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                                <div>
+                                    <label for="hangar-custom-dev" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">DEVELOPER (OPTIONAL)</label>
+                                    <input type="text"
+                                           id="hangar-custom-dev"
+                                           placeholder="e.g. Working Title / FSReborn"
+                                           title="Optional addon studio or developer label"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-sans text-white placeholder:text-[#64748B] focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                            </div>
+
+                            <div class="grid grid-cols-3 gap-3">
+                                <div>
+                                    <label for="hangar-custom-cruise" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">CRUISE SPEED (KTS)</label>
+                                    <input type="number"
+                                           id="hangar-custom-cruise"
+                                           min="60"
+                                           max="620"
+                                           value="450"
+                                           title="Typical true airspeed in knots used for flight time estimation"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-mono text-white focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                                <div>
+                                    <label for="hangar-custom-rwy" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">MIN RUNWAY (FT)</label>
+                                    <input type="number"
+                                           id="hangar-custom-rwy"
+                                           min="500"
+                                           max="12000"
+                                           value="3600"
+                                           title="Minimum operational runway length in feet for Smart Dispatch filtering"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-mono text-white focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                                <div>
+                                    <label for="hangar-custom-range" class="block text-[10px] font-mono font-bold uppercase text-[#94A3B8] mb-1">MAX RANGE (NM)</label>
+                                    <input type="number"
+                                           id="hangar-custom-range"
+                                           min="100"
+                                           max="11000"
+                                           value="2600"
+                                           title="Maximum operational range in nautical miles for Smart Dispatch filtering"
+                                           class="w-full h-9 rounded-[4px] bg-[#0E121A] border border-[#2D3A54] px-2.5 text-[12px] font-mono text-white focus:outline-none focus:border-[#0EA5E9]">
+                                </div>
+                            </div>
+
+                            <div class="pt-2 flex items-center justify-end gap-2">
+                                <button type="button"
+                                        onclick="closeAddCustomAircraftModal()"
+                                        class="sx-btn-flat h-9 px-4 text-[11px] font-mono font-bold uppercase">
+                                    CANCEL
+                                </button>
+                                <button type="button"
+                                        id="hangar-custom-submit-btn"
+                                        onclick="submitAddCustomAircraftForm()"
+                                        title="Save custom aircraft into Active Hangar and make it immediately available in Smart Dispatch"
+                                        class="sx-btn-flat sx-btn-flat-primary h-9 px-4 text-[11px] font-mono font-extrabold uppercase">
+                                    + ADD TO ACTIVE HANGAR
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -9821,14 +10198,18 @@
          data-modal-id="flight-report-modal"
          onclick="event.stopPropagation()"
          class="sceneryx-modal floating-window hidden fixed flex-col z-[2500] select-none font-sans overflow-y-auto"
-         style="width: 710px; max-width: calc(100vw - 24px); height: auto; max-height: calc(100vh - 140px); background-color: #0F172A; border: 1px solid #263244; border-radius: 6px; box-shadow: none;">
-        <!-- Row 1: Slim 36px Draggable Pure-Typography Header -->
+         style="width: 750px; max-width: calc(100vw - 24px); height: auto; max-height: calc(100vh - 120px); background-color: #0F172A; border: 1px solid #263244; border-radius: 6px; box-shadow: none;">
+        <!-- Row 1: Slim 38px Draggable Pure-Typography Header + Overview / Landing Analysis Tabs -->
         <div id="flight-report-header"
-             class="modal-header floating-win-header h-[36px] px-4 bg-[#0B1120] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0"
+             class="modal-header floating-win-header h-[38px] px-4 bg-[#0B1120] border-b border-[#1E293B] flex items-center justify-between gap-3 cursor-move select-none shrink-0"
              title="Drag to move Flight Report">
             <div class="flex items-center gap-2.5 min-w-0">
                 <span id="flight-report-modal-title" class="font-mono text-[12px] font-extrabold uppercase tracking-wider text-[#F8FAFC] truncate">FLIGHT REPORT</span>
                 <span id="flight-report-modal-date" class="font-mono text-[11.5px] font-semibold text-[#64748B] tabular-nums shrink-0"></span>
+                <div id="flight-report-tabs" class="fr-tab-bar hidden" onmousedown="event.stopPropagation()">
+                    <button type="button" id="fr-tab-btn-overview" class="fr-tab-btn is-active" onclick="switchFlightReportTab('overview', event)">OVERVIEW</button>
+                    <button type="button" id="fr-tab-btn-landing" class="fr-tab-btn" onclick="switchFlightReportTab('landing', event)">LANDING ANALYSIS</button>
+                </div>
             </div>
             <div class="flex items-center gap-2 shrink-0" onmousedown="event.stopPropagation()">
                 <div id="flight-report-route-switcher" class="hidden items-center gap-1">
@@ -9854,8 +10235,8 @@
             </div>
         </div>
 
-        <!-- Rows 2..4: Native HTML/CSS Identity, Symmetrical DEP->ARR Stage & 5-Column Typographic Performance Strip -->
-        <div id="flight-report-body" class="flex flex-col bg-[#0F172A]"></div>
+        <!-- Rows 2..4: Scrollable Native HTML/CSS Body (Header Stays Pinned) -->
+        <div id="flight-report-body" class="flex flex-col bg-[#0F172A] custom-scrollbar"></div>
     </div>
 
     <!-- 7. SUPPORT & BUG REPORT MODAL -->

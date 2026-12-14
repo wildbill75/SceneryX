@@ -4157,6 +4157,7 @@ def _finalize_completed_leg_to_logbook_unlocked(
                 aircraft=ac_for_bench or None,
                 keep_monitoring_next_leg=(not rot_complete_flag),
                 timeout_sec=18.0,
+                landing_report=foqa_result.get("landing_report") if isinstance(foqa_result, dict) else None,
             )
             if isinstance(gi_bench_res, dict) and gi_bench_res.get("html_path"):
                 benchmark_html_path = str(gi_bench_res["html_path"])
@@ -9363,6 +9364,71 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                             _rot_legs_par[_li]["effective_sta_hhmm"] = _lp_row["effective_sta_hhmm"]
             except Exception as _par_err:
                 print(f"[RemoteServer] Telemetry parity enrichment notice: {_par_err}")
+
+            # v2.0.3: Compact live post-landing debrief payload for VR/2D In-Game Panel (triggers once slowed <= 35 kt or 12s post-TD)
+            live_ld_brief = None
+            try:
+                _fpt_mod = sys.modules.get("flight_perf_tracker")
+                _sc_cli = getattr(_fpt_mod, "SIMCONNECT_CLIENT", None) if _fpt_mod is not None else None
+                _fmon = getattr(_sc_cli, "foqa_monitor", None) if _sc_cli is not None else None
+                if (
+                    _fmon is not None
+                    and getattr(_fmon, "touchdown_captured", False)
+                    and str(getattr(_fmon, "phase", "")).upper() != "COMPLETED"
+                ):
+                    _cur_og = bool(
+                        getattr(_sc_cli, "on_ground", False)
+                        or getattr(_fmon, "prev_on_ground", False)
+                        or getattr(_fmon, "rollout_30kt_captured", False)
+                    )
+                    _cur_gs = float(getattr(_sc_cli, "ground_speed_kts", 0.0) or 0.0)
+                    _r30_done = bool(getattr(_fmon, "rollout_30kt_captured", False))
+                    _td_g_el = float(getattr(_fmon, "_td_ground_elapsed_sec", 0.0) or 0.0)
+                    if _cur_og and (_r30_done or _cur_gs <= 35.0 or _td_g_el >= 12.0):
+                        _fsnap = _sc_cli.get_foqa_snapshot()
+                        if isinstance(_fsnap, dict) and _fsnap.get("touchdown_fpm") is not None:
+                            import foqa_scoring as _fs_live
+                            _lr = _fs_live.evaluate_landing_report(_fsnap, landing_fps=_fsnap.get("landing_fps"))
+                            if isinstance(_lr, dict):
+                                _td = _lr.get("touchdown") or {}
+                                _wx = _lr.get("weather") or {}
+                                _ro = _lr.get("rollout") or {}
+                                _app = _lr.get("approach") or {}
+                                _incs = _fs_live.detect_structural_incidents(_fsnap)
+                                _alert = _incs[0]["label"] if _incs else (
+                                    "UNSTABILIZED APPROACH" if _app.get("stabilized_1000ft") is False else ""
+                                )
+                                _rwy_txt = str(_lr.get("runway_ident") or "").strip()
+                                _arr_txt = str(_fsnap.get("arr_icao") or "").strip().upper()
+                                if not _arr_txt and isinstance(_fsnap.get("runway_geometry"), dict):
+                                    _arr_txt = str(_fsnap["runway_geometry"].get("matched_airport_icao") or "").upper()
+                                _td_key = f"{_arr_txt}_{_rwy_txt}_{_lr.get('touchdown_zulu_str') or ''}_{_td.get('fpm')}"
+                                live_ld_brief = {
+                                    "id": _td_key,
+                                    "arr_icao": _arr_txt,
+                                    "runway_ident": _rwy_txt,
+                                    "score": _lr.get("landing_score"),
+                                    "grade": _lr.get("landing_grade"),
+                                    "label": _lr.get("landing_label"),
+                                    "td_quality": _lr.get("td_quality"),
+                                    "fpm": _td.get("fpm"),
+                                    "g_force": _td.get("g_force"),
+                                    "tdz_distance_m": _td.get("tdz_distance_m"),
+                                    "centerline_offset_m": _td.get("centerline_offset_m"),
+                                    "centerline_side": _td.get("centerline_side"),
+                                    "bounce_count": _td.get("bounce_count", 0),
+                                    "rollout_dist_m": _ro.get("to_30kt_dist_m"),
+                                    "weather_label": _wx.get("label") or "CALM",
+                                    "weather_color": _wx.get("color") or "#94A3B8",
+                                    "weather_bonus": _wx.get("bonus_awarded") or 0,
+                                    "stabilized_1000ft": _app.get("stabilized_1000ft"),
+                                    "approach_status": _app.get("status") or "",
+                                    "primary_alert": _alert,
+                                }
+            except Exception as _ld_err:
+                print(f"[RemoteServer] live_landing_debrief notice: {_ld_err}")
+                live_ld_brief = None
+            telemetry_data["live_landing_debrief"] = live_ld_brief
 
             return telemetry_data
         except Exception as e:

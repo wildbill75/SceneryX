@@ -22,6 +22,7 @@ from collections import deque
 import json
 import math
 import os
+import statistics
 import sys
 import threading
 from typing import Any, Dict, List, Optional, Tuple
@@ -536,6 +537,64 @@ def match_active_approach_runway(
     return best
 
 
+def signed_angular_diff_deg(angle_deg: float, ref_deg: float) -> float:
+    """Signed angular difference (angle - ref) normalized to (-180, +180]. Positive = right of ref."""
+    return ((float(angle_deg) - float(ref_deg) + 180.0) % 360.0) - 180.0
+
+
+def format_zulu_hhmm(zulu_sec: Optional[float]) -> Optional[str]:
+    if zulu_sec is None:
+        return None
+    try:
+        sec = int(round(float(zulu_sec))) % 86400
+        hh = sec // 3600
+        mm = (sec % 3600) // 60
+        return f"{hh:02d}:{mm:02d}Z"
+    except Exception:
+        return None
+
+
+def format_flaps_label(flaps_pct: Optional[float], family: str = "DEFAULT", aircraft_icao: str = "", aircraft_title: str = "") -> Optional[str]:
+    """Maps normalized trailing-edge flaps percentage (0..100) to readable detent label."""
+    if flaps_pct is None:
+        return None
+    try:
+        p = float(flaps_pct)
+    except Exception:
+        return None
+    if p < 2.0:
+        return "UP"
+    if p >= 96.0:
+        return "FULL"
+    code = str(aircraft_icao or "").strip().upper()
+    title = str(aircraft_title or "").strip().upper()
+    is_airbus = (family == "A320") or code.startswith(("A30", "A31", "A32", "A33", "A34", "A35", "A38", "A20", "A21")) or any(
+        k in title for k in ("AIRBUS", "FENIX", "A318", "A319", "A320", "A321", "A330", "A340", "A350", "A380")
+    )
+    is_boeing = (family == "B737") or code.startswith(("B73", "B38", "B39", "B74", "B75", "B76", "B77", "B78")) or any(
+        k in title for k in ("BOEING", "PMDG", "737", "747", "757", "767", "777", "787")
+    )
+    if is_airbus:
+        if p >= 68.0:
+            return "CONF 3"
+        if p >= 42.0:
+            return "CONF 2"
+        if p >= 18.0:
+            return "CONF 1+F"
+        return "CONF 1"
+    if is_boeing:
+        if p >= 72.0:
+            return "FLAPS 30"
+        if p >= 55.0:
+            return "FLAPS 25"
+        if p >= 35.0:
+            return "FLAPS 15"
+        if p >= 15.0:
+            return "FLAPS 5"
+        return "FLAPS 1"
+    return f"{int(round(p))}%"
+
+
 def project_touchdown_onto_runway(
     td_lat: Optional[float],
     td_lon: Optional[float],
@@ -551,8 +610,11 @@ def project_touchdown_onto_runway(
         "runway_geometry_available": False,
         "matched_runway_ident": None,
         "matched_runway_length_m": None,
+        "runway_bearing_true": None,
         "centerline_offset_m": None,
+        "centerline_signed_m": None,
         "centerline_side": None,
+        "alignment_deg": None,
         "tdz_distance_m": None,
         "tdz_pct": None,
         "tdz_class": None,
@@ -583,13 +645,23 @@ def project_touchdown_onto_runway(
     else:
         side = "R" if cross_signed_m > 0.0 else "L"
 
+    rwy_brg = float(matched["runway_bearing_true"])
+    align_deg = round(signed_angular_diff_deg(float(td_hdg_true), rwy_brg), 1)
     tdz_class, tdz_pct, long_ga_missed = classify_tdz(along_m, rwy_len_m)
     return {
         "runway_geometry_available": True,
         "matched_runway_ident": matched["runway_ident"],
         "matched_runway_length_m": round(rwy_len_m, 1),
+        "runway_bearing_true": round(rwy_brg, 1),
+        "threshold_lat": matched["threshold_lat"],
+        "threshold_lon": matched["threshold_lon"],
+        "opposite_lat": matched["opposite_lat"],
+        "opposite_lon": matched["opposite_lon"],
+        "threshold_elev_ft": matched.get("threshold_elev_ft"),
         "centerline_offset_m": round(cross_abs_m, 2),
+        "centerline_signed_m": round(cross_signed_m, 2),
         "centerline_side": side,
+        "alignment_deg": align_deg,
         "tdz_distance_m": round(along_m, 1),
         "tdz_pct": tdz_pct,
         "tdz_class": tdz_class,
@@ -753,6 +825,91 @@ class FoqaFlightMonitor:
             self.last_fuel_kg: Optional[float] = None
             self.gate_in_fuel_kg: Optional[float] = None
 
+            # Whole-flight & Landing-window FPS ring buffer (2 Hz, non-decimated, pause-immune)
+            self._fps_ring: deque = deque(maxlen=480)
+            self._fps_whole_sum: float = 0.0
+            self._fps_whole_count: int = 0
+            self._fps_landing_frozen: Optional[Dict[str, Any]] = None
+
+            # High-Precision Landing & Approach Telemetry (v2.0.3)
+            self._init_landing_analysis_state()
+
+    def _init_landing_analysis_state(self):
+        """Initializes or re-arms all high-precision landing/approach telemetry buffers."""
+        self.touchdown_zulu_str: Optional[str] = None
+        self.touchdown_weight_t: Optional[float] = None
+        self.touchdown_oat_c: Optional[float] = None
+        self.touchdown_gs_kt: Optional[float] = None
+        self.touchdown_flaps_pct: Optional[float] = None
+        self.touchdown_flaps_label: Optional[str] = None
+        self.touchdown_alignment_deg: Optional[float] = None
+        self.touchdown_wind_dir_deg: Optional[float] = None
+        self.touchdown_wind_kt: Optional[float] = None
+        self.touchdown_headwind_kt: Optional[float] = None
+        self.touchdown_crosswind_kt: Optional[float] = None
+        self.touchdown_crosswind_side: str = ""
+
+        # -75 s .. +15 s profile buffer (10 Hz internal -> ~210 decimated pts)
+        self._landing_profile_buf: deque = deque(maxlen=1100)
+        self._landing_profile_last_t: float = -999.0
+        self._landing_profile_frozen: Optional[List[Dict[str, Any]]] = None
+
+        # Flare (50 ft wheel AGL -> touchdown)
+        self._flare_entry: Optional[Dict[str, Any]] = None
+        self._prev_wheel_agl_ft: Optional[float] = None
+        self.flare_duration_s: Optional[float] = None
+        self.flare_distance_m: Optional[float] = None
+
+        # Short bounces (< 100 ft post-TD; requires real upward rebound VS >= +80 fpm & height gain)
+        self._bounce_active: bool = False
+        self._bounce_start_t: Optional[float] = None
+        self._bounce_start_agl_ft: float = 0.0
+        self._bounce_peak_agl_ft: float = 0.0
+        self._bounce_peak_vs_fpm: float = -9999.0
+        self.bounce_count: int = 0
+        self.bounce_max_agl_ft: Optional[float] = None
+
+        # Rollout 2D polyline & 30 kt metrics & ground spoilers
+        self._td_rwy_ref: Optional[Dict[str, Any]] = None
+        self._rollout_last_t: float = -999.0
+        self._rollout_last_along_m: Optional[float] = None
+        self._rollout_prev_gs_kt: Optional[float] = None
+        self._rollout_prev_along_m: Optional[float] = None
+        self._rollout_prev_t: Optional[float] = None
+        self.rollout_path: List[List[float]] = []
+        self.rollout_30kt_captured: bool = False
+        self.rollout_to_30kt_s: Optional[float] = None
+        self.rollout_to_30kt_dist_m: Optional[float] = None
+        self.rollout_avg_decel_g: Optional[float] = None
+        self.runway_remaining_at_30kt_m: Optional[float] = None
+
+        self._pre_td_spoilers_pct: Optional[float] = None
+        self.spoilers_deploy_delay_s: Optional[float] = None
+
+        # Approach gates (1,000 ft & 500 ft), threshold crossing, median speed, max descent, LOC/GS, AP/ATHR
+        self.gate_1000ft: Optional[Dict[str, Any]] = None
+        self.gate_500ft: Optional[Dict[str, Any]] = None
+        self._approach_speed_samples: List[float] = []
+        self._approach_speed_last_t: float = -999.0
+        self.approach_median_ias_kt: Optional[float] = None
+        self.highest_descent_fpm: Optional[float] = None
+        self.highest_descent_alt_ft: Optional[float] = None
+        self._prev_thr_probe: Optional[Dict[str, Any]] = None
+        self.threshold_crossing_ft: Optional[float] = None
+        self.threshold_crossing_ias_kt: Optional[float] = None
+
+        self._ap_seen_on: bool = False
+        self._prev_ap_on: Optional[bool] = None
+        self.ap_off_agl_ft: Optional[float] = None
+        self._athr_seen_on: bool = False
+        self._prev_athr_on: Optional[bool] = None
+        self.athr_off_agl_ft: Optional[float] = None
+
+        self.max_loc_dev: Optional[Dict[str, Any]] = None
+        self.max_gs_dev: Optional[Dict[str, Any]] = None
+        self._ils_loc_seen: bool = False
+        self._ils_gs_seen: bool = False
+
     def set_context(
         self,
         arr_icao: str = "",
@@ -795,17 +952,17 @@ class FoqaFlightMonitor:
     ) -> bool:
         """
         Determines whether the adaptive SimConnect sampler should run at 15-20 Hz
-        (sub-1100 ft RA airborne or post-touchdown rollout >= 40 kt) vs 1 Hz.
+        (sub-1500 ft RA airborne or post-touchdown rollout >= 25 kt) vs 1 Hz.
         """
         if is_paused:
             return False
         ra = float(radio_alt_ft) if radio_alt_ft is not None else 99999.0
         gs = float(gs_kt) if gs_kt is not None else 0.0
-        if on_ground is False and ra <= 1100.0:
+        if on_ground is False and ra <= 1500.0:
             return True
         if on_ground is True and gs >= 60.0:
             return True
-        if on_ground is True and self.has_been_airborne and gs >= 40.0:
+        if on_ground is True and self.has_been_airborne and gs >= 25.0:
             return True
         return False
 
@@ -856,6 +1013,142 @@ class FoqaFlightMonitor:
             self._comfort_timers["braking"] = 0.0
         self._pre_impact_buf.clear()
         self._final_wx_samples.clear()
+        self._fps_landing_frozen = None
+        self._init_landing_analysis_state()
+
+    def _project_onto_td_runway(self, lat: Optional[float], lon: Optional[float]) -> Optional[Tuple[float, float]]:
+        """Projects (lat, lon) onto the locked touchdown runway geometry -> (along_m, cross_signed_m)."""
+        ref = self._td_rwy_ref
+        if not ref or lat is None or lon is None:
+            return None
+        try:
+            t_lat = float(ref["threshold_lat"])
+            t_lon = float(ref["threshold_lon"])
+            ux = float(ref["ux"])
+            uy = float(ref["uy"])
+            pe, pn = latlon_to_local_enu_m(float(lat), float(lon), t_lat, t_lon)
+            along_m = pe * ux + pn * uy
+            cross_signed_m = pe * uy - pn * ux
+            return along_m, cross_signed_m
+        except Exception:
+            return None
+
+    def _build_decimated_landing_profile(self) -> Optional[List[Dict[str, Any]]]:
+        """Builds compact [-75 s, +15 s] series (~210 pts) from internal 10 Hz buffer."""
+        if self._landing_profile_frozen is not None:
+            return self._landing_profile_frozen
+        if self._td_impact_sim_t is None or not self._landing_profile_buf:
+            return None
+        td_t = float(self._td_impact_sim_t)
+        raw = [
+            p for p in self._landing_profile_buf
+            if -76.0 <= (p["t"] - td_t) <= 16.0
+        ]
+        if len(raw) < 3:
+            return None
+        out: List[Dict[str, Any]] = []
+        last_kept_t = -999.0
+        for p in raw:
+            t_rel = p["t"] - td_t
+            if t_rel < -75.2 or t_rel > 15.2:
+                continue
+            min_step = 0.20 if (-15.0 <= t_rel <= 15.2) else 1.00
+            if abs(t_rel) < 0.08 or (t_rel - last_kept_t) >= min_step:
+                out.append({
+                    "t": round(t_rel, 2),
+                    "ra": round(float(p["ra"]), 1),
+                    "vs": round(float(p["vs"]), 0),
+                })
+                last_kept_t = t_rel
+        return out if len(out) >= 3 else None
+
+    def ingest_fps_tick(
+        self,
+        disp_fps: Optional[float],
+        base_fps: Optional[float],
+        is_paused: bool = False,
+    ):
+        """Records a 2 Hz FPS sample aligned to FOQA sim_time_sec for [-150 s, +50 s] landing telemetry."""
+        if is_paused:
+            return
+        fps_val = disp_fps if (disp_fps is not None and float(disp_fps) > 0.0) else base_fps
+        if fps_val is None:
+            return
+        try:
+            f = float(fps_val)
+            bf = float(base_fps) if (base_fps is not None and float(base_fps) > 0.0) else f
+        except Exception:
+            return
+        if f <= 0.0 or f > 400.0:
+            return
+        with self._lock:
+            self._fps_whole_sum += f
+            self._fps_whole_count += 1
+            self._fps_ring.append({
+                "t": self.sim_time_sec,
+                "fps": round(f, 1),
+                "base_fps": round(bf, 1),
+            })
+            if (
+                self.touchdown_captured
+                and self._td_impact_sim_t is not None
+                and self._fps_landing_frozen is None
+                and (self.sim_time_sec - self._td_impact_sim_t) >= 50.5
+            ):
+                self._fps_landing_frozen = self._build_landing_fps_summary()
+
+    def _build_landing_fps_summary(self) -> Optional[Dict[str, Any]]:
+        """Computes [-150 s, +50 s] landing FPS breakdown (approach avg/min, TD, rollout avg, whole flight, dips < 20)."""
+        if self._fps_landing_frozen is not None:
+            return self._fps_landing_frozen
+        if self._td_impact_sim_t is None or not self._fps_ring:
+            return None
+        td_t = float(self._td_impact_sim_t)
+        win = [
+            p for p in self._fps_ring
+            if -151.0 <= (p["t"] - td_t) <= 51.0
+        ]
+        if len(win) < 4:
+            return None
+
+        app_pts = [p["fps"] for p in win if (p["t"] - td_t) < -1.0]
+        td_pts = [p["fps"] for p in win if -1.5 <= (p["t"] - td_t) <= 1.5]
+        roll_pts = [p["fps"] for p in win if (p["t"] - td_t) > 1.0]
+        if not td_pts:
+            closest = min(win, key=lambda p: abs(p["t"] - td_t))
+            td_pts = [closest["fps"]]
+
+        # Compute time spent below 20 FPS inside the [-150 s, +50 s] window
+        dips_sec = 0.0
+        win_total_sec = 0.0
+        for idx in range(len(win)):
+            dt_i = 0.5
+            if idx > 0:
+                dt_i = max(0.1, min(2.0, win[idx]["t"] - win[idx - 1]["t"]))
+            win_total_sec += dt_i
+            if win[idx]["fps"] < 20.0:
+                dips_sec += dt_i
+
+        # Decimate series cleanly to ~1 Hz (~160-200 pts max) for lightweight JSON & crisp sparkline
+        series: List[Dict[str, Any]] = []
+        last_s_t = -999.0
+        for p in win:
+            tr = p["t"] - td_t
+            if abs(tr) < 0.6 or (tr - last_s_t) >= 0.95:
+                series.append({"t": round(tr, 1), "fps": round(p["fps"], 1)})
+                last_s_t = tr
+
+        whole_avg = round(self._fps_whole_sum / self._fps_whole_count, 1) if self._fps_whole_count > 0 else round(sum(p["fps"] for p in win) / len(win), 1)
+        return {
+            "approach_avg_fps": round(sum(app_pts) / len(app_pts), 1) if app_pts else round(td_pts[0], 1),
+            "approach_min_fps": round(min(app_pts), 0) if app_pts else round(min(td_pts), 0),
+            "touchdown_fps": round(sum(td_pts) / len(td_pts), 1),
+            "rollout_avg_fps": round(sum(roll_pts) / len(roll_pts), 1) if roll_pts else None,
+            "whole_flight_fps": whole_avg,
+            "dips_under_20_sec": round(dips_sec, 0),
+            "window_total_sec": round(win_total_sec, 0),
+            "series": series,
+        }
 
     def _update_final_weather_summary(self):
         samples = list(self._final_wx_samples)
@@ -1007,10 +1300,27 @@ class FoqaFlightMonitor:
             wind_x = float(sample.get("aircraft_wind_x_kt")) if sample.get("aircraft_wind_x_kt") is not None else None
             wind_z = float(sample.get("aircraft_wind_z_kt")) if sample.get("aircraft_wind_z_kt") is not None else None
             wind_vel = float(sample.get("ambient_wind_vel_kt")) if sample.get("ambient_wind_vel_kt") is not None else None
+            wind_dir_deg = float(sample.get("ambient_wind_dir_deg")) if sample.get("ambient_wind_dir_deg") is not None else None
+            ambient_temp_c = float(sample.get("ambient_temp_c")) if sample.get("ambient_temp_c") is not None else None
+            gross_weight_kg = float(sample.get("gross_weight_kg")) if sample.get("gross_weight_kg") is not None else None
+            zulu_time_sec = float(sample.get("zulu_time_sec")) if sample.get("zulu_time_sec") is not None else None
             vis_m = float(sample.get("ambient_visibility_m")) if sample.get("ambient_visibility_m") is not None else None
             in_cloud = bool(sample.get("ambient_in_cloud", False))
             precip_mask = int(sample.get("ambient_precip_state") or 0)
             precip_active = bool(precip_mask & (4 | 8)) if precip_mask else bool(sample.get("precip_active", False))
+
+            sp_l = normalize_pct_0_100(sample.get("spoilers_left_pct"))
+            sp_r = normalize_pct_0_100(sample.get("spoilers_right_pct"))
+            spoilers_pct = max((v for v in (sp_l, sp_r) if v is not None), default=None)
+
+            raw_ap = sample.get("ap_master")
+            ap_on = bool(raw_ap) if raw_ap is not None else None
+            raw_athr = sample.get("athr_arm")
+            athr_on = bool(raw_athr) if raw_athr is not None else None
+            nav_has_loc = bool(sample.get("nav_has_loc", False))
+            nav_has_gs = bool(sample.get("nav_has_gs", False))
+            nav_cdi = float(sample.get("nav_cdi")) if sample.get("nav_cdi") is not None else None
+            nav_gsi = float(sample.get("nav_gsi")) if sample.get("nav_gsi") is not None else None
 
             fuel_kg = sample.get("fuel_total_kg")
             if fuel_kg is not None:
@@ -1045,6 +1355,82 @@ class FoqaFlightMonitor:
                     "hdg_true": hdg_true,
                     "bank_deg": bank_deg,
                 })
+
+                # Track pre-touchdown spoilers state, AP/A-THR disengage altitude, and 50 ft flare anchor
+                if not self.touchdown_captured:
+                    if spoilers_pct is not None and wheel_agl_ft <= 300.0:
+                        self._pre_td_spoilers_pct = spoilers_pct
+                    if ap_on is True:
+                        self._ap_seen_on = True
+                    elif self._ap_seen_on and self._prev_ap_on is True and ap_on is False:
+                        self.ap_off_agl_ft = round(wheel_agl_ft, 0)
+                    if athr_on is True:
+                        self._athr_seen_on = True
+                    elif self._athr_seen_on and self._prev_athr_on is True and athr_on is False:
+                        self.athr_off_agl_ft = round(wheel_agl_ft, 0)
+
+                    # Flare anchor: capture exact downward 50 ft wheel AGL crossing
+                    if 50.0 <= wheel_agl_ft <= 600.0:
+                        self._flare_entry = {
+                            "t": self.sim_time_sec,
+                            "lat": lat,
+                            "lon": lon,
+                            "gs_kt": gs_kt,
+                            "agl": wheel_agl_ft,
+                        }
+                    elif (
+                        self._prev_wheel_agl_ft is not None
+                        and self._prev_wheel_agl_ft > 50.0
+                        and wheel_agl_ft < 50.0
+                        and self._flare_entry is not None
+                    ):
+                        # Linearly interpolate crossing at exact 50.0 ft wheel AGL
+                        span = max(0.01, self._prev_wheel_agl_ft - wheel_agl_ft)
+                        frac = max(0.0, min(1.0, (self._prev_wheel_agl_ft - 50.0) / span))
+                        prev_t = float(self._flare_entry["t"])
+                        interp_t = prev_t + frac * (self.sim_time_sec - prev_t)
+                        p_lat = self._flare_entry.get("lat")
+                        p_lon = self._flare_entry.get("lon")
+                        if p_lat is not None and p_lon is not None and lat is not None and lon is not None:
+                            i_lat = p_lat + frac * (lat - p_lat)
+                            i_lon = p_lon + frac * (lon - p_lon)
+                        else:
+                            i_lat, i_lon = p_lat, p_lon
+                        self._flare_entry = {
+                            "t": interp_t,
+                            "lat": i_lat,
+                            "lon": i_lon,
+                            "gs_kt": gs_kt,
+                            "agl": 50.0,
+                        }
+
+            # High-frequency landing profile ring buffer (-75 s .. +15 s at 10 Hz)
+            is_td_edge_now = bool(
+                self.prev_on_ground is False and on_ground is True and self.has_been_airborne and not self.touchdown_captured
+            )
+            in_profile_window = (
+                (on_ground is False and self.has_been_airborne and wheel_agl_ft <= 2500.0)
+                or (
+                    self.touchdown_captured
+                    and self._td_impact_sim_t is not None
+                    and (self.sim_time_sec - self._td_impact_sim_t) <= 16.0
+                )
+                or is_td_edge_now
+            )
+            if in_profile_window and (is_td_edge_now or (self.sim_time_sec - self._landing_profile_last_t) >= 0.095):
+                self._landing_profile_buf.append({
+                    "t": self.sim_time_sec,
+                    "ra": 0.0 if (on_ground is True) else wheel_agl_ft,
+                    "vs": vs_fpm,
+                })
+                self._landing_profile_last_t = self.sim_time_sec
+                if (
+                    self.touchdown_captured
+                    and self._td_impact_sim_t is not None
+                    and self._landing_profile_frozen is None
+                    and (self.sim_time_sec - self._td_impact_sim_t) >= 15.2
+                ):
+                    self._landing_profile_frozen = self._build_decimated_landing_profile()
 
             # ------------------------------------------------------------------
             # STEP A: EXACT TOUCHDOWN CAPTURE (SIM ON GROUND: False -> True)
@@ -1149,6 +1535,89 @@ class FoqaFlightMonitor:
                 # Finalize final-weather summary at touchdown
                 self._update_final_weather_summary()
 
+                # High-Precision Landing Context & Flare / Rollout Initialization (v2.0.3)
+                self.touchdown_zulu_str = format_zulu_hhmm(zulu_time_sec)
+                if gross_weight_kg is not None and gross_weight_kg > 500.0:
+                    self.touchdown_weight_t = round(gross_weight_kg / 1000.0, 1)
+                if ambient_temp_c is not None and -80.0 <= ambient_temp_c <= 65.0:
+                    self.touchdown_oat_c = round(ambient_temp_c, 0)
+                self.touchdown_gs_kt = round(gs_kt, 1)
+                if flaps_pct is not None:
+                    self.touchdown_flaps_pct = round(flaps_pct, 0)
+                    self.touchdown_flaps_label = format_flaps_label(flaps_pct, self.family, self.aircraft_icao, self.aircraft_title)
+                if wind_dir_deg is not None:
+                    self.touchdown_wind_dir_deg = int(round(wind_dir_deg)) % 360
+                if wind_vel is not None:
+                    self.touchdown_wind_kt = round(max(0.0, wind_vel), 1)
+                if wind_z is not None:
+                    # AIRCRAFT WIND Z: negative = headwind, positive = tailwind -> store headwind positive, tailwind negative
+                    self.touchdown_headwind_kt = round(-wind_z, 1)
+                if wind_x is not None:
+                    # AIRCRAFT WIND X: positive = wind from right (pushing left), negative = wind from left
+                    self.touchdown_crosswind_kt = round(abs(wind_x), 1)
+                    self.touchdown_crosswind_side = "R" if wind_x > 0.3 else ("L" if wind_x < -0.3 else "")
+
+                # Autoland check if AP / A-THR stayed engaged through touchdown
+                if self._ap_seen_on and ap_on is True and self.ap_off_agl_ft is None:
+                    self.ap_off_agl_ft = 0.0
+                if self._athr_seen_on and athr_on is True and self.athr_off_agl_ft is None:
+                    self.athr_off_agl_ft = 0.0
+
+                # Compute Flare duration (s) & ground distance (m) from 50 ft wheel AGL to touchdown
+                if self._flare_entry is not None:
+                    fl_dt = self.sim_time_sec - float(self._flare_entry["t"])
+                    if 0.1 <= fl_dt <= 45.0:
+                        self.flare_duration_s = round(fl_dt, 1)
+                        fl_lat = self._flare_entry.get("lat")
+                        fl_lon = self._flare_entry.get("lon")
+                        if fl_lat is not None and fl_lon is not None and td_lat is not None and td_lon is not None:
+                            de, dn = latlon_to_local_enu_m(float(td_lat), float(td_lon), float(fl_lat), float(fl_lon))
+                            self.flare_distance_m = round(math.hypot(de, dn), 0)
+                        else:
+                            avg_gs_mps = ((float(self._flare_entry.get("gs_kt") or gs_kt) + gs_kt) * 0.5) * 0.514444
+                            self.flare_distance_m = round(avg_gs_mps * fl_dt, 0)
+
+                # Median approach speed (500 -> 100 ft RA)
+                if self._approach_speed_samples:
+                    try:
+                        self.approach_median_ias_kt = round(float(statistics.median(self._approach_speed_samples)), 0)
+                    except Exception:
+                        pass
+
+                # Spoilers already deployed on exact touchdown frame
+                if spoilers_pct is not None and spoilers_pct >= 40.0 and (self._pre_td_spoilers_pct is None or self._pre_td_spoilers_pct < 35.0):
+                    self.spoilers_deploy_delay_s = 0.1
+
+                # Lock touchdown runway vector for rollout polyline & 30 kt metrics
+                self.touchdown_alignment_deg = rwy_geom.get("alignment_deg")
+                if rwy_geom.get("runway_geometry_available") and rwy_geom.get("threshold_lat") is not None and rwy_geom.get("opposite_lat") is not None:
+                    t_lat_r = float(rwy_geom["threshold_lat"])
+                    t_lon_r = float(rwy_geom["threshold_lon"])
+                    o_lat_r = float(rwy_geom["opposite_lat"])
+                    o_lon_r = float(rwy_geom["opposite_lon"])
+                    re_v, rn_v = latlon_to_local_enu_m(o_lat_r, o_lon_r, t_lat_r, t_lon_r)
+                    r_len_v = math.hypot(re_v, rn_v)
+                    if r_len_v > 50.0:
+                        td_along_0 = float(rwy_geom.get("tdz_distance_m") or 0.0)
+                        td_cross_0 = float(rwy_geom.get("centerline_signed_m") or 0.0)
+                        self._td_rwy_ref = {
+                            "threshold_lat": t_lat_r,
+                            "threshold_lon": t_lon_r,
+                            "ux": re_v / r_len_v,
+                            "uy": rn_v / r_len_v,
+                            "length_m": float(rwy_geom.get("matched_runway_length_m") or r_len_v),
+                            "td_along_m": td_along_0,
+                            "td_lat": td_lat,
+                            "td_lon": td_lon,
+                            "td_gs_kt": gs_kt,
+                        }
+                        self.rollout_path = [[round(td_along_0, 1), round(td_cross_0, 2), round(gs_kt, 1), 0.0]]
+                        self._rollout_last_t = 0.0
+                        self._rollout_last_along_m = td_along_0
+                        self._rollout_prev_gs_kt = gs_kt
+                        self._rollout_prev_along_m = td_along_0
+                        self._rollout_prev_t = 0.0
+
             # v2.0.1: Calibrated takeoff rotation tail-strike detector (strictly on_ground or wheel_agl < 3 ft, airframe limits, debounced)
             in_to_rot_window = (
                 not self.touchdown_captured
@@ -1227,6 +1696,100 @@ class FoqaFlightMonitor:
                     self._td_settled = True
                     if self.unstabilized:
                         self.unstabilized_forced_landing = True
+
+                # High-Precision Post-Touchdown: Bounces closure, Ground Spoilers delay, Rollout 2D polyline & 30 kt metrics
+                td_t_rel = (self.sim_time_sec - self._td_impact_sim_t) if self._td_impact_sim_t is not None else 0.0
+                if self._bounce_active:
+                    air_dur = self.sim_time_sec - (self._bounce_start_t or self.sim_time_sec)
+                    agl_gain = self._bounce_peak_agl_ft - self._bounce_start_agl_ft
+                    # Genuine physical bounce MUST show upward rebound velocity (VS >= +80 fpm),
+                    # real height gain (>= 1.5 ft above lift-off RA, peak >= 2.0 ft), and >= 0.45 s airborne.
+                    # Prevents false positives from Fenix/PMDG oleo settling / bogie tilt while VS stays negative!
+                    if (
+                        air_dur >= 0.45
+                        and self._bounce_peak_vs_fpm >= 80.0
+                        and self._bounce_peak_agl_ft >= 2.0
+                        and agl_gain >= 1.5
+                    ):
+                        self.bounce_count += 1
+                        self.bounce_max_agl_ft = round(max(self.bounce_max_agl_ft or 0.0, self._bounce_peak_agl_ft), 1)
+                    self._bounce_active = False
+                    self._bounce_start_t = None
+                    self._bounce_start_agl_ft = 0.0
+                    self._bounce_peak_agl_ft = 0.0
+                    self._bounce_peak_vs_fpm = -9999.0
+
+                if (
+                    self.spoilers_deploy_delay_s is None
+                    and spoilers_pct is not None
+                    and spoilers_pct >= 40.0
+                    and (self._pre_td_spoilers_pct is None or self._pre_td_spoilers_pct < 35.0)
+                    and 0.0 <= td_t_rel <= 15.0
+                ):
+                    self.spoilers_deploy_delay_s = round(max(0.1, td_t_rel), 1)
+
+                if not self.rollout_30kt_captured and td_t_rel > 0.15:
+                    proj = self._project_onto_td_runway(lat, lon)
+                    cur_along = proj[0] if proj is not None else None
+                    cur_cross = proj[1] if proj is not None else None
+                    if proj is not None and len(self.rollout_path) < 80:
+                        dt_ro = td_t_rel - self._rollout_last_t
+                        fwd_m = (cur_along - self._rollout_last_along_m) if self._rollout_last_along_m is not None else 999.0
+                        prev_cross_val = self.rollout_path[-1][1] if self.rollout_path else cur_cross
+                        # Reject impossible single-frame lateral teleport/tearing spikes (> 4.5 m in < 0.6 s)
+                        is_lateral_spike = (dt_ro < 0.6 and abs(cur_cross - prev_cross_val) > 4.5)
+                        if not is_lateral_spike and fwd_m >= 15.0 and (dt_ro >= 0.55 or fwd_m >= 40.0):
+                            self.rollout_path.append([round(cur_along, 1), round(cur_cross, 2), round(gs_kt, 1), round(td_t_rel, 1)])
+                            self._rollout_last_t = td_t_rel
+                            self._rollout_last_along_m = cur_along
+
+                    if gs_kt <= 30.0:
+                        # Interpolate exact 30 kt point when crossing from above 30 kt
+                        t_30 = td_t_rel
+                        along_30 = cur_along
+                        cross_30 = cur_cross
+                        if self._rollout_prev_gs_kt is not None and self._rollout_prev_gs_kt > 30.0 and gs_kt < self._rollout_prev_gs_kt:
+                            frac = (self._rollout_prev_gs_kt - 30.0) / max(0.01, self._rollout_prev_gs_kt - gs_kt)
+                            frac = max(0.0, min(1.0, frac))
+                            prev_t_r = self._rollout_prev_t if self._rollout_prev_t is not None else 0.0
+                            t_30 = prev_t_r + frac * (td_t_rel - prev_t_r)
+                            if cur_along is not None and self._rollout_prev_along_m is not None:
+                                along_30 = self._rollout_prev_along_m + frac * (cur_along - self._rollout_prev_along_m)
+                        if along_30 is not None and cross_30 is not None:
+                            self.rollout_path.append([round(along_30, 1), round(cross_30, 2), 30.0, round(t_30, 1)])
+                        self.rollout_30kt_captured = True
+                        self.rollout_to_30kt_s = round(max(0.5, t_30), 1)
+                        td_gs_0 = float(self.touchdown_gs_kt or 30.0)
+                        if t_30 > 0.5 and td_gs_0 > 30.0:
+                            dv_mps = (td_gs_0 - 30.0) * 0.514444
+                            avg_g = (dv_mps / t_30) / 9.80665
+                            self.rollout_avg_decel_g = round(max(0.02, min(1.20, avg_g)), 2)
+                        if self._td_rwy_ref is not None and along_30 is not None:
+                            dist_30 = max(0.0, along_30 - float(self._td_rwy_ref["td_along_m"]))
+                            rem_30 = max(0.0, float(self._td_rwy_ref["length_m"]) - along_30)
+                            self.rollout_to_30kt_dist_m = round(dist_30, 0)
+                            self.runway_remaining_at_30kt_m = round(rem_30, 0)
+                        elif self.touchdown_lat is not None and self.touchdown_lon is not None and lat is not None and lon is not None:
+                            de_r, dn_r = latlon_to_local_enu_m(float(lat), float(lon), float(self.touchdown_lat), float(self.touchdown_lon))
+                            self.rollout_to_30kt_dist_m = round(math.hypot(de_r, dn_r), 0)
+
+                    self._rollout_prev_gs_kt = gs_kt
+                    self._rollout_prev_along_m = cur_along
+                    self._rollout_prev_t = td_t_rel
+
+            # Track active bounce while briefly airborne after touchdown (< 100 ft, before settled)
+            if self.touchdown_captured and not self._td_settled and on_ground is False:
+                if not self._bounce_active:
+                    self._bounce_active = True
+                    self._bounce_start_t = self.sim_time_sec
+                    self._bounce_start_agl_ft = wheel_agl_ft
+                    self._bounce_peak_agl_ft = wheel_agl_ft
+                    self._bounce_peak_vs_fpm = vs_fpm
+                else:
+                    if wheel_agl_ft > self._bounce_peak_agl_ft:
+                        self._bounce_peak_agl_ft = wheel_agl_ft
+                    if vs_fpm > self._bounce_peak_vs_fpm:
+                        self._bounce_peak_vs_fpm = vs_fpm
 
             # ------------------------------------------------------------------
             # STEP B: 1000 FT RA STABILIZED APPROACH GATE, AIRBORNE GO-AROUND & BALKED LANDING (16D)
@@ -1356,6 +1919,113 @@ class FoqaFlightMonitor:
                     if abs(bank_deg) > bank_lim:
                         bank_bad = True
                 self._accum_stab("EXCESSIVE_BANK", bank_bad, dt)
+
+            # High-Precision Approach Telemetry (1,000 ft & 500 ft snapshots, median speed, max sink, threshold crossing, LOC/GS)
+            if self.approach_gate_entered and on_ground is False and not self.touchdown_captured:
+                # Match active approach runway once per tick when below 1,200 ft RA
+                app_rwy = None
+                app_gp_deg = None
+                if wheel_agl_ft <= 1200.0 and lat is not None and lon is not None and hdg_true is not None and self.runways:
+                    app_rwy = match_active_approach_runway(lat, lon, hdg_true, self.runways, max_heading_diff_deg=35.0, max_lateral_m=600.0)
+                    if app_rwy is not None:
+                        d_thr_m = -float(app_rwy["along_m"])
+                        if d_thr_m >= 50.0:
+                            d_aim_m = d_thr_m + 300.0
+                            if alt_msl is not None and app_rwy.get("threshold_elev_ft") is not None:
+                                h_thr_m = max(0.0, (alt_msl - float(app_rwy["threshold_elev_ft"])) * FT_TO_M)
+                            else:
+                                h_thr_m = max(0.0, wheel_agl_ft * FT_TO_M)
+                            app_gp_deg = round(math.degrees(math.atan2(h_thr_m, d_aim_m)), 1)
+
+                # Snapshot at 1,000 ft gate (first tick <= 1,020 ft)
+                if self.gate_1000ft is None and wheel_agl_ft <= 1020.0:
+                    self.gate_1000ft = {
+                        "ias_kt": round(ias_kt, 0),
+                        "vs_fpm": round(abs(vs_fpm), 0) if vs_fpm < 0.0 else 0,
+                        "gear_down": bool(gear_pct is None or gear_pct >= 99.0),
+                        "flaps_pct": round(flaps_pct, 0) if flaps_pct is not None else None,
+                        "flaps_label": format_flaps_label(flaps_pct, self.family, self.aircraft_icao, self.aircraft_title),
+                        "gp_deg": app_gp_deg,
+                    }
+
+                # Snapshot at 500 ft gate (first tick <= 510 ft)
+                if self.gate_500ft is None and wheel_agl_ft <= 510.0:
+                    self.gate_500ft = {
+                        "ias_kt": round(ias_kt, 0),
+                        "vs_fpm": round(abs(vs_fpm), 0) if vs_fpm < 0.0 else 0,
+                        "gear_down": bool(gear_pct is None or gear_pct >= 99.0),
+                        "flaps_pct": round(flaps_pct, 0) if flaps_pct is not None else None,
+                        "flaps_label": format_flaps_label(flaps_pct, self.family, self.aircraft_icao, self.aircraft_title),
+                        "gp_deg": app_gp_deg,
+                    }
+
+                # Median approach speed (500 -> 100 ft wheel AGL)
+                if 100.0 <= wheel_agl_ft <= 500.0 and ias_kt > 40.0:
+                    if (self.sim_time_sec - self._approach_speed_last_t) >= 0.45 and len(self._approach_speed_samples) < 250:
+                        self._approach_speed_samples.append(ias_kt)
+                        self._approach_speed_last_t = self.sim_time_sec
+
+                # Highest descent rate between 1,000 ft and 50 ft wheel AGL
+                if 50.0 <= wheel_agl_ft <= 1000.0 and vs_fpm < 0.0:
+                    sink_abs = abs(vs_fpm)
+                    if self.highest_descent_fpm is None or sink_abs > self.highest_descent_fpm:
+                        self.highest_descent_fpm = round(sink_abs, 0)
+                        self.highest_descent_alt_ft = round(wheel_agl_ft, 0)
+
+                # Over the threshold crossing (along_m crosses from < 0 to >= 0)
+                if app_rwy is not None and wheel_agl_ft <= 400.0 and self.threshold_crossing_ft is None:
+                    cur_along_app = float(app_rwy["along_m"])
+                    if self._prev_thr_probe is not None and self._prev_thr_probe["along_m"] < 0.0 <= cur_along_app:
+                        span_a = max(0.1, cur_along_app - self._prev_thr_probe["along_m"])
+                        frac_a = max(0.0, min(1.0, (0.0 - self._prev_thr_probe["along_m"]) / span_a))
+                        self.threshold_crossing_ft = round(
+                            self._prev_thr_probe["agl"] + frac_a * (wheel_agl_ft - self._prev_thr_probe["agl"]), 0
+                        )
+                        self.threshold_crossing_ias_kt = round(
+                            self._prev_thr_probe["ias"] + frac_a * (ias_kt - self._prev_thr_probe["ias"]), 0
+                        )
+                    self._prev_thr_probe = {"along_m": cur_along_app, "agl": wheel_agl_ft, "ias": ias_kt}
+
+                # Most off Localizer & Glideslope (100 .. 1,000 ft RA; ILS NAV1 first, geometric ENU fallback)
+                if 100.0 <= wheel_agl_ft <= 1000.0:
+                    dist_thr_nm = round(max(0.0, -float(app_rwy["along_m"])) / 1852.0, 1) if app_rwy is not None else None
+                    # Localizer
+                    loc_dots = None
+                    loc_side = None
+                    loc_src = None
+                    if nav_has_loc and nav_cdi is not None and abs(nav_cdi) <= 130.0:
+                        self._ils_loc_seen = True
+                        loc_dots = round(abs(nav_cdi) / 63.5, 2)
+                        loc_side = "left" if nav_cdi > 1.0 else ("right" if nav_cdi < -1.0 else "on")
+                        loc_src = "ILS"
+                    elif not self._ils_loc_seen and app_rwy is not None:
+                        d_loc_m = max(300.0, -float(app_rwy["along_m"]) + float(app_rwy["runway_length_m"]))
+                        lat_ang = math.degrees(math.atan2(float(app_rwy["cross_signed_m"]), d_loc_m))
+                        loc_dots = round(min(2.5, abs(lat_ang) / 1.25), 2)
+                        loc_side = "right" if float(app_rwy["cross_signed_m"]) > 0.5 else ("left" if float(app_rwy["cross_signed_m"]) < -0.5 else "on")
+                        loc_src = "GEOM"
+                    if loc_dots is not None:
+                        if self.max_loc_dev is None or (loc_src == "ILS" and self.max_loc_dev.get("source") != "ILS") or loc_dots > float(self.max_loc_dev["dots"]):
+                            self.max_loc_dev = {"dots": round(loc_dots, 1), "side": loc_side, "dist_nm": dist_thr_nm, "source": loc_src}
+
+                    # Glideslope
+                    gs_dots = None
+                    gs_side = None
+                    gs_src = None
+                    if nav_has_gs and nav_gsi is not None and abs(nav_gsi) <= 125.0:
+                        self._ils_gs_seen = True
+                        gs_dots = round(abs(nav_gsi) / 59.5, 2)
+                        gs_side = "above" if nav_gsi > 1.0 else ("below" if nav_gsi < -1.0 else "on")
+                        gs_src = "ILS"
+                    elif not self._ils_gs_seen and app_gp_deg is not None and app_rwy is not None and (-float(app_rwy["along_m"])) >= 200.0:
+                        ref_gp = 5.5 if self.is_steep_airport else 3.0
+                        gs_err = app_gp_deg - ref_gp
+                        gs_dots = round(min(2.5, abs(gs_err) / 0.35), 2)
+                        gs_side = "above" if gs_err > 0.05 else ("below" if gs_err < -0.05 else "on")
+                        gs_src = "GEOM"
+                    if gs_dots is not None:
+                        if self.max_gs_dev is None or (gs_src == "ILS" and self.max_gs_dev.get("source") != "ILS") or gs_dots > float(self.max_gs_dev["dots"]):
+                            self.max_gs_dev = {"dots": round(gs_dots, 1), "side": gs_side, "dist_nm": dist_thr_nm, "source": gs_src}
 
             # ------------------------------------------------------------------
             # STEP C1: AIRMANSHIP ENVELOPE MONITORS (DEBOUNCED IN SIM SECONDS)
@@ -1505,6 +2175,11 @@ class FoqaFlightMonitor:
                 self.phase = "GROUND"
 
             self.prev_on_ground = on_ground
+            self._prev_wheel_agl_ft = wheel_agl_ft
+            if ap_on is not None:
+                self._prev_ap_on = ap_on
+            if athr_on is not None:
+                self._prev_athr_on = athr_on
 
     def _accum_stab(self, reason: str, violated: bool, dt: float):
         if violated:
@@ -1619,4 +2294,46 @@ class FoqaFlightMonitor:
                 "weather_tags": list(self.weather_tags),
                 # Fuel Reserve
                 "gate_in_fuel_kg": self.gate_in_fuel_kg if self.gate_in_fuel_kg is not None else self.last_fuel_kg,
+                # High-Precision Landing & Approach Telemetry (v2.0.3)
+                "touchdown_zulu_str": self.touchdown_zulu_str,
+                "touchdown_weight_t": self.touchdown_weight_t,
+                "touchdown_oat_c": self.touchdown_oat_c,
+                "touchdown_gs_kt": self.touchdown_gs_kt,
+                "touchdown_flaps_pct": self.touchdown_flaps_pct,
+                "touchdown_flaps_label": self.touchdown_flaps_label,
+                "touchdown_alignment_deg": self.touchdown_alignment_deg,
+                "runway_bearing_true": self.runway_geometry.get("runway_bearing_true"),
+                "centerline_signed_m": self.runway_geometry.get("centerline_signed_m"),
+                "touchdown_wind": {
+                    "dir_deg": self.touchdown_wind_dir_deg,
+                    "speed_kt": self.touchdown_wind_kt,
+                    "headwind_kt": self.touchdown_headwind_kt,
+                    "crosswind_kt": self.touchdown_crosswind_kt,
+                    "crosswind_side": self.touchdown_crosswind_side,
+                } if (self.touchdown_wind_kt is not None or self.touchdown_wind_dir_deg is not None) else None,
+                "flare_duration_s": self.flare_duration_s,
+                "flare_distance_m": self.flare_distance_m,
+                "bounce_count": int(self.bounce_count),
+                "bounce_max_agl_ft": self.bounce_max_agl_ft,
+                "spoilers_deploy_delay_s": self.spoilers_deploy_delay_s,
+                "rollout_to_30kt_s": self.rollout_to_30kt_s,
+                "rollout_to_30kt_dist_m": self.rollout_to_30kt_dist_m,
+                "rollout_avg_decel_g": self.rollout_avg_decel_g,
+                "runway_remaining_at_30kt_m": self.runway_remaining_at_30kt_m,
+                "rollout_path": list(self.rollout_path) if self.rollout_path else [],
+                "landing_profile": self._build_decimated_landing_profile(),
+                "landing_fps": self._build_landing_fps_summary(),
+                "approach_detail": {
+                    "ap_off_agl_ft": self.ap_off_agl_ft,
+                    "athr_off_agl_ft": self.athr_off_agl_ft,
+                    "approach_median_ias_kt": self.approach_median_ias_kt,
+                    "threshold_crossing_ft": self.threshold_crossing_ft,
+                    "threshold_crossing_ias_kt": self.threshold_crossing_ias_kt,
+                    "highest_descent_fpm": self.highest_descent_fpm,
+                    "highest_descent_alt_ft": self.highest_descent_alt_ft,
+                    "gate_1000ft": dict(self.gate_1000ft) if self.gate_1000ft else None,
+                    "gate_500ft": dict(self.gate_500ft) if self.gate_500ft else None,
+                    "max_loc_dev": dict(self.max_loc_dev) if self.max_loc_dev else None,
+                    "max_gs_dev": dict(self.max_gs_dev) if self.max_gs_dev else None,
+                },
             }

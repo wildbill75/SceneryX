@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=164" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=166" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
@@ -17,7 +17,7 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=164"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=166"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
@@ -730,6 +730,45 @@
                     </div>
                     </div>
                 </div>
+                </div>
+            </div>
+            <!-- v2.0.3: COMPACT VR/2D POST-LANDING DEBRIEF OVERLAY MODAL (SOLID FLAT MATTE) -->
+            <div id="scx-landing-debrief-overlay" class="scx-ld-overlay hidden">
+                <div id="scx-ld-card" class="scx-ld-card">
+                    <div class="scx-ld-header">
+                        <div class="scx-ld-hdr-left">
+                            <span class="scx-ld-tag">LANDING DEBRIEF</span>
+                            <span id="scx-ld-runway" class="scx-ld-runway">----</span>
+                            <span id="scx-ld-wx-pill" class="scx-ld-wx-pill">CALM</span>
+                        </div>
+                        <div class="scx-ld-hdr-right">
+                            <span id="scx-ld-grade" class="scx-ld-grade">A</span>
+                            <span id="scx-ld-score" class="scx-ld-score">94%</span>
+                        </div>
+                    </div>
+                    <div class="scx-ld-kpi-grid">
+                        <div class="scx-ld-kpi">
+                            <span id="scx-ld-fpm" class="scx-ld-kpi-val">--</span>
+                            <span id="scx-ld-qual" class="scx-ld-kpi-lbl">RATE</span>
+                        </div>
+                        <div class="scx-ld-kpi">
+                            <span id="scx-ld-g" class="scx-ld-kpi-val">--</span>
+                            <span class="scx-ld-kpi-lbl">PEAK G</span>
+                        </div>
+                        <div class="scx-ld-kpi">
+                            <span id="scx-ld-tdz" class="scx-ld-kpi-val">--</span>
+                            <span class="scx-ld-kpi-lbl">PAST THR</span>
+                        </div>
+                        <div class="scx-ld-kpi">
+                            <span id="scx-ld-axis" class="scx-ld-kpi-val">--</span>
+                            <span class="scx-ld-kpi-lbl">AXIS</span>
+                        </div>
+                    </div>
+                    <div id="scx-ld-status" class="scx-ld-status">Stable from 1,000 ft</div>
+                    <div class="scx-ld-footer">
+                        <span class="scx-ld-hint">Full analysis saved in Pilot Hub &amp; HTML Report</span>
+                        <button type="button" id="scx-ld-dismiss-btn" class="scx-ld-dismiss-btn" onclick="window.onScxDismissLandingDebrief && window.onScxDismissLandingDebrief(event)">DISMISS</button>
+                    </div>
                 </div>
             </div>
             <div id="scx-custom-tooltip" class="scx-custom-tooltip hidden"></div>
