@@ -272,7 +272,7 @@ def generate_manual():
         "l'installeur applique une mise à jour directe sans réinitialiser vos chemins de scènes ni vos préférences personnalisées."
     )
     add_body_p(
-        "À l'écran de validation de licence, saisissez votre clé de licence Lemon Squeezy (ou la clé permanente de test SCNX-MASTER-2026-OK). "
+        "À l'écran de validation de licence, saisissez votre clé de licence Lemon Squeezy. "
         "L'installeur audite votre configuration matérielle et initialise immédiatement deux profils standards équilibrés (2D Display Standard et VR Headset Standard) "
         "dans le dossier utilisateur %APPDATA%\\SceneryX\\custom_profiles\\."
     )

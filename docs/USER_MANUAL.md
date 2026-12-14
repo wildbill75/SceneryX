@@ -43,7 +43,7 @@ L'installation de SceneryX est gérée par un installeur Windows sécurisé 64 b
 ### Procédure d'installation :
 1. Lancez l'installeur en tant qu'administrateur.
 2. Si une version précédente est détectée, l'assistant vous propose une mise à jour transparente en préservant l'intégralité de vos réglages et préférences.
-3. À l'écran d'activation, renseignez votre clé de licence Gumroad (ou clé permanente de test `SCNX-MASTER-2026-OK`).
+3. À l'écran d'activation, renseignez votre clé de licence Gumroad.
 4. L'installeur analyse immédiatement les composants de votre machine pour initialiser deux profils de base optimisés dans `%APPDATA%\SceneryX\custom_profiles\` :
    * `profile_2d_display_standard.profile.json` (calibré pour votre moniteur principal).
    * `profile_vr_headset_standard.profile.json` (calibré pour la réalité virtuelle).

@@ -38053,7 +38053,7 @@ class OnboardingTourController {
             vendor: 'Microsoft / Asobo',
             world_update_name: 'World Update IV: France & Benelux',
             package_name: 'fs24-asobo-airport-lfpg-paris-charles-de-gaulle',
-            package_path: 'C:\\Users\\Bertrand\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\StreamedPackages\\fs24-asobo-airport-lfpg-paris-charles-de-gaulle',
+            package_path: 'C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\StreamedPackages\\fs24-asobo-airport-lfpg-paris-charles-de-gaulle',
             source_folder: 'MSFS 2024 - StreamedPackages',
             match_source: 'Folder ICAO (LFPG)',
             is_payware: false,
@@ -38070,12 +38070,12 @@ class OnboardingTourController {
             conflict_count: 3,
             has_gsx_profile: true,
             gsx_profile_filename: 'lfpg-test.ini',
-            gsx_profile_path: 'C:\\Users\\Bertrand\\AppData\\Roaming\\Virtuali\\GSX\\MSFS\\lfpg-test.ini',
+            gsx_profile_path: 'C:\\Users\\Pilot\\AppData\\Roaming\\Virtuali\\GSX\\MSFS\\lfpg-test.ini',
             bundled_gsx_profile: null,
             all_sources: [
                 {
                     folder_name: "fs24-asobo-airport-lfpg-paris-charles-de-gaulle",
-                    package_path: "C:\\Users\\Bertrand\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\StreamedPackages\\fs24-asobo-airport-lfpg-paris-charles-de-gaulle",
+                    package_path: "C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\StreamedPackages\\fs24-asobo-airport-lfpg-paris-charles-de-gaulle",
                     source_folder: "MSFS 2024 - StreamedPackages",
                     match_source: "Folder ICAO (LFPG)",
                     vendor: "Microsoft / Asobo",
@@ -38091,7 +38091,7 @@ class OnboardingTourController {
                 },
                 {
                     folder_name: "stalex-airport-lfpg-charlesdegaulle",
-                    package_path: "C:\\Users\\Bertrand\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community\\stalex-airport-lfpg-charlesdegaulle",
+                    package_path: "C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community\\stalex-airport-lfpg-charlesdegaulle",
                     source_folder: "MSFS 2024 - Community",
                     match_source: "Folder ICAO (LFPG)",
                     vendor: "Stalex",
@@ -38107,7 +38107,7 @@ class OnboardingTourController {
                 },
                 {
                     folder_name: "xavios-charles-de-gaulle",
-                    package_path: "C:\\Users\\Bertrand\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community2024\\xavios-charles-de-gaulle",
+                    package_path: "C:\\Users\\Pilot\\AppData\\Local\\Packages\\Microsoft.Limitless_8wekyb3d8bbwe\\LocalCache\\Packages\\Community2024\\xavios-charles-de-gaulle",
                     source_folder: "MSFS 2024 - Community2024",
                     match_source: "Manifest Title (LFPG)",
                     vendor: "XAVIOS",

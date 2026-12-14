@@ -1,10 +1,17 @@
 import os
 import subprocess
+import tempfile
 
-BASE_DIR = r"D:\SceneryX"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ICON_PATH = os.path.join(BASE_DIR, "icon.ico")
 
-print("Building single-file SceneryX.exe in D:\\SceneryX with custom icon...")
+print(f"Building single-file SceneryX.exe in {BASE_DIR} with custom icon...")
+
+# Never bundle the developer's own scan result (installed sceneries, local paths): ship an empty list.
+_NEUTRAL_DIR = tempfile.mkdtemp(prefix="scx_neutral_")
+NEUTRAL_INSTALLED_AIRPORTS = os.path.join(_NEUTRAL_DIR, "installed_airports.json")
+with open(NEUTRAL_INSTALLED_AIRPORTS, "w", encoding="utf-8") as _f:
+    _f.write("[]")
 
 pyinstaller_cmd = [
     "pyinstaller",
@@ -20,7 +27,7 @@ pyinstaller_cmd = [
     f"--add-data={os.path.join(BASE_DIR, 'airport_routes.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'airport_runways.json')};.",
     f"--add-data={os.path.join(BASE_DIR, 'airport_runway_thresholds.json')};.",
-    f"--add-data={os.path.join(BASE_DIR, 'installed_airports.json')};.",
+    f"--add-data={NEUTRAL_INSTALLED_AIRPORTS};.",
     f"--add-data={ICON_PATH};.",
     f"--add-data={os.path.join(BASE_DIR, 'web')};web",
     f"--add-data={os.path.join(BASE_DIR, 'legal')};legal",
