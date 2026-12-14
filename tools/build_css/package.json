@@ -1,0 +1,11 @@
+{
+  "name": "sceneryx-build-css",
+  "private": true,
+  "description": "Compiles web/vendor/tailwind.compiled.css for the SceneryX window",
+  "scripts": {
+    "build": "tailwindcss -c tailwind.config.js -i input.css -o ../../web/vendor/tailwind.compiled.css --minify"
+  },
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

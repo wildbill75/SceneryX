@@ -12,12 +12,10 @@ import urllib.error
 import urllib.request
 import webbrowser
 
-# Force WebView2 / Chromium to use the dedicated high-performance GPU (e.g. NVIDIA RTX)
-# with hardware GPU rasterization, zero-copy textures, and accelerated 2D/WebGL canvas.
-os.environ.setdefault(
-    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-    "--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas --enable-oop-rasterization --force-high-performance-gpu --num-raster-threads=4"
-)
+# WebView2 / Chromium flags: hardware rasterization and accelerated canvas. The dedicated GPU
+# is no longer forced (it competed with MSFS); see webview_flags.py for the opt-in setting.
+import webview_flags
+webview_flags.apply()
 
 import webview
 from datetime import datetime

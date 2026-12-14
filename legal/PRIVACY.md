@@ -55,7 +55,7 @@ Some features need to download information. These requests do not contain your p
 - **SimBrief (Navigraph):** your public SimBrief Pilot ID or user name is used to fetch your flight plan. SceneryX never asks for your password.
 - **Weather and traffic:** aviationweather.gov and open-meteo.com (weather), VATSIM (online traffic).
 - **Scenery price comparison:** the search pages of scenery stores (for example simMarket, Orbx, Aerosoft) when you open a price comparison.
-- **Images and fonts:** airline logos, country flags, Google Fonts and cdnjs (icons) used by the interface.
+- **Images and fonts:** airline logos and country flags shown by the interface (fonts and icons are bundled with the app).
 - **Updates:** GitHub (raw.githubusercontent.com) to check for and download SceneryX updates.
 - **Hardware advice:** TechPowerUp, to check the latest NVIDIA driver version.
 
