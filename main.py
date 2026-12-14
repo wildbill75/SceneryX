@@ -3,7 +3,10 @@ import sys
 import time
 import json
 import re
+import socket
 import threading
+import updater_security
+import urllib.error
 import urllib.request
 import webbrowser
 
@@ -5820,16 +5823,6 @@ class Api:
             print("Error in open_folder:", e)
             return False
 
-    def open_file_in_explorer(self, file_path):
-        if file_path and os.path.exists(file_path):
-            norm_p = os.path.normpath(file_path)
-            os.system(f'explorer /select,"{norm_p}"')
-            return True
-        elif file_path and os.path.exists(os.path.dirname(file_path)):
-            os.startfile(os.path.dirname(file_path))
-            return True
-        return False
-
     def _extract_archive_files(self, archive_path_or_bytes, ext, gsx_dir, icao="", replace_existing=False):
         import shutil
         import tempfile
@@ -6716,23 +6709,6 @@ class Api:
 
         webbrowser.open(target_url)
         return json.dumps({"status": "ok", "url": target_url})
-
-    def open_external_url(self, url):
-        import webbrowser
-        try:
-            if url and (url.startswith('http://') or url.startswith('https://') or url.startswith('mailto:')):
-                if url.startswith('mailto:'):
-                    try:
-                        os.startfile(url)
-                    except Exception:
-                        webbrowser.open(url)
-                else:
-                    webbrowser.open(url)
-                return json.dumps({"status": "ok"})
-        except Exception as e:
-            print("open_external_url error:", e)
-            return json.dumps({"status": "error", "message": str(e)})
-        return json.dumps({"status": "error", "message": "Invalid URL"})
 
     def reveal_in_explorer(self, file_path):
         import subprocess
@@ -7815,6 +7791,11 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
+    def get_local_api_token(self):
+        """Per-process secret the desktop window sends as X-SceneryX-Token to the local REST server (127.0.0.1:8383)."""
+        import local_api_security
+        return local_api_security.get_local_api_token()
+
     def open_external_url(self, url):
         try:
             import webbrowser
@@ -8304,9 +8285,16 @@ class Api:
                     rem_ver = self._normalize_version_tag(mdata.get("latest_version") or mdata.get("version"))
                     rem_tuple = self._parse_version_tuple(rem_ver)
                     if rem_ver and rem_tuple > cur_tuple:
-                        best_ver = str(rem_ver).strip()
-                        download_url = mdata.get("download_url") or f"{self.PATCHES_REPO_RAW_BASE}/patches/{best_ver}/SceneryX_{best_ver}_Setup.exe"
-                        readme_url = mdata.get("readme_url") or f"{self.PATCHES_REPO_RAW_BASE}/patches/{best_ver}/README.md"
+                        # Security: only offer a patch whose installer can be verified (strict version tag,
+                        # trusted Updates/patches URL, SHA-256 present for that version).
+                        try:
+                            release = updater_security.select_release(mdata, self._normalize_version_tag)
+                        except updater_security.UpdateManifestError as man_err:
+                            print(f"[Updater] Patch {rem_ver} not offered: {man_err}")
+                            return json.dumps({"has_patch": False, "current_version": current_ver}, ensure_ascii=False)
+                        best_ver = release["version"]
+                        download_url = release["download_url"]
+                        readme_url = release["readme_url"]
                         user_lang = str(get_settings().get("language", "en")).strip().lower()
                         changelog_md = self._get_patch_changelog_markdown(best_ver, readme_url=readme_url, lang=user_lang)
                         return json.dumps({
@@ -8329,34 +8317,42 @@ class Api:
             return json.dumps({"has_patch": False, "error": str(e)}, ensure_ascii=False)
 
     def install_available_patch(self, installer_path=None, download_url=None, patch_version=None):
+        # Security: the arguments are accepted for backward compatibility with the UI but IGNORED.
+        # The installer to run is always re-derived from the remote manifest, then verified (SHA-256)
+        # before being launched, so nothing coming from the web view can choose what gets executed.
         if IS_LITE:
             return json.dumps({"status": "locked", "is_lite": True, "message": "Automatic patch updates are only used in SceneryX Pro."}, ensure_ascii=False)
+        part_exe = None
         try:
             current_ver = self._get_current_app_version()
-            readme_url = None
-            if not patch_version or not download_url:
-                raw = json.loads(self.check_available_patch())
-                if not download_url:
-                    download_url = raw.get("download_url")
-                if not patch_version:
-                    patch_version = raw.get("patch_version")
-                readme_url = raw.get("readme_url")
 
-            patch_version = self._normalize_version_tag(patch_version or "PRO_1.1.1")
-            if not download_url:
-                return json.dumps({"status": "error", "message": "Remote patch download URL not found on Git (Updates/patches)."}, ensure_ascii=False)
+            raw_manifest = self._fetch_remote_text(self.PATCHES_MANIFEST_URL, timeout=8.0)
+            if not raw_manifest:
+                return json.dumps({"status": "error", "message": "Update manifest unreachable (Updates/patches)."}, ensure_ascii=False)
+            try:
+                release = updater_security.select_release(json.loads(raw_manifest), self._normalize_version_tag)
+            except (ValueError, updater_security.UpdateManifestError) as man_err:
+                print(f"[Updater] Refusing to install: {man_err}")
+                return json.dumps({"status": "error", "message": f"Update manifest rejected: {man_err}"}, ensure_ascii=False)
 
-            # Strictly download from remote Updates/patches Git branch
+            patch_version = release["version"]
+            download_url = release["download_url"]
+            readme_url = release["readme_url"]
+            expected_sha256 = release["sha256"]
+            if not (self._parse_version_tuple(patch_version) > self._parse_version_tuple(current_ver)):
+                return json.dumps({"status": "error", "message": "No newer patch available."}, ensure_ascii=False)
+
             updates_dir = os.path.join(USER_DATA_DIR, "updates")
             os.makedirs(updates_dir, exist_ok=True)
             ver_tag = patch_version
-            target_exe = os.path.join(updates_dir, f"SceneryX_{ver_tag}_Setup.exe")
+            target_exe = os.path.join(updates_dir, updater_security.installer_file_name(ver_tag))
             part_exe = target_exe + ".part"
-            if os.path.exists(part_exe):
-                try:
-                    os.remove(part_exe)
-                except Exception:
-                    pass
+            for stale in (part_exe, target_exe):
+                if os.path.exists(stale):
+                    try:
+                        os.remove(stale)
+                    except Exception:
+                        pass
 
             sep = "&" if "?" in download_url else "?"
             bust_dl_url = f"{download_url}{sep}t={int(time.time())}"
@@ -8370,13 +8366,17 @@ class Api:
                     if not chunk:
                         break
                     out_f.write(chunk)
-            if os.path.exists(part_exe) and os.path.getsize(part_exe) > 5 * 1024 * 1024:
-                os.replace(part_exe, target_exe)
-                installer_path = target_exe
-            else:
+            if not (os.path.exists(part_exe) and os.path.getsize(part_exe) > 5 * 1024 * 1024):
                 if os.path.exists(part_exe):
                     os.remove(part_exe)
                 return json.dumps({"status": "error", "message": "Downloaded patch file from Git is incomplete or invalid."}, ensure_ascii=False)
+            if not updater_security.file_matches_sha256(part_exe, expected_sha256):
+                os.remove(part_exe)
+                print(f"[Updater] SHA-256 mismatch for {ver_tag}: installer discarded")
+                return json.dumps({"status": "error", "message": "Downloaded patch failed the SHA-256 integrity check and was discarded."}, ensure_ascii=False)
+            os.replace(part_exe, target_exe)
+            part_exe = None
+            installer_path = target_exe
 
             # Persist pending changelog marker so the post-patch changelog modal opens right after restart
             try:

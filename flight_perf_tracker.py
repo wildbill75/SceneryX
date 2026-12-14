@@ -5887,8 +5887,8 @@ def recover_orphan_benchmarks(benchmarks_dir=None):
     # Guard: never prematurely recover a CSV actively being written by an in-progress recording!
     active_recording_csvs = set()
     try:
-        if global_blackbox is not None and getattr(global_blackbox, 'is_running', False) and getattr(global_blackbox, 'current_csv_path', None):
-            active_recording_csvs.add(os.path.normcase(os.path.abspath(str(global_blackbox.current_csv_path))))
+        if BLACKBOX is not None and getattr(BLACKBOX, 'is_running', False) and getattr(BLACKBOX, 'current_csv_path', None):
+            active_recording_csvs.add(os.path.normcase(os.path.abspath(str(BLACKBOX.current_csv_path))))
     except Exception:
         pass
     try:

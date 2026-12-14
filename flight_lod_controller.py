@@ -937,7 +937,7 @@ class SmartLodController:
             try:
                 aid = get_active_smart_lod_profile_id()
                 if aid:
-                    pfile = os.path.join(_get_smart_lod_profiles_dir(), f"{aid}.lodprofile.json")
+                    pfile = os.path.join(get_smart_lod_profiles_dir(), f"{aid}.lodprofile.json")
                     if os.path.exists(pfile):
                         with open(pfile, "r", encoding="utf-8") as pf:
                             pdata = json.load(pf)
