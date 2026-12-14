@@ -67,8 +67,7 @@ def save_isolation_snapshot(snapshot_data):
     """Atomically persists the flight mode isolation state for guaranteed 1-click lossless rollback."""
     try:
         os.makedirs(USER_DATA_DIR, exist_ok=True)
-        with open(ISOLATION_SNAPSHOT_FILE, 'w', encoding='utf-8') as f:
-            json.dump(snapshot_data, f, indent=2, ensure_ascii=False)
+        package_fs.write_text_atomic(ISOLATION_SNAPSHOT_FILE, json.dumps(snapshot_data, indent=2, ensure_ascii=False))
     except Exception as e:
         print(f"Error saving isolation snapshot: {e}")
 
@@ -698,8 +697,11 @@ def sanitize_msfs_content_xml(sim_version=None):
 
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
                 print(f"[Sanitize] Repaired & ensured immunity in {xml_path}")
         except Exception as e:
             print(f"[Sanitize] Error sanitizing {xml_path}: {e}")
@@ -1078,8 +1080,11 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
 
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
                 print(f"Successfully updated MSFS Content.xml at {xml_path}")
         except Exception as e:
             print(f"Error updating Content.xml at {xml_path}: {e}")

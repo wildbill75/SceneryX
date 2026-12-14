@@ -174,6 +174,52 @@ def safe_rename(src: str, dst: str, reason: str = "rename target already existed
     return True
 
 
+_BACKED_UP_THIS_RUN = set()
+_BACKUP_LOCK = threading.Lock()
+MAX_FILE_BACKUPS = 10
+
+
+def label_for_path(path: str) -> str:
+    """Short file-name-safe label from the two parent folders (tells MSFS 2020 and 2024 Content.xml apart)."""
+    parent = os.path.dirname(os.path.abspath(path))
+    parts = [os.path.basename(os.path.dirname(parent)), os.path.basename(parent)]
+    return re.sub(r"[^A-Za-z0-9]+", "-", "-".join(p for p in parts if p)).strip("-")[:60] or "file"
+
+
+def write_text_atomic(path: str, text: str, backup_dir: Optional[str] = None, backup_label: str = "") -> None:
+    """
+    Writes `text` to `path` through a temporary file + os.replace, so a crash or power cut never
+    leaves a truncated file. If `backup_dir` is given, the current file is copied there once per
+    run before the first change (``<label>_<timestamp>_<name>``), keeping the newest MAX_FILE_BACKUPS.
+    """
+    import shutil
+    if backup_dir and os.path.isfile(path):
+        key = os.path.normcase(os.path.abspath(path))
+        with _BACKUP_LOCK:
+            first = key not in _BACKED_UP_THIS_RUN
+            _BACKED_UP_THIS_RUN.add(key)
+        if first:
+            try:
+                os.makedirs(backup_dir, exist_ok=True)
+                prefix = f"{backup_label or 'file'}_"
+                dest = os.path.join(backup_dir, f"{prefix}{_stamp()}_{os.path.basename(path)}")
+                shutil.copy2(path, _unique(dest))
+                olds = sorted(f for f in os.listdir(backup_dir) if f.startswith(prefix))
+                for f in olds[:-MAX_FILE_BACKUPS]:
+                    try:
+                        os.remove(os.path.join(backup_dir, f))
+                    except OSError:
+                        pass
+            except Exception as e:
+                print(f"[package_fs] Backup of {path} failed: {e}")
+    tmp = f"{path}.sxtmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def restore_parked_community(original: str, backup: str) -> dict:
     """
     Safe Update Mode restore for one Community folder.

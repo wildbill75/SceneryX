@@ -571,8 +571,11 @@ def sanitize_content_xml_files(sim_version=None):
                         seen_exact.add(n)
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
         except Exception:
             pass
 

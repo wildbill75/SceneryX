@@ -133,6 +133,24 @@ class SafeUpdateRestoreTests(unittest.TestCase):
         self.assertTrue(package_fs.restore_parked_community(self.orig, self.bak)["ok"])
 
 
+class AtomicWriteTests(unittest.TestCase):
+    """P2-4: Content.xml is replaced atomically and backed up once per run before the first change."""
+
+    def test_backup_once_then_atomic_replace(self):
+        with tempfile.TemporaryDirectory() as d:
+            xml = os.path.join(d, "Microsoft.Limitless_x", "LocalCache", "Content.xml")
+            _write(xml, "ORIGINAL")
+            bdir = os.path.join(d, "backups")
+            package_fs.write_text_atomic(xml, "V1", backup_dir=bdir, backup_label=package_fs.label_for_path(xml))
+            package_fs.write_text_atomic(xml, "V2", backup_dir=bdir, backup_label=package_fs.label_for_path(xml))
+            self.assertEqual(_read(xml), "V2")
+            backups = os.listdir(bdir)
+            self.assertEqual(len(backups), 1)
+            self.assertTrue(backups[0].startswith("Microsoft-Limitless-x-LocalCache_"))
+            self.assertEqual(_read(os.path.join(bdir, backups[0])), "ORIGINAL")
+            self.assertFalse(os.path.exists(xml + ".sxtmp"))
+
+
 class CopyNameTests(unittest.TestCase):
     """P2-1: Bakersfield, Baku or copyright are real sceneries, not copies."""
 
