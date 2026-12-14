@@ -4,6 +4,8 @@ import re
 import json
 import math
 import time
+import random
+import functools
 import threading
 import urllib.request
 import urllib.error
@@ -3452,109 +3454,16 @@ def _get_fast_hangar_state():
     return data
 
 
-def search_global_dispatch_flights(filters=None):
-    """
-    Global "Instant Flight Finder" (`DISPATCH` Panel) Engine.
-    Supports:
-      - Departure: ANY_OWNED (Payware/Freeware/Asobo), ANY_PAYWARE, or SPECIFIC airport ICAO
-      - Destination Scope: OWNED_CUSTOM (Payware/Freeware/Asobo), PAYWARE_ONLY, or ALL
-      - Aircraft Filter: FAVORITES, INSTALLED, ALL, or specific aircraft_id / icao_type
-      - Livery Filter: livery_only (only airlines where the user owns a matching livery)
-      - Duration Slider: min_duration_min .. max_duration_min (applied per leg individually)
-      - Multi-Leg Rotation Mode: 1, 2, 3, or 4 real single-airline legs (zero fake routes, zero ping-pong)
-      - Smart Toggles: prioritize_unvisited, unvisited_only, weather_filter, solar_filter (ANY/DAYLIGHT/GOLDEN_HOUR/NIGHT)
-    """
-    import random
+# ---------------------------------------------------------------------------
+# Steps of search_global_dispatch_flights (Smart Dispatch search).
+# Extracted verbatim; tests/test_dispatch_search_golden.py checks 17 searches end to end.
+# ---------------------------------------------------------------------------
 
-    t0 = time.time()
-    filters = filters if isinstance(filters, dict) else {}
-
-    ap_geo, rwy_max, _, routes_db = _load_static_databases()
-    hangar_state = _get_fast_hangar_state()
-    visits_map = load_scenery_visits()
-    scenery_lookup = _load_installed_scenery_lookup(ap_geo, visits_map)
-
-    # Parse filter inputs (supports unified global Layer-1 filter sync + legacy scenery_source fallback)
-    scenery_source = str(filters.get("scenery_source") or "").strip().upper()
-    raw_vis_icaos = filters.get("allowed_visible_icaos")
-    visible_icaos_set = (
-        {str(x).strip().upper() for x in raw_vis_icaos if x}
-        if isinstance(raw_vis_icaos, list)
-        else None
-    )
-    raw_pricing_cats = filters.get("allowed_pricing_categories")
-    pricing_cats_set = (
-        {str(x).strip().upper() for x in raw_pricing_cats if x}
-        if isinstance(raw_pricing_cats, list) and len(raw_pricing_cats) > 0
-        else None
-    )
-    raw_country_isos = filters.get("allowed_country_isos")
-    country_isos_set = (
-        {str(x).strip().upper() for x in raw_country_isos if x}
-        if isinstance(raw_country_isos, list) and len(raw_country_isos) > 0
-        else None
-    )
-    strict_dest_display_filter = bool(filters.get("strict_dest_display_filter", False))
-
-    dep_mode = str(filters.get("dep_mode") or "ANY_OWNED").strip().upper()
-    dep_icao_filter = str(filters.get("dep_icao") or "").strip().upper()
-    if dep_icao_filter and len(dep_icao_filter) in (3, 4):
-        dep_mode = "SPECIFIC"
-
-    arr_icao_filter = str(filters.get("arr_icao") or "").strip().upper()
-    has_arr_icao = bool(arr_icao_filter and len(arr_icao_filter) in (3, 4))
-
-    dest_scope = str(filters.get("dest_scope") or "OWNED_CUSTOM").strip().upper()
-    owned_dest_only = bool(filters.get("owned_dest_only", False))
-    challenging_only = bool(filters.get("challenging_only", False))
-    aircraft_filter = str(filters.get("aircraft_filter") or "ACTIVE").strip()
-    livery_only = bool(filters.get("livery_only", False))
-    DISPATCH_DURATION_BUCKETS = {
-        "ANY": (0, 1080),
-        "UNDER_1H": (0, 65),
-        "1H_2H": (60, 125),
-        "2H_4H": (120, 245),
-        "OVER_4H": (240, 1080),
-    }
-    duration_bucket = str(filters.get("duration_bucket") or "").strip().upper()
-    raw_min_dur = filters.get("min_duration_min")
-    raw_max_dur = filters.get("max_duration_min")
-    if duration_bucket in ("UNDER_1H", "1H_2H", "2H_4H", "OVER_4H"):
-        parsed_min_dur, parsed_max_dur = DISPATCH_DURATION_BUCKETS[duration_bucket]
-    elif duration_bucket == "ANY" and raw_min_dur is None and raw_max_dur is None:
-        parsed_min_dur, parsed_max_dur = DISPATCH_DURATION_BUCKETS["ANY"]
-    else:
-        parsed_min_dur = 0 if raw_min_dur is None else int(raw_min_dur)
-        parsed_max_dur = 1080 if raw_max_dur is None else int(raw_max_dur)
-    min_dur = 0 if parsed_min_dur <= 20 else parsed_min_dur
-    max_dur = 99999 if parsed_max_dur >= 1080 else max(max(15, min_dur) + 10, parsed_max_dur)
-    legs_count = max(1, min(4, int(filters.get("legs_count") or 1)))
-    prioritize_unvisited = bool(filters.get("prioritize_unvisited", True))
-    unvisited_only = bool(filters.get("unvisited_only", False))
-    weather_filter = str(filters.get("weather_filter") or "ANY").strip().upper()
-    solar_filter = str(filters.get("solar_filter") or "ANY").strip().upper()
-    # Backward compatibility: legacy weather_filter == "SUNSET" maps cleanly to solar_filter == "GOLDEN_HOUR"
-    if weather_filter == "SUNSET":
-        if solar_filter in ("", "ANY"):
-            solar_filter = "GOLDEN_HOUR"
-        weather_filter = "ANY"
-    if solar_filter == "SUNSET":
-        solar_filter = "GOLDEN_HOUR"
-    if solar_filter not in ("ANY", "DAYLIGHT", "GOLDEN_HOUR", "NIGHT"):
-        solar_filter = "ANY"
-
-    surprise_me = bool(filters.get("surprise_me", False))
-    # Mini-Batch 15C: Mandatory Installed Livery (LIV) requirement on active unhidden Hangar aircraft for Random Rotations & Reroll!
-    require_installed_livery = bool(
-        livery_only or (surprise_me and bool(filters.get("require_installed_livery", True)))
-    )
-    now_ts_eval = float(filters["now_ts_override"]) if filters.get("now_ts_override") is not None else time.time()
-    ref_dep_utc_ts, ref_clock_meta = resolve_dispatch_reference_dep_ts(filters, now_utc_ts=now_ts_eval)
-
-    airline_query = str(filters.get("airline_query") or "").strip().lower()
-    limit = max(1, min(400, int(filters.get("limit") or 60)))
-    shuffle_seed = filters.get("shuffle_seed")
-
+def _dispatch_active_hangar_catalog(
+    filters,
+    hangar_state,
+):
+    """Active, non-hidden Hangar aircraft (or the base catalog when the Hangar is empty), with favorite and installed ids."""
     raw_excluded_ids = filters.get("excluded_aircraft_ids")
     explicit_excluded_ids = (
         {str(x).strip() for x in raw_excluded_ids if x}
@@ -3586,8 +3495,18 @@ def search_global_dispatch_flights(filters=None):
 
     fav_ids = {ac["id"] for ac in catalog_list if ac.get("is_favorite")}
     inst_ids = {ac["id"] for ac in catalog_list if ac.get("is_installed") or ac.get("installed")}
+    return catalog_by_id, catalog_list, effective_hangar_state, fav_ids, hidden_ids, inst_ids
 
-    # Determine target aircraft set (strictly limited to Active non-hidden Hangar aircraft; hidden aircraft are 100% BANNED!)
+
+def _dispatch_target_aircraft(
+    aircraft_filter,
+    catalog_by_id,
+    catalog_list,
+    fav_ids,
+    hidden_ids,
+    inst_ids,
+):
+    """Aircraft the search may use, from the aircraft filter (favorites, active Hangar or one specific aircraft)."""
     effective_ac_mode = aircraft_filter.upper()
     target_ac_ids = None
     fallback_notice = None
@@ -3618,10 +3537,16 @@ def search_global_dispatch_flights(filters=None):
         target_ac_ids = matched_specific if matched_specific else (fav_ids or inst_ids or set(catalog_by_id.keys()))
 
     all_hangar_ids = inst_ids if inst_ids else set(catalog_by_id.keys())
+    return all_hangar_ids, fallback_notice, target_ac_ids
 
-    # Detect whether Smart Dispatch should run in Private / Executive Charter mode:
-    # Triggered ONLY when user selects Business Jet / GA aircraft (or Private Charter explicitly),
-    # keeping regular commercial airliner dispatch 100% untouched.
+
+def _dispatch_detect_private_charter(
+    airline_query,
+    all_hangar_ids,
+    catalog_by_id,
+    target_ac_ids,
+):
+    """Private charter mode runs only when every selected aircraft is a business jet / GA, or Private Charter is asked for."""
     _private_charter_target_ids = [
         aid for aid in (target_ac_ids or set())
         if _is_private_charter_aircraft(catalog_by_id.get(aid))
@@ -3635,8 +3560,18 @@ def search_global_dispatch_flights(filters=None):
         _private_charter_target_ids = [
             aid for aid in all_hangar_ids if _is_private_charter_aircraft(catalog_by_id.get(aid))
         ]
+    return _private_charter_target_ids, use_private_charter_mode
 
-    # Collect unique airlines from routes_db and pre-index Hangar liveries + compatible Hangar fleet (strictly excluding hidden aircraft!)
+
+def _dispatch_index_hangar_airlines(
+    all_hangar_ids,
+    catalog_by_id,
+    effective_hangar_state,
+    fav_ids,
+    routes_db,
+    target_ac_ids,
+):
+    """Indexes every airline of the route database with its liveries and compatible Hangar aircraft."""
     unique_airlines = set()
     for _, al_map in routes_db.items():
         if isinstance(al_map, dict):
@@ -3694,938 +3629,941 @@ def search_global_dispatch_flights(filters=None):
         _al_info["selected_ac_livery_owned"] = bool(
             target_ac_ids and (_al_info["user_livery_aircraft_ids"] & target_ac_ids)
         )
+    return airline_index
 
-    # Unified Scenery Eligibility Rule (Mini-Batch 14E):
-    # By default in DISPATCH, BOTH DEP and DEST must belong to the active non-default scenery pool
-    # (PAYWARE ∪ FREEWARE ∪ ASOBO) — NEVER generic MSFS DEFAULT unless explicitly enabled in Filters!
-    allow_default_sceneries = bool(
-        not owned_dest_only
-        and (
-            (pricing_cats_set is not None and "DEFAULT" in pricing_cats_set)
-            or (dest_scope == "ALL" and pricing_cats_set is None and scenery_source in ("", "ALL"))
-            or bool(filters.get("allow_default_in_surprise", False))
+
+# ---------------------------------------------------------------------------
+# Helpers that used to be nested inside _search_private_charter_rotations, moved out verbatim.
+# The search values they read are bound once with functools.partial where they were defined.
+# ---------------------------------------------------------------------------
+
+def _charter_cached_sun_alt(lat_v: float, lon_v: float, ts_v: float, *, _solar_alt_ch) -> float:
+    k_s = (round(float(lat_v), 2), round(float(lon_v), 2), int(float(ts_v) // 300))
+    v_s = _solar_alt_ch.get(k_s)
+    if v_s is not None:
+        return v_s
+    try:
+        alt_d, _, _ = compute_solar_elevation_deg(lat_v, lon_v, ts_v)
+    except Exception:
+        alt_d = 20.0
+    _solar_alt_ch[k_s] = alt_d
+    return alt_d
+
+
+def _charter_eval_leg(
+    o_ic: str, o_m: dict, o_rwy: int, d_ic: str, d_m: dict, d_rwy: int, ac_obj: dict,
+    *,
+    max_dur,
+    min_dur,
+):
+    if o_ic == d_ic:
+        return None
+    dist_n = haversine_nm(o_m["lat"], o_m["lon"], d_m["lat"], d_m["lon"])
+    if dist_n < 15.0:
+        return None
+    ac_min_rwy = int(ac_obj.get("min_runway_ft") or 3200)
+    ac_max_rng = int(ac_obj.get("max_range_nm") or 2000)
+    if min(o_rwy, d_rwy) < ac_min_rwy or dist_n > ac_max_rng:
+        return None
+    dur_m, dur_s = compute_flight_duration(dist_n, ac_obj.get("cruise_kts", 440), dep_icao=o_ic, arr_icao=d_ic)
+    if (min_dur > 0 and dur_m < min_dur) or (max_dur < 99999 and dur_m > max_dur):
+        return None
+    return {
+        "dep_icao": o_ic,
+        "arr_icao": d_ic,
+        "distance_nm": int(round(dist_n)),
+        "duration_min": dur_m,
+        "duration_str": dur_s,
+    }
+
+
+def _charter_out_legs(
+    node_ic: str,
+    *,
+    _eval_charter_leg,
+    adj_ch,
+    all_node_map,
+    dest_airports,
+    primary_charter_ac,
+) -> list[dict]:
+    if node_ic in adj_ch:
+        return adj_ch[node_ic]
+    if node_ic not in all_node_map:
+        return []
+    o_m, o_rwy = all_node_map[node_ic]
+    outs = []
+    for d_ic, d_m, d_rwy in dest_airports:
+        lg_e = _eval_charter_leg(node_ic, o_m, o_rwy, d_ic, d_m, d_rwy, primary_charter_ac)
+        if lg_e:
+            outs.append(lg_e)
+    outs.sort(
+        key=lambda lg: (
+            not all_node_map[lg["arr_icao"]][0]["is_unvisited"],
+            all_node_map[lg["arr_icao"]][0]["category"] != "PAYWARE",
+            lg["distance_nm"],
         )
     )
+    adj_ch[node_ic] = outs
+    return outs
 
-    def _matches_scenery_source(ap_meta, src):
-        if src == "PAYWARE":
-            return ap_meta["category"] == "PAYWARE"
-        if src == "FREEWARE":
-            return ap_meta["category"] == "FREEWARE"
-        if src == "ASOBO":
-            return ap_meta["category"] == "ASOBO"
-        if src in ("ANY_OWNED", "OWNED", "OWNED_CUSTOM"):
-            return ap_meta["is_owned"]
-        return True
 
-    def _matches_layer1_sets(ap_meta):
-        if visible_icaos_set is not None:
-            return ap_meta["icao"] in visible_icaos_set
-        if pricing_cats_set is not None and ap_meta["category"] not in pricing_cats_set:
-            return False
-        if country_isos_set is not None:
-            ap_c = str(ap_meta.get("country") or "").strip().upper()
-            if ap_c not in country_isos_set:
-                return False
-        return True
-
-    def _airport_matches_dest_scope(ap_meta, is_final_leg=True):
-        if has_arr_icao and is_final_leg and legs_count == 1:
-            return ap_meta["icao"] == arr_icao_filter
-        if has_arr_icao and ap_meta["icao"] == arr_icao_filter:
-            return True
-        if owned_dest_only and not ap_meta["is_owned"]:
-            return False
-        if dep_mode == "SPECIFIC":
-            if strict_dest_display_filter and (visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None):
-                if not _matches_layer1_sets(ap_meta):
-                    return False
-                return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-            if pricing_cats_set is not None and ap_meta["category"] not in pricing_cats_set:
-                return False
-            if country_isos_set is not None:
-                ap_c = str(ap_meta.get("country") or "").strip().upper()
-                if ap_c not in country_isos_set:
-                    return False
-            if scenery_source in ("PAYWARE", "FREEWARE", "ASOBO"):
-                return _matches_scenery_source(ap_meta, scenery_source)
-            if dest_scope == "PAYWARE_ONLY":
-                return ap_meta["category"] == "PAYWARE"
-            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-        if visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None:
-            if not _matches_layer1_sets(ap_meta):
-                return False
-            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-        if scenery_source:
-            if not _matches_scenery_source(ap_meta, scenery_source):
-                return False
-            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-        if dest_scope == "PAYWARE_ONLY":
-            return ap_meta["category"] == "PAYWARE"
-        if dest_scope == "OWNED_CUSTOM":
-            return ap_meta["is_owned"]
-        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-
-    def _airport_matches_dep_scope(ap_meta):
-        if dep_mode == "SPECIFIC":
-            return ap_meta["icao"] == dep_icao_filter
-        if visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None:
-            if not _matches_layer1_sets(ap_meta):
-                return False
-            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-        if scenery_source:
-            if not _matches_scenery_source(ap_meta, scenery_source):
-                return False
-            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-        if dep_mode == "ANY_PAYWARE":
-            return ap_meta["category"] == "PAYWARE"
-        if dep_mode == "ANY_OWNED":
-            return ap_meta["is_owned"]
-        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
-
-    # --- PRIVATE / EXECUTIVE CHARTER MODE (Business Jets & GA — zero commercial airline requirement) ---
-    if use_private_charter_mode:
-        charter_ac_list = sorted(
-            [catalog_by_id[aid] for aid in _private_charter_target_ids if aid in catalog_by_id],
-            key=lambda a: (
-                not bool(a.get("is_favorite")),
-                str(a.get("category") or "") != "Business Jet",
-                str(a.get("name") or ""),
-            ),
-        )
-        if charter_ac_list:
-            primary_charter_ac = charter_ac_list[0]
-            min_rwy_any = min(int(a.get("min_runway_ft") or 3200) for a in charter_ac_list)
-            max_rng_any = max(int(a.get("max_range_nm") or 2000) for a in charter_ac_list)
-
-            # Build eligible airport candidate set from installed sceneries (+ ap_geo when Default allowed)
-            cand_icaos_set = set(scenery_lookup.keys())
-            if dep_mode == "SPECIFIC" and dep_icao_filter and dep_icao_filter in ap_geo:
-                cand_icaos_set.add(dep_icao_filter)
-            if has_arr_icao and arr_icao_filter in ap_geo:
-                cand_icaos_set.add(arr_icao_filter)
-            if allow_default_sceneries:
-                anchor_geo = ap_geo.get(dep_icao_filter) if dep_mode == "SPECIFIC" else None
-                for ic_g, g_info in ap_geo.items():
-                    if ic_g in cand_icaos_set or is_commercial_closed_airport(ic_g, ap_geo):
+def _charter_build_rotations(
+    target_n: int,
+    *,
+    _get_ch_out,
+    adj_ch,
+    limit,
+    rng_ch,
+    shuffle_seed,
+    surprise_me,
+) -> list[list[dict]]:
+    rots_out = []
+    seen_sig = set()
+    max_rots = max(limit * 4, 240)
+    dep_keys = list(adj_ch.keys())
+    if surprise_me or shuffle_seed is not None:
+        rng_ch.shuffle(dep_keys)
+    for a_ic in dep_keys:
+        if len(rots_out) >= max_rots:
+            break
+        out_a = adj_ch.get(a_ic) or []
+        if not out_a:
+            continue
+        if target_n == 1:
+            for lg1 in out_a[:24]:
+                sig = (lg1["dep_icao"], lg1["arr_icao"])
+                if sig not in seen_sig:
+                    seen_sig.add(sig)
+                    rots_out.append([lg1])
+                if len(rots_out) >= max_rots:
+                    break
+        elif target_n == 2:
+            cap_a = 0
+            for lg1 in out_a[:12]:
+                b_ic = lg1["arr_icao"]
+                out_b = _get_ch_out(b_ic)
+                if not out_b:
+                    continue
+                # 2A: Same-day return A -> B -> A
+                lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
+                if lg_ba:
+                    sig = (a_ic, b_ic, a_ic)
+                    if sig not in seen_sig:
+                        seen_sig.add(sig)
+                        rots_out.append([lg1, lg_ba])
+                        cap_a += 1
+                # 2B: Multi-stop tour A -> B -> C
+                for lg2 in out_b[:4]:
+                    c_ic = lg2["arr_icao"]
+                    if c_ic in (a_ic, b_ic):
                         continue
-                    rwy_g = int(rwy_max.get(ic_g, 0) or 0)
-                    if rwy_g < min_rwy_any:
-                        continue
-                    if anchor_geo and anchor_geo.get("lat") is not None and g_info.get("lat") is not None:
-                        if haversine_nm(anchor_geo["lat"], anchor_geo["lon"], g_info["lat"], g_info["lon"]) > max_rng_any:
-                            continue
-                    cand_icaos_set.add(ic_g)
-                    if len(cand_icaos_set) >= 1800:
+                    sig = (a_ic, b_ic, c_ic)
+                    if sig not in seen_sig:
+                        seen_sig.add(sig)
+                        rots_out.append([lg1, lg2])
+                        cap_a += 1
                         break
-
-            dep_airports = []
-            dest_airports = []
-            meta_by_ic = {}
-            # sorted(): a set's order changes between app launches, so the same shuffle seed gave different charters
-            for ic in sorted(cand_icaos_set):
-                if not ic or is_commercial_closed_airport(ic, ap_geo):
-                    continue
-                g = ap_geo.get(ic)
-                if not g or g.get("lat") is None or g.get("lon") is None:
-                    continue
-                ap_m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
-                meta_by_ic[ic] = ap_m
-                rwy_ft = int(rwy_max.get(ic, 0) or 0)
-                eff_rwy = rwy_ft if rwy_ft > 0 else (7500 if ap_m["is_owned"] else 0)
-                if eff_rwy < min_rwy_any:
-                    continue
-                if _airport_matches_dep_scope(ap_m):
-                    dep_airports.append((ic, ap_m, eff_rwy))
-                if _airport_matches_dest_scope(ap_m):
-                    dest_airports.append((ic, ap_m, eff_rwy))
-
-            if has_arr_icao and arr_icao_filter in meta_by_ic and not any(x[0] == arr_icao_filter for x in dest_airports):
-                am_f = meta_by_ic[arr_icao_filter]
-                rf_f = int(rwy_max.get(arr_icao_filter, 0) or 0) or 7500
-                if rf_f >= min_rwy_any:
-                    dest_airports.append((arr_icao_filter, am_f, rf_f))
-
-            rng_ch = random.Random(shuffle_seed) if shuffle_seed is not None else random.Random()
-            if len(dep_airports) > 140 and dep_mode != "SPECIFIC":
-                dep_airports.sort(key=lambda x: (not x[1]["is_unvisited"], x[1]["category"] != "PAYWARE", x[0]))
-                dep_airports = dep_airports[:140]
-            if len(dest_airports) > 260 and not has_arr_icao:
-                dest_airports.sort(key=lambda x: (not x[1]["is_unvisited"], x[1]["category"] != "PAYWARE", x[0]))
-                dest_airports = dest_airports[:260]
-
-            _solar_alt_ch = {}
-
-            def _ch_sun_alt(lat_v: float, lon_v: float, ts_v: float) -> float:
-                k_s = (round(float(lat_v), 2), round(float(lon_v), 2), int(float(ts_v) // 300))
-                v_s = _solar_alt_ch.get(k_s)
-                if v_s is not None:
-                    return v_s
-                try:
-                    alt_d, _, _ = compute_solar_elevation_deg(lat_v, lon_v, ts_v)
-                except Exception:
-                    alt_d = 20.0
-                _solar_alt_ch[k_s] = alt_d
-                return alt_d
-
-            def _eval_charter_leg(o_ic: str, o_m: dict, o_rwy: int, d_ic: str, d_m: dict, d_rwy: int, ac_obj: dict):
-                if o_ic == d_ic:
-                    return None
-                dist_n = haversine_nm(o_m["lat"], o_m["lon"], d_m["lat"], d_m["lon"])
-                if dist_n < 15.0:
-                    return None
-                ac_min_rwy = int(ac_obj.get("min_runway_ft") or 3200)
-                ac_max_rng = int(ac_obj.get("max_range_nm") or 2000)
-                if min(o_rwy, d_rwy) < ac_min_rwy or dist_n > ac_max_rng:
-                    return None
-                dur_m, dur_s = compute_flight_duration(dist_n, ac_obj.get("cruise_kts", 440), dep_icao=o_ic, arr_icao=d_ic)
-                if (min_dur > 0 and dur_m < min_dur) or (max_dur < 99999 and dur_m > max_dur):
-                    return None
-                return {
-                    "dep_icao": o_ic,
-                    "arr_icao": d_ic,
-                    "distance_nm": int(round(dist_n)),
-                    "duration_min": dur_m,
-                    "duration_str": dur_s,
-                }
-
-            all_charter_hangar_acs = [
-                catalog_by_id[aid] for aid in all_hangar_ids
-                if aid in catalog_by_id and _is_private_charter_aircraft(catalog_by_id[aid])
-            ]
-            # Evaluate direct viable pairs for primary charter aircraft (and track viable counts per active bizjet)
-            dest_rwy_map = {ic: (m, r) for ic, m, r in dest_airports}
-            all_node_map = dict(dest_rwy_map)
-            for ic, m, r in dep_airports:
-                all_node_map.setdefault(ic, (m, r))
-
-            adj_ch: dict[str, list[dict]] = {}
-            compatible_icaos_ch: set[str] = set()
-            viable_pairs_ch: set[tuple[str, str]] = set()
-            viable_dests_ch: set[str] = set()
-            ac_viable_ch: dict[str, dict] = {}
-
-            for o_ic, o_m, o_rwy in dep_airports:
-                out_list = []
-                for d_ic, d_m, d_rwy in dest_airports:
-                    if o_ic == d_ic:
+                if cap_a >= 10 or len(rots_out) >= max_rots:
+                    break
+        elif target_n == 3:
+            cap_a = 0
+            for lg1 in out_a[:8]:
+                b_ic = lg1["arr_icao"]
+                out_b = _get_ch_out(b_ic)
+                for lg2 in out_b[:6]:
+                    c_ic = lg2["arr_icao"]
+                    if c_ic in (a_ic, b_ic):
                         continue
-                    if challenging_only and legs_count == 1:
-                        if not (challenging_airports.is_challenging_airport(o_ic) or challenging_airports.is_challenging_airport(d_ic)):
-                            continue
-                    if unvisited_only and legs_count == 1 and not (o_m["is_unvisited"] or d_m["is_unvisited"]):
+                    out_c = _get_ch_out(c_ic)
+                    if not out_c:
                         continue
-                    lg_eval = _eval_charter_leg(o_ic, o_m, o_rwy, d_ic, d_m, d_rwy, primary_charter_ac)
-                    if lg_eval:
-                        out_list.append(lg_eval)
-                        viable_pairs_ch.add((o_ic, d_ic))
-                        viable_dests_ch.add(d_ic)
-                        compatible_icaos_ch.add(o_ic)
-                        compatible_icaos_ch.add(d_ic)
-                    # Record per-aircraft viable counts for all active bizjet/GA aircraft
-                    for cand_ac in all_charter_hangar_acs:
-                        if cand_ac["id"] == primary_charter_ac["id"]:
-                            hit_c = lg_eval is not None
-                        else:
-                            hit_c = _eval_charter_leg(o_ic, o_m, o_rwy, d_ic, d_m, d_rwy, cand_ac) is not None
-                        if hit_c:
-                            st_c = ac_viable_ch.setdefault(cand_ac["id"], {"pairs": set(), "dests": set()})
-                            st_c["pairs"].add((o_ic, d_ic))
-                            st_c["dests"].add(d_ic)
-                if out_list:
-                    out_list.sort(
-                        key=lambda lg: (
-                            not all_node_map[lg["arr_icao"]][0]["is_unvisited"],
-                            all_node_map[lg["arr_icao"]][0]["category"] != "PAYWARE",
-                            abs(lg["distance_nm"] - min(650, int(primary_charter_ac.get("max_range_nm") or 2000) * 0.45)),
-                        )
-                    )
-                    adj_ch[o_ic] = out_list
-
-            # Helper to get outgoing charter legs from any intermediate stop during multi-leg chain building
-            def _get_ch_out(node_ic: str) -> list[dict]:
-                if node_ic in adj_ch:
-                    return adj_ch[node_ic]
-                if node_ic not in all_node_map:
-                    return []
-                o_m, o_rwy = all_node_map[node_ic]
-                outs = []
-                for d_ic, d_m, d_rwy in dest_airports:
-                    lg_e = _eval_charter_leg(node_ic, o_m, o_rwy, d_ic, d_m, d_rwy, primary_charter_ac)
-                    if lg_e:
-                        outs.append(lg_e)
-                outs.sort(
-                    key=lambda lg: (
-                        not all_node_map[lg["arr_icao"]][0]["is_unvisited"],
-                        all_node_map[lg["arr_icao"]][0]["category"] != "PAYWARE",
-                        lg["distance_nm"],
-                    )
-                )
-                adj_ch[node_ic] = outs
-                return outs
-
-            def _build_ch_rotations(target_n: int) -> list[list[dict]]:
-                rots_out = []
-                seen_sig = set()
-                max_rots = max(limit * 4, 240)
-                dep_keys = list(adj_ch.keys())
-                if surprise_me or shuffle_seed is not None:
-                    rng_ch.shuffle(dep_keys)
-                for a_ic in dep_keys:
-                    if len(rots_out) >= max_rots:
-                        break
-                    out_a = adj_ch.get(a_ic) or []
-                    if not out_a:
-                        continue
-                    if target_n == 1:
-                        for lg1 in out_a[:24]:
-                            sig = (lg1["dep_icao"], lg1["arr_icao"])
+                    lg_ca = next((x for x in out_c if x["arr_icao"] == a_ic), None)
+                    if lg_ca:
+                        sig = (a_ic, b_ic, c_ic, a_ic)
+                        if sig not in seen_sig:
+                            seen_sig.add(sig)
+                            rots_out.append([lg1, lg2, lg_ca])
+                            cap_a += 1
+                    else:
+                        for lg3 in out_c[:2]:
+                            d_ic = lg3["arr_icao"]
+                            if d_ic in (a_ic, b_ic, c_ic):
+                                continue
+                            sig = (a_ic, b_ic, c_ic, d_ic)
                             if sig not in seen_sig:
                                 seen_sig.add(sig)
-                                rots_out.append([lg1])
-                            if len(rots_out) >= max_rots:
+                                rots_out.append([lg1, lg2, lg3])
+                                cap_a += 1
                                 break
-                    elif target_n == 2:
-                        cap_a = 0
-                        for lg1 in out_a[:12]:
-                            b_ic = lg1["arr_icao"]
-                            out_b = _get_ch_out(b_ic)
-                            if not out_b:
-                                continue
-                            # 2A: Same-day return A -> B -> A
-                            lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
-                            if lg_ba:
-                                sig = (a_ic, b_ic, a_ic)
-                                if sig not in seen_sig:
-                                    seen_sig.add(sig)
-                                    rots_out.append([lg1, lg_ba])
-                                    cap_a += 1
-                            # 2B: Multi-stop tour A -> B -> C
-                            for lg2 in out_b[:4]:
-                                c_ic = lg2["arr_icao"]
-                                if c_ic in (a_ic, b_ic):
-                                    continue
-                                sig = (a_ic, b_ic, c_ic)
-                                if sig not in seen_sig:
-                                    seen_sig.add(sig)
-                                    rots_out.append([lg1, lg2])
-                                    cap_a += 1
-                                    break
-                            if cap_a >= 10 or len(rots_out) >= max_rots:
-                                break
-                    elif target_n == 3:
-                        cap_a = 0
-                        for lg1 in out_a[:8]:
-                            b_ic = lg1["arr_icao"]
-                            out_b = _get_ch_out(b_ic)
-                            for lg2 in out_b[:6]:
-                                c_ic = lg2["arr_icao"]
-                                if c_ic in (a_ic, b_ic):
-                                    continue
-                                out_c = _get_ch_out(c_ic)
-                                if not out_c:
-                                    continue
-                                lg_ca = next((x for x in out_c if x["arr_icao"] == a_ic), None)
-                                if lg_ca:
-                                    sig = (a_ic, b_ic, c_ic, a_ic)
-                                    if sig not in seen_sig:
-                                        seen_sig.add(sig)
-                                        rots_out.append([lg1, lg2, lg_ca])
-                                        cap_a += 1
-                                else:
-                                    for lg3 in out_c[:2]:
-                                        d_ic = lg3["arr_icao"]
-                                        if d_ic in (a_ic, b_ic, c_ic):
-                                            continue
-                                        sig = (a_ic, b_ic, c_ic, d_ic)
-                                        if sig not in seen_sig:
-                                            seen_sig.add(sig)
-                                            rots_out.append([lg1, lg2, lg3])
-                                            cap_a += 1
-                                            break
-                                if cap_a >= 8 or len(rots_out) >= max_rots:
-                                    break
-                            if cap_a >= 8 or len(rots_out) >= max_rots:
-                                break
-                    else:  # target_n == 4
-                        cap_a = 0
-                        for lg1 in out_a[:6]:
-                            b_ic = lg1["arr_icao"]
-                            out_b = _get_ch_out(b_ic)
-                            for lg2 in out_b[:5]:
-                                c_ic = lg2["arr_icao"]
-                                if c_ic in (a_ic, b_ic):
-                                    continue
-                                out_c = _get_ch_out(c_ic)
-                                for lg3 in out_c[:4]:
-                                    d_ic = lg3["arr_icao"]
-                                    if d_ic in (a_ic, b_ic, c_ic):
-                                        continue
-                                    out_d = _get_ch_out(d_ic)
-                                    if not out_d:
-                                        continue
-                                    lg_da = next((x for x in out_d if x["arr_icao"] == a_ic), None)
-                                    if lg_da:
-                                        sig = (a_ic, b_ic, c_ic, d_ic, a_ic)
-                                        if sig not in seen_sig:
-                                            seen_sig.add(sig)
-                                            rots_out.append([lg1, lg2, lg3, lg_da])
-                                            cap_a += 1
-                                    else:
-                                        for lg4 in out_d[:2]:
-                                            e_ic = lg4["arr_icao"]
-                                            if e_ic in (a_ic, b_ic, c_ic, d_ic):
-                                                continue
-                                            sig = (a_ic, b_ic, c_ic, d_ic, e_ic)
-                                            if sig not in seen_sig:
-                                                seen_sig.add(sig)
-                                                rots_out.append([lg1, lg2, lg3, lg4])
-                                                cap_a += 1
-                                                break
-                                    if cap_a >= 6 or len(rots_out) >= max_rots:
-                                        break
-                                if cap_a >= 6 or len(rots_out) >= max_rots:
-                                    break
-                            if cap_a >= 6 or len(rots_out) >= max_rots:
-                                break
-                return rots_out
-
-            requested_legs_ch = legs_count
-            actual_legs_ch = legs_count
-            legs_fb_ch = None
-            solar_fb_ch = False
-            ch_rotations_raw = []
-
-            for cand_n in range(legs_count, 0, -1):
-                built_ch = _build_ch_rotations(cand_n)
-                if not built_ch:
-                    continue
-                if solar_filter == "ANY":
-                    ch_rotations_raw = [(legs_r, 1.0) for legs_r in built_ch]
-                else:
-                    strict_c = []
-                    relaxed_c = []
-                    for legs_r in built_ch:
-                        cum_m = 0
-                        l_alts = []
-                        for lg in legs_r:
-                            dm = all_node_map[lg["dep_icao"]][0]
-                            am = all_node_map[lg["arr_icao"]][0]
-                            dm_dur = int(lg["duration_min"])
-                            d_ts = ref_dep_utc_ts + (cum_m * 60.0)
-                            a_ts = d_ts + (dm_dur * 60.0)
-                            l_alts.append((_ch_sun_alt(dm["lat"], dm["lon"], d_ts), _ch_sun_alt(am["lat"], am["lon"], a_ts)))
-                            cum_m += dm_dur + DEFAULT_TURNAROUND_BIZJET_MIN
-                        s_ok, r_ok, s_mult = evaluate_rotation_solar_match(l_alts, solar_filter)
-                        if s_ok:
-                            strict_c.append((legs_r, s_mult))
-                        elif r_ok:
-                            relaxed_c.append((legs_r, s_mult))
-                    if strict_c:
-                        ch_rotations_raw = strict_c
-                    elif relaxed_c:
-                        ch_rotations_raw = relaxed_c
-                        solar_fb_ch = True
-                if ch_rotations_raw:
-                    actual_legs_ch = cand_n
-                    if cand_n < requested_legs_ch:
-                        legs_fb_ch = f"Generated a {cand_n}-leg Private Charter rotation matching current filters."
+                    if cap_a >= 8 or len(rots_out) >= max_rots:
+                        break
+                if cap_a >= 8 or len(rots_out) >= max_rots:
                     break
+        else:  # target_n == 4
+            cap_a = 0
+            for lg1 in out_a[:6]:
+                b_ic = lg1["arr_icao"]
+                out_b = _get_ch_out(b_ic)
+                for lg2 in out_b[:5]:
+                    c_ic = lg2["arr_icao"]
+                    if c_ic in (a_ic, b_ic):
+                        continue
+                    out_c = _get_ch_out(c_ic)
+                    for lg3 in out_c[:4]:
+                        d_ic = lg3["arr_icao"]
+                        if d_ic in (a_ic, b_ic, c_ic):
+                            continue
+                        out_d = _get_ch_out(d_ic)
+                        if not out_d:
+                            continue
+                        lg_da = next((x for x in out_d if x["arr_icao"] == a_ic), None)
+                        if lg_da:
+                            sig = (a_ic, b_ic, c_ic, d_ic, a_ic)
+                            if sig not in seen_sig:
+                                seen_sig.add(sig)
+                                rots_out.append([lg1, lg2, lg3, lg_da])
+                                cap_a += 1
+                        else:
+                            for lg4 in out_d[:2]:
+                                e_ic = lg4["arr_icao"]
+                                if e_ic in (a_ic, b_ic, c_ic, d_ic):
+                                    continue
+                                sig = (a_ic, b_ic, c_ic, d_ic, e_ic)
+                                if sig not in seen_sig:
+                                    seen_sig.add(sig)
+                                    rots_out.append([lg1, lg2, lg3, lg4])
+                                    cap_a += 1
+                                    break
+                        if cap_a >= 6 or len(rots_out) >= max_rots:
+                            break
+                    if cap_a >= 6 or len(rots_out) >= max_rots:
+                        break
+                if cap_a >= 6 or len(rots_out) >= max_rots:
+                    break
+    return rots_out
 
-            scored_ch = []
-            for legs_r, s_mult in ch_rotations_raw:
-                if has_arr_icao and legs_r[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs_r):
+
+# ---------------------------------------------------------------------------
+# Steps of _search_private_charter_rotations (Smart Dispatch, private charter mode).
+# Extracted verbatim; tests/test_dispatch_search_golden.py covers it with the private_charter cases.
+# ---------------------------------------------------------------------------
+
+def _charter_candidate_airports(
+    _airport_matches_dep_scope,
+    _airport_matches_dest_scope,
+    allow_default_sceneries,
+    ap_geo,
+    arr_icao_filter,
+    charter_ac_list,
+    dep_icao_filter,
+    dep_mode,
+    has_arr_icao,
+    rwy_max,
+    scenery_lookup,
+    shuffle_seed,
+    visits_map,
+):
+    """Departure and destination airports a business jet / GA aircraft can use (installed sceneries, plus the default ones when allowed)."""
+    primary_charter_ac = charter_ac_list[0]
+    min_rwy_any = min(int(a.get("min_runway_ft") or 3200) for a in charter_ac_list)
+    max_rng_any = max(int(a.get("max_range_nm") or 2000) for a in charter_ac_list)
+
+    # Build eligible airport candidate set from installed sceneries (+ ap_geo when Default allowed)
+    cand_icaos_set = set(scenery_lookup.keys())
+    if dep_mode == "SPECIFIC" and dep_icao_filter and dep_icao_filter in ap_geo:
+        cand_icaos_set.add(dep_icao_filter)
+    if has_arr_icao and arr_icao_filter in ap_geo:
+        cand_icaos_set.add(arr_icao_filter)
+    if allow_default_sceneries:
+        anchor_geo = ap_geo.get(dep_icao_filter) if dep_mode == "SPECIFIC" else None
+        for ic_g, g_info in ap_geo.items():
+            if ic_g in cand_icaos_set or is_commercial_closed_airport(ic_g, ap_geo):
+                continue
+            rwy_g = int(rwy_max.get(ic_g, 0) or 0)
+            if rwy_g < min_rwy_any:
+                continue
+            if anchor_geo and anchor_geo.get("lat") is not None and g_info.get("lat") is not None:
+                if haversine_nm(anchor_geo["lat"], anchor_geo["lon"], g_info["lat"], g_info["lon"]) > max_rng_any:
                     continue
-                stops = [legs_r[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs_r]
-                u_stops = set(stops)
-                unv_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["is_unvisited"])
-                own_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["is_owned"])
-                pay_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["category"] == "PAYWARE")
-                if unvisited_only and unv_cnt == 0:
+            cand_icaos_set.add(ic_g)
+            if len(cand_icaos_set) >= 1800:
+                break
+
+    dep_airports = []
+    dest_airports = []
+    meta_by_ic = {}
+    # sorted(): a set's order changes between app launches, so the same shuffle seed gave different charters
+    for ic in sorted(cand_icaos_set):
+        if not ic or is_commercial_closed_airport(ic, ap_geo):
+            continue
+        g = ap_geo.get(ic)
+        if not g or g.get("lat") is None or g.get("lon") is None:
+            continue
+        ap_m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
+        meta_by_ic[ic] = ap_m
+        rwy_ft = int(rwy_max.get(ic, 0) or 0)
+        eff_rwy = rwy_ft if rwy_ft > 0 else (7500 if ap_m["is_owned"] else 0)
+        if eff_rwy < min_rwy_any:
+            continue
+        if _airport_matches_dep_scope(ap_m):
+            dep_airports.append((ic, ap_m, eff_rwy))
+        if _airport_matches_dest_scope(ap_m):
+            dest_airports.append((ic, ap_m, eff_rwy))
+
+    if has_arr_icao and arr_icao_filter in meta_by_ic and not any(x[0] == arr_icao_filter for x in dest_airports):
+        am_f = meta_by_ic[arr_icao_filter]
+        rf_f = int(rwy_max.get(arr_icao_filter, 0) or 0) or 7500
+        if rf_f >= min_rwy_any:
+            dest_airports.append((arr_icao_filter, am_f, rf_f))
+
+    rng_ch = random.Random(shuffle_seed) if shuffle_seed is not None else random.Random()
+    if len(dep_airports) > 140 and dep_mode != "SPECIFIC":
+        dep_airports.sort(key=lambda x: (not x[1]["is_unvisited"], x[1]["category"] != "PAYWARE", x[0]))
+        dep_airports = dep_airports[:140]
+    if len(dest_airports) > 260 and not has_arr_icao:
+        dest_airports.sort(key=lambda x: (not x[1]["is_unvisited"], x[1]["category"] != "PAYWARE", x[0]))
+        dest_airports = dest_airports[:260]
+    return dep_airports, dest_airports, primary_charter_ac, rng_ch
+
+
+def _charter_direct_pairs(
+    _eval_charter_leg,
+    all_hangar_ids,
+    catalog_by_id,
+    challenging_only,
+    dep_airports,
+    dest_airports,
+    legs_count,
+    primary_charter_ac,
+    unvisited_only,
+):
+    """Every direct charter leg for the primary aircraft, and how many legs each active business jet could fly."""
+    all_charter_hangar_acs = [
+        catalog_by_id[aid] for aid in all_hangar_ids
+        if aid in catalog_by_id and _is_private_charter_aircraft(catalog_by_id[aid])
+    ]
+    # Evaluate direct viable pairs for primary charter aircraft (and track viable counts per active bizjet)
+    dest_rwy_map = {ic: (m, r) for ic, m, r in dest_airports}
+    all_node_map = dict(dest_rwy_map)
+    for ic, m, r in dep_airports:
+        all_node_map.setdefault(ic, (m, r))
+
+    adj_ch: dict[str, list[dict]] = {}
+    compatible_icaos_ch: set[str] = set()
+    viable_pairs_ch: set[tuple[str, str]] = set()
+    viable_dests_ch: set[str] = set()
+    ac_viable_ch: dict[str, dict] = {}
+
+    for o_ic, o_m, o_rwy in dep_airports:
+        out_list = []
+        for d_ic, d_m, d_rwy in dest_airports:
+            if o_ic == d_ic:
+                continue
+            if challenging_only and legs_count == 1:
+                if not (challenging_airports.is_challenging_airport(o_ic) or challenging_airports.is_challenging_airport(d_ic)):
                     continue
-                if challenging_only and not any(
-                    challenging_airports.is_challenging_airport(lg["dep_icao"]) or challenging_airports.is_challenging_airport(lg["arr_icao"])
-                    for lg in legs_r
-                ):
-                    continue
-                sc = 50.0 + (own_cnt * 18.0) + (pay_cnt * 12.0)
-                if prioritize_unvisited:
-                    sc += unv_cnt * 28.0
-                if s_mult > 1.0:
-                    sc += 12.0
-                if surprise_me or shuffle_seed is not None:
-                    sc += rng_ch.uniform(0.0, 35.0)
-                scored_ch.append((sc, legs_r, stops, unv_cnt, own_cnt))
-
-            scored_ch.sort(key=lambda x: x[0], reverse=True)
-            pool_ch = scored_ch[:max(limit * 2, 90)]
-
-            need_net_wx = weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR")
-            wx_icaos_ch = []
-            for _, legs_r, _, _, _ in pool_ch:
-                for lg in legs_r:
-                    for ic_w in (lg["arr_icao"], lg["dep_icao"]):
-                        if ic_w not in wx_icaos_ch and len(wx_icaos_ch) < 90:
-                            wx_icaos_ch.append(ic_w)
-            wx_map_ch = get_cached_or_fetch_weather_batch(wx_icaos_ch[:90], force_refresh=False, network_fetch=need_net_wx)
-
-            user_sb_map = hangar_state.get("simbrief_airframes") or {}
-            saved_sb_list = hangar_state.get("saved_simbrief_airframes") or []
-            ch_results = []
-            turnaround_ch = get_default_turnaround_min(
-                icao_type=primary_charter_ac.get("icao_type", ""),
-                aircraft_name=primary_charter_ac.get("name", ""),
-                category=primary_charter_ac.get("category", ""),
-                family_group=primary_charter_ac.get("family_group", ""),
+            if unvisited_only and legs_count == 1 and not (o_m["is_unvisited"] or d_m["is_unvisited"]):
+                continue
+            lg_eval = _eval_charter_leg(o_ic, o_m, o_rwy, d_ic, d_m, d_rwy, primary_charter_ac)
+            if lg_eval:
+                out_list.append(lg_eval)
+                viable_pairs_ch.add((o_ic, d_ic))
+                viable_dests_ch.add(d_ic)
+                compatible_icaos_ch.add(o_ic)
+                compatible_icaos_ch.add(d_ic)
+            # Record per-aircraft viable counts for all active bizjet/GA aircraft
+            for cand_ac in all_charter_hangar_acs:
+                if cand_ac["id"] == primary_charter_ac["id"]:
+                    hit_c = lg_eval is not None
+                else:
+                    hit_c = _eval_charter_leg(o_ic, o_m, o_rwy, d_ic, d_m, d_rwy, cand_ac) is not None
+                if hit_c:
+                    st_c = ac_viable_ch.setdefault(cand_ac["id"], {"pairs": set(), "dests": set()})
+                    st_c["pairs"].add((o_ic, d_ic))
+                    st_c["dests"].add(d_ic)
+        if out_list:
+            out_list.sort(
+                key=lambda lg: (
+                    not all_node_map[lg["arr_icao"]][0]["is_unvisited"],
+                    all_node_map[lg["arr_icao"]][0]["category"] != "PAYWARE",
+                    abs(lg["distance_nm"] - min(650, int(primary_charter_ac.get("max_range_nm") or 2000) * 0.45)),
+                )
             )
+            adj_ch[o_ic] = out_list
+    return ac_viable_ch, adj_ch, all_node_map, compatible_icaos_ch, viable_dests_ch, viable_pairs_ch
 
-            for sc, legs_r, stops, unv_cnt, own_cnt in pool_ch:
-                route_key = f"PVT:{':'.join(stops)}"
-                default_reg = str(primary_charter_ac.get("default_registration") or primary_charter_ac.get("registration") or "").strip()
-                sb_match_ch = hangar_scanner.match_saved_simbrief_airframe(
-                    primary_charter_ac.get("icao_type", "E550"),
-                    default_reg,
-                    saved_sb_list,
-                    airline_icao="",
-                )
-                eff_reg = default_reg or (sb_match_ch.get("reg", "") if isinstance(sb_match_ch, dict) else "") or _generate_private_registration(
-                    stops[0], primary_charter_ac.get("icao_type", "E550"), route_key
-                )
-                basetype_ch, simbrief_type_ch = hangar_scanner.resolve_simbrief_airframe_spec(
-                    primary_charter_ac.get("id", ""),
-                    primary_charter_ac.get("icao_type", "E550"),
-                    "",
-                    "",
-                    user_sb_map,
-                    eff_reg,
-                    saved_sb_list,
-                    airline_icao="",
-                )
-                eff_selcal_ch = (sb_match_ch.get("selcal", "") if isinstance(sb_match_ch, dict) else "")
-                flt_num_ch = re.sub(r"[^A-Z0-9]", "", eff_reg.upper())[:7] or "PVT01"
-                callsign_ch = eff_reg.upper()
 
-                enr_legs = []
+def _charter_rotations_with_legs_fallback(
+    _build_ch_rotations,
+    _ch_sun_alt,
+    all_node_map,
+    legs_count,
+    ref_dep_utc_ts,
+    solar_filter,
+):
+    """Builds the charter rotations, stepping down from N legs to 1 when no N-leg chain exists."""
+    requested_legs_ch = legs_count
+    actual_legs_ch = legs_count
+    legs_fb_ch = None
+    solar_fb_ch = False
+    ch_rotations_raw = []
+
+    for cand_n in range(legs_count, 0, -1):
+        built_ch = _build_ch_rotations(cand_n)
+        if not built_ch:
+            continue
+        if solar_filter == "ANY":
+            ch_rotations_raw = [(legs_r, 1.0) for legs_r in built_ch]
+        else:
+            strict_c = []
+            relaxed_c = []
+            for legs_r in built_ch:
                 cum_m = 0
-                tot_dist = 0
-                tot_dur = 0
-                for idx_l, lg in enumerate(legs_r):
+                l_alts = []
+                for lg in legs_r:
                     dm = all_node_map[lg["dep_icao"]][0]
                     am = all_node_map[lg["arr_icao"]][0]
-                    dur_m = int(lg["duration_min"])
-                    dist_n = int(lg["distance_nm"])
-                    tot_dist += dist_n
-                    tot_dur += dur_m
-                    l_dep_ts = ref_dep_utc_ts + (cum_m * 60.0)
-                    dep_sol = compute_solar_arrival_status(lat=dm["lat"], lon=dm["lon"], duration_min=0, dep_utc_ts=l_dep_ts)
-                    arr_sol = compute_solar_arrival_status(lat=am["lat"], lon=am["lon"], duration_min=dur_m, dep_utc_ts=l_dep_ts)
-                    cum_m += dur_m + turnaround_ch
-                    enr_legs.append({
-                        "leg_number": idx_l + 1,
-                        "flight_number": flt_num_ch,
-                        "callsign": callsign_ch,
-                        "dep_icao": dm["icao"],
-                        "dep_name": dm["name"],
-                        "dep_city": dm["city"],
-                        "dep_country": dm["country"],
-                        "dep_region": _country_to_region_code(dm["country"]),
-                        "dep_lat": dm["lat"],
-                        "dep_lon": dm["lon"],
-                        "dep_category": dm["category"],
-                        "dep_is_owned": dm["is_owned"],
-                        "dep_vendor": dm["vendor"],
-                        "dep_is_unvisited": dm["is_unvisited"],
-                        "dep_visit_count": dm["visit_count"],
-                        "dep_challenging": challenging_airports.get_challenging_airport_info(dm["icao"]),
-                        "arr_icao": am["icao"],
-                        "arr_name": am["name"],
-                        "arr_city": am["city"],
-                        "arr_country": am["country"],
-                        "arr_region": _country_to_region_code(am["country"]),
-                        "arr_lat": am["lat"],
-                        "arr_lon": am["lon"],
-                        "arr_category": am["category"],
-                        "arr_is_owned": am["is_owned"],
-                        "arr_vendor": am["vendor"],
-                        "arr_is_unvisited": am["is_unvisited"],
-                        "arr_visit_count": am["visit_count"],
-                        "arr_challenging": challenging_airports.get_challenging_airport_info(am["icao"]),
-                        "distance_nm": dist_n,
-                        "duration_min": dur_m,
-                        "duration_str": lg["duration_str"],
-                        "turnaround_min": turnaround_ch if idx_l > 0 else 0,
-                        "dep_solar": dep_sol,
-                        "solar": arr_sol,
-                        "dep_weather": wx_map_ch.get(dm["icao"]),
-                        "weather": wx_map_ch.get(am["icao"]),
-                    })
+                    dm_dur = int(lg["duration_min"])
+                    d_ts = ref_dep_utc_ts + (cum_m * 60.0)
+                    a_ts = d_ts + (dm_dur * 60.0)
+                    l_alts.append((_ch_sun_alt(dm["lat"], dm["lon"], d_ts), _ch_sun_alt(am["lat"], am["lon"], a_ts)))
+                    cum_m += dm_dur + DEFAULT_TURNAROUND_BIZJET_MIN
+                s_ok, r_ok, s_mult = evaluate_rotation_solar_match(l_alts, solar_filter)
+                if s_ok:
+                    strict_c.append((legs_r, s_mult))
+                elif r_ok:
+                    relaxed_c.append((legs_r, s_mult))
+            if strict_c:
+                ch_rotations_raw = strict_c
+            elif relaxed_c:
+                ch_rotations_raw = relaxed_c
+                solar_fb_ch = True
+        if ch_rotations_raw:
+            actual_legs_ch = cand_n
+            if cand_n < requested_legs_ch:
+                legs_fb_ch = f"Generated a {cand_n}-leg Private Charter rotation matching current filters."
+            break
+    return actual_legs_ch, ch_rotations_raw, legs_fb_ch, requested_legs_ch, solar_fb_ch
 
-                if weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR"):
-                    if not any(el.get("weather") and weather_filter in (el["weather"].get("weather_tags") or []) for el in enr_legs):
-                        continue
 
-                tot_h = tot_dur // 60
-                tot_m = tot_dur % 60
-                first_l = enr_legs[0]
-                last_l = enr_legs[-1]
-                ch_results.append({
-                    "score": round(sc, 1),
-                    "airline_name": "Private Charter",
-                    "airline_icao": "PVT",
-                    "airline_iata": "",
-                    "is_private_charter": True,
-                    "flight_number": first_l["flight_number"],
-                    "callsign": first_l["callsign"],
-                    "livery_owned": False,
-                    "aircraft_livery_owned": False,
-                    "has_installed_livery": False,
-                    "livery_key": "",
-                    "livery_title": f"{primary_charter_ac.get('name', 'Business Jet')} (Private)",
-                    "livery_registration": eff_reg,
-                    "livery_selcal": eff_selcal_ch,
-                    "livery_engine_variant": "",
-                    "livery_wingtip_variant": "",
-                    "aircraft_id": primary_charter_ac.get("id"),
-                    "aircraft_name": primary_charter_ac.get("name"),
-                    "icao_type": primary_charter_ac.get("icao_type"),
-                    "basetype": basetype_ch,
-                    "simbrief_type": simbrief_type_ch,
-                    "simbrief_saved_match": sb_match_ch,
-                    "equipment_icaos": [primary_charter_ac.get("icao_type", "E550")],
-                    "scheduled_fleet_icaos": [primary_charter_ac.get("icao_type", "E550")],
-                    "is_scheduled_aircraft": True,
-                    "is_favorite_aircraft": bool(primary_charter_ac.get("is_favorite")),
-                    "is_installed_aircraft": True,
-                    "legs_count": len(enr_legs),
-                    "stops_icaos": stops,
-                    "route_chain_str": " → ".join(stops),
-                    "dep_icao": first_l["dep_icao"],
-                    "dep_name": first_l["dep_name"],
-                    "dep_city": first_l["dep_city"],
-                    "dep_country": first_l["dep_country"],
-                    "dep_region": first_l["dep_region"],
-                    "dep_category": first_l["dep_category"],
-                    "dep_is_unvisited": first_l["dep_is_unvisited"],
-                    "arr_icao": first_l["arr_icao"],
-                    "arr_name": first_l["arr_name"],
-                    "arr_city": first_l["arr_city"],
-                    "arr_country": first_l["arr_country"],
-                    "arr_region": first_l["arr_region"],
-                    "arr_category": first_l["arr_category"],
-                    "arr_is_unvisited": first_l["arr_is_unvisited"],
-                    "final_arr_icao": last_l["arr_icao"],
-                    "total_distance_nm": tot_dist,
-                    "total_duration_min": tot_dur,
-                    "total_duration_str": f"{tot_h}h{tot_m:02d}",
-                    "turnaround_min": turnaround_ch,
-                    "unvisited_count": unv_cnt,
-                    "owned_scenery_count": own_cnt,
-                    "primary_dep_weather": first_l["dep_weather"],
-                    "primary_weather": first_l["weather"],
-                    "primary_dep_solar": first_l["dep_solar"],
-                    "primary_solar": first_l["solar"],
-                    "has_challenging_airport": any(bool(el.get("arr_challenging") or el.get("dep_challenging")) for el in enr_legs),
-                    "legs": enr_legs,
-                })
-                if len(ch_results) >= limit:
-                    break
+def _charter_score_pool(
+    all_node_map,
+    arr_icao_filter,
+    ch_rotations_raw,
+    challenging_only,
+    has_arr_icao,
+    limit,
+    prioritize_unvisited,
+    rng_ch,
+    shuffle_seed,
+    surprise_me,
+    unvisited_only,
+    weather_filter,
+):
+    """Scores the charter rotations, keeps the best ones and fetches their weather."""
+    scored_ch = []
+    for legs_r, s_mult in ch_rotations_raw:
+        if has_arr_icao and legs_r[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs_r):
+            continue
+        stops = [legs_r[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs_r]
+        u_stops = set(stops)
+        unv_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["is_unvisited"])
+        own_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["is_owned"])
+        pay_cnt = sum(1 for ic in u_stops if all_node_map[ic][0]["category"] == "PAYWARE")
+        if unvisited_only and unv_cnt == 0:
+            continue
+        if challenging_only and not any(
+            challenging_airports.is_challenging_airport(lg["dep_icao"]) or challenging_airports.is_challenging_airport(lg["arr_icao"])
+            for lg in legs_r
+        ):
+            continue
+        sc = 50.0 + (own_cnt * 18.0) + (pay_cnt * 12.0)
+        if prioritize_unvisited:
+            sc += unv_cnt * 28.0
+        if s_mult > 1.0:
+            sc += 12.0
+        if surprise_me or shuffle_seed is not None:
+            sc += rng_ch.uniform(0.0, 35.0)
+        scored_ch.append((sc, legs_r, stops, unv_cnt, own_cnt))
 
-            surprise_pick_ch = None
-            if surprise_me and ch_results:
-                surprise_pick_ch = ch_results[0]
-                if filters.get("record_session", True) is not False:
-                    record_surprise_session_pick(surprise_pick_ch)
+    scored_ch.sort(key=lambda x: x[0], reverse=True)
+    pool_ch = scored_ch[:max(limit * 2, 90)]
 
-            avail_ac_ch = {
-                aid: {
-                    "viable_route_count": len(st["pairs"]),
-                    "viable_destinations_count": len(st["dests"]),
-                }
-                for aid, st in ac_viable_ch.items()
-                if st["pairs"]
-            }
-            # Keep active commercial airliners selectable in the dropdown so users can switch back anytime
-            _dep_has_comm = bool(dep_mode != "SPECIFIC" or (dep_icao_filter and routes_db.get(dep_icao_filter)))
-            if _dep_has_comm:
-                _dep_rwy_comm = int(rwy_max.get(dep_icao_filter, 0) or 0) or 8000 if dep_mode == "SPECIFIC" else 12000
-                for _aid_c in all_hangar_ids:
-                    if _aid_c in avail_ac_ch:
-                        continue
-                    _ac_c = catalog_by_id.get(_aid_c)
-                    if _ac_c and not _is_private_charter_aircraft(_ac_c) and _dep_rwy_comm >= int(_ac_c.get("min_runway_ft") or 4500):
-                        avail_ac_ch[_aid_c] = {"viable_route_count": 1, "viable_destinations_count": 1}
-            avail_al_ch = []
-            if viable_pairs_ch:
-                al_ch_entry = {
-                    "airline_name": "Private Charter",
-                    "airline_icao": "PVT",
-                    "airline_iata": "",
-                    "is_private_charter": True,
-                    "livery_owned": False,
-                    "aircraft_livery_owned": False,
-                    "route_count": len(viable_pairs_ch),
-                    "hangar_route_count": len(viable_pairs_ch),
-                    "viable_route_count": len(viable_pairs_ch),
-                    "viable_destinations_count": len(viable_dests_ch),
-                    "livery_aircraft_ids": [],
-                    "compatible_aircraft_ids": [a["id"] for a in charter_ac_list],
-                    "compatible_hangar_icaos": list(dict.fromkeys(a.get("icao_type") for a in charter_ac_list if a.get("icao_type")))[:4],
-                    "scheduled_fleet_icaos": list(dict.fromkeys(a.get("icao_type") for a in charter_ac_list if a.get("icao_type")))[:4],
-                }
-                if dep_mode == "SPECIFIC":
-                    al_ch_entry["viable_dest_icaos"] = sorted(viable_dests_ch)
-                avail_al_ch.append(al_ch_entry)
+    need_net_wx = weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR")
+    wx_icaos_ch = []
+    for _, legs_r, _, _, _ in pool_ch:
+        for lg in legs_r:
+            for ic_w in (lg["arr_icao"], lg["dep_icao"]):
+                if ic_w not in wx_icaos_ch and len(wx_icaos_ch) < 90:
+                    wx_icaos_ch.append(ic_w)
+    wx_map_ch = get_cached_or_fetch_weather_batch(wx_icaos_ch[:90], force_refresh=False, network_fetch=need_net_wx)
+    return pool_ch, scored_ch, wx_map_ch
 
-            elapsed_ms_ch = int(round((time.time() - t0) * 1000))
-            return {
-                "status": "ok",
-                "results": ch_results,
-                "surprise_pick": surprise_pick_ch,
-                "surprise_meta": {"mode": "private_charter", "candidate_pool_size": len(scored_ch)} if surprise_me else None,
-                "requested_legs_count": requested_legs_ch,
-                "actual_legs_count": actual_legs_ch,
-                "legs_fallback_notice": legs_fb_ch,
-                "solar_filter": solar_filter,
-                "solar_fallback_used": solar_fb_ch,
-                "reference_clock": ref_clock_meta,
-                "compatible_icaos": sorted(compatible_icaos_ch),
-                "available_airlines": avail_al_ch,
-                "hub_airlines": avail_al_ch if dep_mode == "SPECIFIC" else [],
-                "available_aircraft": avail_ac_ch,
-                "total_matched": len(ch_results),
-                "total_candidates_scanned": len(ch_rotations_raw),
-                "elapsed_ms": elapsed_ms_ch,
-                "fallback_notice": fallback_notice,
-                "is_private_charter_mode": True,
-            }
 
-    # Precompute covered ICAO sets per Hangar aircraft & memoize stage schedule lookups (saves ~150 ms)
-    covered_icaos_by_ac = {ac_id: get_aircraft_covered_icaos(ac) for ac_id, ac in catalog_by_id.items()}
-    _stage_sched_cache = {}
-    _eval_leg_memo = {}
+def _charter_build_result_cards(
+    all_node_map,
+    hangar_state,
+    limit,
+    pool_ch,
+    primary_charter_ac,
+    ref_dep_utc_ts,
+    weather_filter,
+    wx_map_ch,
+):
+    """The charter result cards (legs, aircraft, SimBrief airframe, weather), up to the limit."""
+    user_sb_map = hangar_state.get("simbrief_airframes") or {}
+    saved_sb_list = hangar_state.get("saved_simbrief_airframes") or []
+    ch_results = []
+    turnaround_ch = get_default_turnaround_min(
+        icao_type=primary_charter_ac.get("icao_type", ""),
+        aircraft_name=primary_charter_ac.get("name", ""),
+        category=primary_charter_ac.get("category", ""),
+        family_group=primary_charter_ac.get("family_group", ""),
+    )
 
-    # Build fast leg evaluation helper
-    def _eval_single_leg(orig_ic, dest_ic, al_info, candidate_pool_ids=None):
-        use_memo = (candidate_pool_ids is None)
-        if use_memo:
-            m_key = (al_info["airline_name"], orig_ic, dest_ic)
-            if m_key in _eval_leg_memo:
-                return _eval_leg_memo[m_key]
+    for sc, legs_r, stops, unv_cnt, own_cnt in pool_ch:
+        route_key = f"PVT:{':'.join(stops)}"
+        default_reg = str(primary_charter_ac.get("default_registration") or primary_charter_ac.get("registration") or "").strip()
+        sb_match_ch = hangar_scanner.match_saved_simbrief_airframe(
+            primary_charter_ac.get("icao_type", "E550"),
+            default_reg,
+            saved_sb_list,
+            airline_icao="",
+        )
+        eff_reg = default_reg or (sb_match_ch.get("reg", "") if isinstance(sb_match_ch, dict) else "") or _generate_private_registration(
+            stops[0], primary_charter_ac.get("icao_type", "E550"), route_key
+        )
+        basetype_ch, simbrief_type_ch = hangar_scanner.resolve_simbrief_airframe_spec(
+            primary_charter_ac.get("id", ""),
+            primary_charter_ac.get("icao_type", "E550"),
+            "",
+            "",
+            user_sb_map,
+            eff_reg,
+            saved_sb_list,
+            airline_icao="",
+        )
+        eff_selcal_ch = (sb_match_ch.get("selcal", "") if isinstance(sb_match_ch, dict) else "")
+        flt_num_ch = re.sub(r"[^A-Z0-9]", "", eff_reg.upper())[:7] or "PVT01"
+        callsign_ch = eff_reg.upper()
 
-        o_geo = ap_geo.get(orig_ic)
-        d_geo = ap_geo.get(dest_ic)
-        if not o_geo or not d_geo:
-            if use_memo:
-                _eval_leg_memo[m_key] = None
-            return None
-        dist_nm = haversine_nm(o_geo["lat"], o_geo["lon"], d_geo["lat"], d_geo["lon"])
-        if dist_nm < 15.0:
-            if use_memo:
-                _eval_leg_memo[m_key] = None
-            return None
-
-        # Quick duration pre-check using typical cruise bounds before full aircraft matching
-        if min_dur > 0 or max_dur < 99999:
-            approx_dur = int(round((dist_nm / 390.0) * 60.0 + 22.0))
-            if (min_dur > 0 and approx_dur < (min_dur - 25)) or (max_dur < 99999 and approx_dur > (max_dur + 45)):
-                if use_memo:
-                    _eval_leg_memo[m_key] = None
-                return None
-
-        base_fleet = al_info["base_fleet"]
-        if not base_fleet:
-            if dist_nm < 300:
-                allowed_fams = ["A320_FAM", "B737_FAM", "A220_FAM", "ERJ_FAM", "ATR_FAM", "CRJ_FAM"]
-            elif dist_nm < 1600:
-                allowed_fams = ["A320_FAM", "B737_FAM", "A220_FAM", "ERJ_FAM"]
-            elif dist_nm < 3200:
-                allowed_fams = ["A320_FAM", "B737_FAM", "A330_FAM", "B787_FAM", "A350_FAM", "B777_FAM"]
-            else:
-                allowed_fams = ["A350_FAM", "B777_FAM", "B787_FAM", "A330_FAM", "A380_FAM", "B747_FAM"]
-        else:
-            allowed_fams = base_fleet
-
-        comp_fams = []
-        for fam in allowed_fams:
-            min_d, max_d = FAMILY_STAGE_LIMITS_NM.get(fam, (20, 8500))
-            if len(allowed_fams) <= 2:
-                min_d = min(min_d, 40)
-            if min_d <= dist_nm <= max_d:
-                comp_fams.append(fam)
-        if not comp_fams:
-            for fam in allowed_fams:
-                _, max_d = FAMILY_STAGE_LIMITS_NM.get(fam, (20, 8500))
-                if dist_nm <= max_d:
-                    comp_fams.append(fam)
-            if not comp_fams:
-                comp_fams = list(allowed_fams[:2])
-
-        o_rwy = rwy_max.get(orig_ic, 8000)
-        d_rwy = rwy_max.get(dest_ic, 8000)
-        lim_rwy = min(o_rwy, d_rwy)
-        liv_ac_ids = al_info["user_livery_aircraft_ids"]
-        ac_pool = candidate_pool_ids if candidate_pool_ids is not None else target_ac_ids
-
-        al_ic_code = al_info.get("airline_icao") or ""
-        dist_bucket = 0 if dist_nm < 400 else (1 if dist_nm < 1400 else (2 if dist_nm < 2800 else 3))
-        sched_key = (al_ic_code, tuple(comp_fams), dist_bucket)
-        sched_cached = _stage_sched_cache.get(sched_key)
-        if sched_cached is None:
-            exact_stage_icaos, is_curated_al = resolve_stage_scheduled_icaos(al_ic_code, comp_fams, dist_nm)
-            exact_stage_set = set(exact_stage_icaos)
-            subst_icaos_ordered = build_ordered_variant_subst_icaos(exact_stage_icaos) if is_curated_al else []
-            subst_rank_map = {ic: idx for idx, ic in enumerate(subst_icaos_ordered)}
-            sched_cached = (exact_stage_icaos, is_curated_al, exact_stage_set, subst_rank_map)
-            _stage_sched_cache[sched_key] = sched_cached
-        else:
-            exact_stage_icaos, is_curated_al, exact_stage_set, subst_rank_map = sched_cached
-
-        exact_candidates = []
-        subst_candidates = []
-
-        for ac_id in ac_pool:
-            ac = catalog_by_id.get(ac_id)
-            if not ac:
-                continue
-            fam = ac.get("family_group", "")
-            cov = covered_icaos_by_ac.get(ac_id) or set()
-            is_exact_match = False
-            subst_rk = 999
-
-            if is_curated_al:
-                if cov & exact_stage_set:
-                    is_exact_match = True
-                elif ac_id not in NON_AIRLINE_SPECIAL_AIRCRAFT_IDS:
-                    sub_hits = [subst_rank_map[ic] for ic in cov if ic in subst_rank_map]
-                    if sub_hits:
-                        subst_rk = min(sub_hits)
-                    else:
-                        continue
-                else:
-                    continue
-            else:
-                if ac_id in NON_AIRLINE_SPECIAL_AIRCRAFT_IDS:
-                    continue
-                if fam not in comp_fams:
-                    continue
-                is_exact_match = True
-
-            if lim_rwy < int(ac.get("min_runway_ft") or 4500):
-                continue
-            if dist_nm > int(ac.get("max_range_nm") or 3500):
-                continue
-            has_liv = ac_id in liv_ac_ids
-            if require_installed_livery and not has_liv:
-                continue
-            dur_m, dur_s = compute_flight_duration(
-                dist_nm, ac.get("cruise_kts", 455), dep_icao=orig_ic, arr_icao=dest_ic
-            )
-            if (min_dur > 0 and dur_m < min_dur) or (max_dur < 99999 and dur_m > max_dur):
-                continue
-            is_fav = ac_id in fav_ids
-            is_inst = ac_id in inst_ids
-            entry = {
-                "id": ac_id,
-                "name": ac.get("name"),
-                "icao_type": ac.get("icao_type"),
-                "family_group": fam,
-                "cruise_kts": ac.get("cruise_kts", 455),
-                "is_favorite": is_fav,
-                "is_installed": is_inst,
-                "has_matching_livery": has_liv,
-                "is_scheduled_match": is_exact_match,
-                "_subst_rank": subst_rk,
+        enr_legs = []
+        cum_m = 0
+        tot_dist = 0
+        tot_dur = 0
+        for idx_l, lg in enumerate(legs_r):
+            dm = all_node_map[lg["dep_icao"]][0]
+            am = all_node_map[lg["arr_icao"]][0]
+            dur_m = int(lg["duration_min"])
+            dist_n = int(lg["distance_nm"])
+            tot_dist += dist_n
+            tot_dur += dur_m
+            l_dep_ts = ref_dep_utc_ts + (cum_m * 60.0)
+            dep_sol = compute_solar_arrival_status(lat=dm["lat"], lon=dm["lon"], duration_min=0, dep_utc_ts=l_dep_ts)
+            arr_sol = compute_solar_arrival_status(lat=am["lat"], lon=am["lon"], duration_min=dur_m, dep_utc_ts=l_dep_ts)
+            cum_m += dur_m + turnaround_ch
+            enr_legs.append({
+                "leg_number": idx_l + 1,
+                "flight_number": flt_num_ch,
+                "callsign": callsign_ch,
+                "dep_icao": dm["icao"],
+                "dep_name": dm["name"],
+                "dep_city": dm["city"],
+                "dep_country": dm["country"],
+                "dep_region": _country_to_region_code(dm["country"]),
+                "dep_lat": dm["lat"],
+                "dep_lon": dm["lon"],
+                "dep_category": dm["category"],
+                "dep_is_owned": dm["is_owned"],
+                "dep_vendor": dm["vendor"],
+                "dep_is_unvisited": dm["is_unvisited"],
+                "dep_visit_count": dm["visit_count"],
+                "dep_challenging": challenging_airports.get_challenging_airport_info(dm["icao"]),
+                "arr_icao": am["icao"],
+                "arr_name": am["name"],
+                "arr_city": am["city"],
+                "arr_country": am["country"],
+                "arr_region": _country_to_region_code(am["country"]),
+                "arr_lat": am["lat"],
+                "arr_lon": am["lon"],
+                "arr_category": am["category"],
+                "arr_is_owned": am["is_owned"],
+                "arr_vendor": am["vendor"],
+                "arr_is_unvisited": am["is_unvisited"],
+                "arr_visit_count": am["visit_count"],
+                "arr_challenging": challenging_airports.get_challenging_airport_info(am["icao"]),
+                "distance_nm": dist_n,
                 "duration_min": dur_m,
-                "duration_str": dur_s,
-            }
-            if is_exact_match:
-                exact_candidates.append(entry)
-            else:
-                subst_candidates.append(entry)
+                "duration_str": lg["duration_str"],
+                "turnaround_min": turnaround_ch if idx_l > 0 else 0,
+                "dep_solar": dep_sol,
+                "solar": arr_sol,
+                "dep_weather": wx_map_ch.get(dm["icao"]),
+                "weather": wx_map_ch.get(am["icao"]),
+            })
 
-        if exact_candidates:
-            # If exact scheduled candidates lack a livery while a close active substitution HAS a real livery,
-            # include the livery-bearing substitution so real-livery flights (e.g. Fenix A321 AJet TC-GPD) are never discarded!
-            exact_has_liv = any(c["has_matching_livery"] for c in exact_candidates)
-            subst_with_liv = [c for c in subst_candidates if c["has_matching_livery"]]
-            candidate_aircraft = (exact_candidates + subst_with_liv) if (not exact_has_liv and subst_with_liv) else exact_candidates
-            candidate_aircraft.sort(
-                key=lambda x: (
-                    not (x["is_favorite"] and x["has_matching_livery"]),
-                    not x["has_matching_livery"],
-                    not x["is_scheduled_match"],
-                    not x["is_favorite"],
-                    not x["is_installed"],
-                    str(x.get("name") or ""),
-                )
-            )
-        elif subst_candidates:
-            candidate_aircraft = subst_candidates
-            candidate_aircraft.sort(
-                key=lambda x: (
-                    not x["has_matching_livery"],
-                    x["_subst_rank"],
-                    not x["is_favorite"],
-                    not x["is_installed"],
-                    str(x.get("name") or ""),
-                )
-            )
-        else:
-            if use_memo:
-                _eval_leg_memo[m_key] = None
-            return None
+        if weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR"):
+            if not any(el.get("weather") and weather_filter in (el["weather"].get("weather_tags") or []) for el in enr_legs):
+                continue
 
-        best_ac = candidate_aircraft[0]
-        if exact_stage_icaos:
-            equip_icaos = list(exact_stage_icaos[:5])
-        else:
-            equip_icaos = []
-            for ca in candidate_aircraft:
-                ic_t = ca.get("icao_type")
-                if ic_t and ic_t not in equip_icaos:
-                    equip_icaos.append(ic_t)
+        tot_h = tot_dur // 60
+        tot_m = tot_dur % 60
+        first_l = enr_legs[0]
+        last_l = enr_legs[-1]
+        ch_results.append({
+            "score": round(sc, 1),
+            "airline_name": "Private Charter",
+            "airline_icao": "PVT",
+            "airline_iata": "",
+            "is_private_charter": True,
+            "flight_number": first_l["flight_number"],
+            "callsign": first_l["callsign"],
+            "livery_owned": False,
+            "aircraft_livery_owned": False,
+            "has_installed_livery": False,
+            "livery_key": "",
+            "livery_title": f"{primary_charter_ac.get('name', 'Business Jet')} (Private)",
+            "livery_registration": eff_reg,
+            "livery_selcal": eff_selcal_ch,
+            "livery_engine_variant": "",
+            "livery_wingtip_variant": "",
+            "aircraft_id": primary_charter_ac.get("id"),
+            "aircraft_name": primary_charter_ac.get("name"),
+            "icao_type": primary_charter_ac.get("icao_type"),
+            "basetype": basetype_ch,
+            "simbrief_type": simbrief_type_ch,
+            "simbrief_saved_match": sb_match_ch,
+            "equipment_icaos": [primary_charter_ac.get("icao_type", "E550")],
+            "scheduled_fleet_icaos": [primary_charter_ac.get("icao_type", "E550")],
+            "is_scheduled_aircraft": True,
+            "is_favorite_aircraft": bool(primary_charter_ac.get("is_favorite")),
+            "is_installed_aircraft": True,
+            "legs_count": len(enr_legs),
+            "stops_icaos": stops,
+            "route_chain_str": " → ".join(stops),
+            "dep_icao": first_l["dep_icao"],
+            "dep_name": first_l["dep_name"],
+            "dep_city": first_l["dep_city"],
+            "dep_country": first_l["dep_country"],
+            "dep_region": first_l["dep_region"],
+            "dep_category": first_l["dep_category"],
+            "dep_is_unvisited": first_l["dep_is_unvisited"],
+            "arr_icao": first_l["arr_icao"],
+            "arr_name": first_l["arr_name"],
+            "arr_city": first_l["arr_city"],
+            "arr_country": first_l["arr_country"],
+            "arr_region": first_l["arr_region"],
+            "arr_category": first_l["arr_category"],
+            "arr_is_unvisited": first_l["arr_is_unvisited"],
+            "final_arr_icao": last_l["arr_icao"],
+            "total_distance_nm": tot_dist,
+            "total_duration_min": tot_dur,
+            "total_duration_str": f"{tot_h}h{tot_m:02d}",
+            "turnaround_min": turnaround_ch,
+            "unvisited_count": unv_cnt,
+            "owned_scenery_count": own_cnt,
+            "primary_dep_weather": first_l["dep_weather"],
+            "primary_weather": first_l["weather"],
+            "primary_dep_solar": first_l["dep_solar"],
+            "primary_solar": first_l["solar"],
+            "has_challenging_airport": any(bool(el.get("arr_challenging") or el.get("dep_challenging")) for el in enr_legs),
+            "legs": enr_legs,
+        })
+        if len(ch_results) >= limit:
+            break
+    return ch_results
 
-        res_leg = {
-            "dep_icao": orig_ic,
-            "arr_icao": dest_ic,
-            "distance_nm": int(round(dist_nm)),
-            "duration_min": best_ac["duration_min"],
-            "duration_str": best_ac["duration_str"],
-            "primary_aircraft": best_ac,
-            "candidate_aircraft": candidate_aircraft,
-            "compatible_ac_ids": {ca["id"] for ca in candidate_aircraft},
-            "exact_compatible_ac_ids": {ca["id"] for ca in exact_candidates},
-            "scheduled_fleet_icaos": exact_stage_icaos,
-            "equipment_icaos": equip_icaos[:5],
+
+def _charter_filter_facets(
+    ac_viable_ch,
+    all_hangar_ids,
+    catalog_by_id,
+    ch_results,
+    charter_ac_list,
+    dep_icao_filter,
+    dep_mode,
+    filters,
+    routes_db,
+    rwy_max,
+    surprise_me,
+    viable_dests_ch,
+    viable_pairs_ch,
+):
+    """Surprise pick and the aircraft / Private Charter entries offered in the filters."""
+    surprise_pick_ch = None
+    if surprise_me and ch_results:
+        surprise_pick_ch = ch_results[0]
+        if filters.get("record_session", True) is not False:
+            record_surprise_session_pick(surprise_pick_ch)
+
+    avail_ac_ch = {
+        aid: {
+            "viable_route_count": len(st["pairs"]),
+            "viable_destinations_count": len(st["dests"]),
         }
-        if use_memo:
-            _eval_leg_memo[m_key] = res_leg
-        return res_leg
+        for aid, st in ac_viable_ch.items()
+        if st["pairs"]
+    }
+    # Keep active commercial airliners selectable in the dropdown so users can switch back anytime
+    _dep_has_comm = bool(dep_mode != "SPECIFIC" or (dep_icao_filter and routes_db.get(dep_icao_filter)))
+    if _dep_has_comm:
+        _dep_rwy_comm = int(rwy_max.get(dep_icao_filter, 0) or 0) or 8000 if dep_mode == "SPECIFIC" else 12000
+        for _aid_c in all_hangar_ids:
+            if _aid_c in avail_ac_ch:
+                continue
+            _ac_c = catalog_by_id.get(_aid_c)
+            if _ac_c and not _is_private_charter_aircraft(_ac_c) and _dep_rwy_comm >= int(_ac_c.get("min_runway_ft") or 4500):
+                avail_ac_ch[_aid_c] = {"viable_route_count": 1, "viable_destinations_count": 1}
+    avail_al_ch = []
+    if viable_pairs_ch:
+        al_ch_entry = {
+            "airline_name": "Private Charter",
+            "airline_icao": "PVT",
+            "airline_iata": "",
+            "is_private_charter": True,
+            "livery_owned": False,
+            "aircraft_livery_owned": False,
+            "route_count": len(viable_pairs_ch),
+            "hangar_route_count": len(viable_pairs_ch),
+            "viable_route_count": len(viable_pairs_ch),
+            "viable_destinations_count": len(viable_dests_ch),
+            "livery_aircraft_ids": [],
+            "compatible_aircraft_ids": [a["id"] for a in charter_ac_list],
+            "compatible_hangar_icaos": list(dict.fromkeys(a.get("icao_type") for a in charter_ac_list if a.get("icao_type")))[:4],
+            "scheduled_fleet_icaos": list(dict.fromkeys(a.get("icao_type") for a in charter_ac_list if a.get("icao_type")))[:4],
+        }
+        if dep_mode == "SPECIFIC":
+            al_ch_entry["viable_dest_icaos"] = sorted(viable_dests_ch)
+        avail_al_ch.append(al_ch_entry)
+    return avail_ac_ch, avail_al_ch, surprise_pick_ch
 
-    # Step 1: Collect strictly viable Leg-1 edges + Unified Airline & Aircraft Viability Stats
-    # (Strict intersection: Scenery Tier Eligibility × Enabled My Hangar × Active Filters — zero DEFAULT leaks!)
-    _solar_alt_cache = {}
 
-    def _get_cached_sun_alt(lat_v: float, lon_v: float, ts_v: float) -> float:
-        key = (round(float(lat_v), 2), round(float(lon_v), 2), int(float(ts_v) // 300))
-        cached = _solar_alt_cache.get(key)
-        if cached is not None:
-            return cached
-        try:
-            alt_deg, _, _ = compute_solar_elevation_deg(lat_v, lon_v, ts_v)
-        except Exception:
-            alt_deg = 20.0
-        _solar_alt_cache[key] = alt_deg
-        return alt_deg
+def _search_private_charter_rotations(
+    _airport_matches_dep_scope,
+    _airport_matches_dest_scope,
+    _private_charter_target_ids,
+    all_hangar_ids,
+    allow_default_sceneries,
+    ap_geo,
+    arr_icao_filter,
+    catalog_by_id,
+    challenging_only,
+    dep_icao_filter,
+    dep_mode,
+    fallback_notice,
+    filters,
+    hangar_state,
+    has_arr_icao,
+    legs_count,
+    limit,
+    max_dur,
+    min_dur,
+    prioritize_unvisited,
+    ref_clock_meta,
+    ref_dep_utc_ts,
+    routes_db,
+    rwy_max,
+    scenery_lookup,
+    shuffle_seed,
+    solar_filter,
+    surprise_me,
+    t0,
+    unvisited_only,
+    visits_map,
+    weather_filter,
+):
+    """Private / executive charter search (business jets and GA, no airline). Returns the search answer, or None when no charter aircraft is usable."""
+    charter_ac_list = sorted(
+        [catalog_by_id[aid] for aid in _private_charter_target_ids if aid in catalog_by_id],
+        key=lambda a: (
+            not bool(a.get("is_favorite")),
+            str(a.get("category") or "") != "Business Jet",
+            str(a.get("name") or ""),
+        ),
+    )
+    if charter_ac_list:
+        (
+            dep_airports,
+            dest_airports,
+            primary_charter_ac,
+            rng_ch,
+        ) = _charter_candidate_airports(
+            _airport_matches_dep_scope=_airport_matches_dep_scope,
+            _airport_matches_dest_scope=_airport_matches_dest_scope,
+            allow_default_sceneries=allow_default_sceneries,
+            ap_geo=ap_geo,
+            arr_icao_filter=arr_icao_filter,
+            charter_ac_list=charter_ac_list,
+            dep_icao_filter=dep_icao_filter,
+            dep_mode=dep_mode,
+            has_arr_icao=has_arr_icao,
+            rwy_max=rwy_max,
+            scenery_lookup=scenery_lookup,
+            shuffle_seed=shuffle_seed,
+            visits_map=visits_map,
+        )
 
-    def _check_single_leg_solar(orig_meta_s, dest_meta_s, dur_m: int) -> tuple:
-        if solar_filter == "ANY":
-            return True, True
-        d_alt = _get_cached_sun_alt(orig_meta_s["lat"], orig_meta_s["lon"], ref_dep_utc_ts)
-        a_alt = _get_cached_sun_alt(dest_meta_s["lat"], dest_meta_s["lon"], ref_dep_utc_ts + (int(dur_m) * 60.0))
-        s_ok, r_ok, _ = evaluate_leg_solar_match(d_alt, a_alt, solar_filter)
-        return s_ok, r_ok
+        _solar_alt_ch = {}
 
+        _ch_sun_alt = functools.partial(
+            _charter_cached_sun_alt,
+            _solar_alt_ch=_solar_alt_ch,
+        )
+
+        _eval_charter_leg = functools.partial(
+            _charter_eval_leg,
+            max_dur=max_dur,
+            min_dur=min_dur,
+        )
+
+        (
+            ac_viable_ch,
+            adj_ch,
+            all_node_map,
+            compatible_icaos_ch,
+            viable_dests_ch,
+            viable_pairs_ch,
+        ) = _charter_direct_pairs(
+            _eval_charter_leg=_eval_charter_leg,
+            all_hangar_ids=all_hangar_ids,
+            catalog_by_id=catalog_by_id,
+            challenging_only=challenging_only,
+            dep_airports=dep_airports,
+            dest_airports=dest_airports,
+            legs_count=legs_count,
+            primary_charter_ac=primary_charter_ac,
+            unvisited_only=unvisited_only,
+        )
+
+        # Helper to get outgoing charter legs from any intermediate stop during multi-leg chain building
+        _get_ch_out = functools.partial(
+            _charter_out_legs,
+            _eval_charter_leg=_eval_charter_leg,
+            adj_ch=adj_ch,
+            all_node_map=all_node_map,
+            dest_airports=dest_airports,
+            primary_charter_ac=primary_charter_ac,
+        )
+
+        _build_ch_rotations = functools.partial(
+            _charter_build_rotations,
+            _get_ch_out=_get_ch_out,
+            adj_ch=adj_ch,
+            limit=limit,
+            rng_ch=rng_ch,
+            shuffle_seed=shuffle_seed,
+            surprise_me=surprise_me,
+        )
+
+        (
+            actual_legs_ch,
+            ch_rotations_raw,
+            legs_fb_ch,
+            requested_legs_ch,
+            solar_fb_ch,
+        ) = _charter_rotations_with_legs_fallback(
+            _build_ch_rotations=_build_ch_rotations,
+            _ch_sun_alt=_ch_sun_alt,
+            all_node_map=all_node_map,
+            legs_count=legs_count,
+            ref_dep_utc_ts=ref_dep_utc_ts,
+            solar_filter=solar_filter,
+        )
+
+        (
+            pool_ch,
+            scored_ch,
+            wx_map_ch,
+        ) = _charter_score_pool(
+            all_node_map=all_node_map,
+            arr_icao_filter=arr_icao_filter,
+            ch_rotations_raw=ch_rotations_raw,
+            challenging_only=challenging_only,
+            has_arr_icao=has_arr_icao,
+            limit=limit,
+            prioritize_unvisited=prioritize_unvisited,
+            rng_ch=rng_ch,
+            shuffle_seed=shuffle_seed,
+            surprise_me=surprise_me,
+            unvisited_only=unvisited_only,
+            weather_filter=weather_filter,
+        )
+
+        ch_results = _charter_build_result_cards(
+            all_node_map=all_node_map,
+            hangar_state=hangar_state,
+            limit=limit,
+            pool_ch=pool_ch,
+            primary_charter_ac=primary_charter_ac,
+            ref_dep_utc_ts=ref_dep_utc_ts,
+            weather_filter=weather_filter,
+            wx_map_ch=wx_map_ch,
+        )
+
+        (
+            avail_ac_ch,
+            avail_al_ch,
+            surprise_pick_ch,
+        ) = _charter_filter_facets(
+            ac_viable_ch=ac_viable_ch,
+            all_hangar_ids=all_hangar_ids,
+            catalog_by_id=catalog_by_id,
+            ch_results=ch_results,
+            charter_ac_list=charter_ac_list,
+            dep_icao_filter=dep_icao_filter,
+            dep_mode=dep_mode,
+            filters=filters,
+            routes_db=routes_db,
+            rwy_max=rwy_max,
+            surprise_me=surprise_me,
+            viable_dests_ch=viable_dests_ch,
+            viable_pairs_ch=viable_pairs_ch,
+        )
+
+        elapsed_ms_ch = int(round((time.time() - t0) * 1000))
+        return {
+            "status": "ok",
+            "results": ch_results,
+            "surprise_pick": surprise_pick_ch,
+            "surprise_meta": {"mode": "private_charter", "candidate_pool_size": len(scored_ch)} if surprise_me else None,
+            "requested_legs_count": requested_legs_ch,
+            "actual_legs_count": actual_legs_ch,
+            "legs_fallback_notice": legs_fb_ch,
+            "solar_filter": solar_filter,
+            "solar_fallback_used": solar_fb_ch,
+            "reference_clock": ref_clock_meta,
+            "compatible_icaos": sorted(compatible_icaos_ch),
+            "available_airlines": avail_al_ch,
+            "hub_airlines": avail_al_ch if dep_mode == "SPECIFIC" else [],
+            "available_aircraft": avail_ac_ch,
+            "total_matched": len(ch_results),
+            "total_candidates_scanned": len(ch_rotations_raw),
+            "elapsed_ms": elapsed_ms_ch,
+            "fallback_notice": fallback_notice,
+            "is_private_charter_mode": True,
+        }
+
+
+def _dispatch_collect_first_legs(
+    _airport_matches_dep_scope,
+    _airport_matches_dest_scope,
+    _check_single_leg_solar,
+    _eval_single_leg,
+    airline_index,
+    airline_query,
+    all_hangar_ids,
+    ap_geo,
+    challenging_only,
+    legs_count,
+    require_installed_livery,
+    routes_db,
+    scenery_lookup,
+    solar_filter,
+    target_ac_ids,
+    unvisited_only,
+    visits_map,
+):
+    """Step 1: every viable first leg, with per-airline and per-aircraft viability stats (strict and relaxed solar match)."""
     leg1_candidates = []
     airline_stats_strict = {}
     airline_stats_relaxed = {}
@@ -4734,12 +4672,15 @@ def search_global_dispatch_flights(filters=None):
 
     airline_stats_map = airline_stats_strict if (airline_stats_strict or solar_filter == "ANY") else airline_stats_relaxed
     ac_viable_map = ac_viable_strict if (ac_viable_strict or solar_filter == "ANY") else ac_viable_relaxed
+    return ac_viable_map, airline_stats_map, compatible_origin_set, leg1_candidates
 
-    # Step 2 + Step 2B: Fast Memoized Adjacency-Graph Multi-Leg Rotation Builder (1..4 Real Single-Airline Legs)
-    # + Pre-Pool Cumulative Solar Lighting Evaluation (STD_1 .. STA_N) BEFORE any truncation
-    rng = random.Random(shuffle_seed) if shuffle_seed is not None else random.Random()
 
-    # Preload cooldown profile early when Surprise Me is active so multi-leg spoke selection favors fresh Logbook hubs/spokes
+def _dispatch_load_surprise_cooldown(
+    filters,
+    now_ts_eval,
+    surprise_me,
+):
+    """Surprise Me only: recent logbook and session picks, turned into a cooldown profile that favors fresh airports."""
     cooldown_profile = None
     recent_lb = []
     sess_hist = []
@@ -4758,445 +4699,17 @@ def search_global_dispatch_flights(filters=None):
         else:
             sess_hist = get_surprise_session_history()
         cooldown_profile = _build_logbook_cooldown_profile(recent_lb, sess_hist, now_ts=now_ts_eval)
+    return cooldown_profile, recent_lb, sess_hist
 
-    user_forced_default = bool(
-        (pricing_cats_set is not None and "DEFAULT" in pricing_cats_set)
-        or bool(filters.get("allow_default_in_surprise", False))
-    )
 
-    # Index evaluated Leg-1 edges by (airline_name, orig_icao) in <3 ms (ZERO redundant _eval_single_leg calls in STATE_1!)
-    adj_by_airline = {}
-    al_info_by_name = {}
-    for al_info, leg1 in leg1_candidates:
-        al_nm = al_info["airline_name"]
-        al_info_by_name[al_nm] = al_info
-        adj_by_airline.setdefault(al_nm, {}).setdefault(leg1["dep_icao"], []).append(leg1)
-
-    _expanded_out_nodes = set()
-
-    def _get_out_legs_for_node(al_info, node_ic: str, require_owned: bool = False) -> list:
-        """
-        Returns real, duration/fleet-compatible outgoing legs for `al_info` from `node_ic`.
-        In STATE_1, directly reuses pre-evaluated adj_by_airline (0 extra work).
-        In STATE_2 (specific origin), lazily evaluates & memoizes outgoing edges from reachable intermediate hubs.
-        """
-        al_nm = al_info["airline_name"]
-        if dep_mode != "SPECIFIC":
-            legs_list = (adj_by_airline.get(al_nm) or {}).get(node_ic) or []
-            if require_owned:
-                return [lg for lg in legs_list if _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)["is_owned"]]
-            return legs_list
-
-        exp_key = (al_nm, node_ic)
-        if exp_key not in _expanded_out_nodes:
-            _expanded_out_nodes.add(exp_key)
-            if node_ic != dep_icao_filter:
-                raw_dests = (routes_db.get(node_ic) or {}).get(al_nm) or []
-                built = []
-                for d_raw in raw_dests:
-                    d_ic = str(d_raw or "").strip().upper()
-                    if not d_ic or d_ic == node_ic or is_commercial_closed_airport(d_ic, ap_geo):
-                        continue
-                    d_meta = _get_airport_meta(d_ic, scenery_lookup, ap_geo, visits_map)
-                    if not _airport_matches_dest_scope(d_meta, is_final_leg=False):
-                        continue
-                    lg_eval = _eval_single_leg(node_ic, d_ic, al_info)
-                    if lg_eval:
-                        built.append(lg_eval)
-                if built:
-                    adj_by_airline.setdefault(al_nm, {})[node_ic] = built
-        legs_list = (adj_by_airline.get(al_nm) or {}).get(node_ic) or []
-        if require_owned:
-            return [lg for lg in legs_list if _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)["is_owned"]]
-        return legs_list
-
-    def _rank_out_edges(legs_list: list, require_liv_first: bool = True) -> list:
-        """Orders outgoing edges favoring owned addons, unvisited stops, livery-eligible aircraft & Logbook freshness."""
-        if len(legs_list) <= 1:
-            return list(legs_list)
-        scored = []
-        lb_ap = (cooldown_profile["lb"]["airport"] if cooldown_profile else {})
-        for lg in legs_list:
-            arr_ic = lg["arr_icao"]
-            am = _get_airport_meta(arr_ic, scenery_lookup, ap_geo, visits_map)
-            sc_v = 0.0
-            if am["is_owned"]:
-                sc_v += 4.0
-            if prioritize_unvisited and am["is_unvisited"]:
-                sc_v += 2.0
-            if challenging_only and challenging_airports.is_challenging_airport(arr_ic):
-                sc_v += 4.5
-            if require_liv_first and lg["primary_aircraft"].get("has_matching_livery"):
-                sc_v += 1.5
-            if lb_ap and arr_ic in lb_ap:
-                sc_v += _eval_dim_weight(lb_ap, arr_ic, _COOLDOWN_DIM_PARAMS["airport"][0]) * 2.0
-            else:
-                sc_v += 2.0
-            if surprise_me or shuffle_seed is not None:
-                sc_v += rng.uniform(0.0, 2.5)
-            scored.append((sc_v, lg))
-        scored.sort(key=lambda x: x[0], reverse=True)
-        return [lg for _, lg in scored]
-
-    def _origin_passes_solar_prefilter(orig_ic: str) -> bool:
-        """Skips building hopeless multi-leg chains from nocturnal hubs when DAYLIGHT is active (and vice versa)."""
-        if solar_filter == "ANY":
-            return True
-        om = _get_airport_meta(orig_ic, scenery_lookup, ap_geo, visits_map)
-        d_alt = _get_cached_sun_alt(om["lat"], om["lon"], ref_dep_utc_ts)
-        if solar_filter == "DAYLIGHT":
-            return d_alt >= 0.0
-        if solar_filter == "NIGHT":
-            return d_alt < -2.0
-        return True
-
-    def _build_rotations_for_legs_count(target_n: int, require_owned_hops: bool = False) -> list:
-        """
-        Builds realistic, strictly single-airline `target_n`-leg rotations (1..4) from adj_by_airline.
-        Invariants enforced unconditionally:
-          - 100% of legs are real routes in routes_db for the exact same airline_name
-          - Shared eligible Hangar aircraft intersection across ALL N legs is non-empty
-          - Every directed edge (u_i, v_i) in the rotation is strictly unique (ZERO A->B->A->B ping-pong!)
-          - No non-hub outstation is visited twice
-        """
-        if target_n <= 1:
-            return [
-                {
-                    "al_info": al_info,
-                    "aircraft": leg1["primary_aircraft"],
-                    "equipment_icaos": leg1["equipment_icaos"],
-                    "legs": [leg1],
-                }
-                for al_info, leg1 in leg1_candidates
-            ]
-
-        rotations_out = []
-        seen_chain_sigs = set()
-        max_per_base = 40 if dep_mode == "SPECIFIC" else 8
-        max_per_airline = 70 if dep_mode == "SPECIFIC" else 110
-        global_cap = 2200 if dep_mode == "SPECIFIC" else 3600
-
-        def _try_add(al_info, legs_seq: list, shared_ac: set) -> bool:
-            if not shared_ac or len(legs_seq) != target_n:
-                return False
-            # Absolute invariant: every directed edge (u, v) strictly unique -> zero ping-pong!
-            dir_edges = {(lg["dep_icao"], lg["arr_icao"]) for lg in legs_seq}
-            if len(dir_edges) != target_n:
-                return False
-            stops = tuple([legs_seq[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs_seq])
-            sig = (al_info["airline_name"], stops)
-            if sig in seen_chain_sigs:
-                return False
-            seen_chain_sigs.add(sig)
-            p0 = legs_seq[0]["primary_aircraft"]
-            chosen = p0 if p0["id"] in shared_ac else next(
-                (ca for ca in (legs_seq[0].get("candidate_aircraft") or []) if ca["id"] in shared_ac),
-                p0,
-            )
-            rotations_out.append({
-                "al_info": al_info,
-                "aircraft": chosen,
-                "equipment_icaos": legs_seq[0]["equipment_icaos"],
-                "legs": list(legs_seq),
-                "_shared_ac_ids": set(shared_ac),
-            })
-            return True
-
-        al_names_order = list(adj_by_airline.keys())
-        if surprise_me or shuffle_seed is not None:
-            rng.shuffle(al_names_order)
-        # Prioritize airlines with installed liveries first so global cap never starves Tier-1 livery carriers
-        al_names_order.sort(key=lambda nm: not bool((al_info_by_name.get(nm) or {}).get("has_any_livery")))
-
-        for al_nm in al_names_order:
-            if len(rotations_out) >= global_cap:
-                break
-            al_info = al_info_by_name.get(al_nm)
-            if not al_info:
-                continue
-            al_cnt = 0
-            start_nodes = [dep_icao_filter] if dep_mode == "SPECIFIC" else list((adj_by_airline.get(al_nm) or {}).keys())
-            if surprise_me or shuffle_seed is not None:
-                rng.shuffle(start_nodes)
-
-            for a_ic in start_nodes:
-                if al_cnt >= max_per_airline or len(rotations_out) >= global_cap:
-                    break
-                if not _origin_passes_solar_prefilter(a_ic):
-                    continue
-                out_a_raw = _get_out_legs_for_node(al_info, a_ic, require_owned=require_owned_hops)
-                if not out_a_raw:
-                    continue
-                out_a = _rank_out_edges(out_a_raw)
-                out_a_by_dest = {lg["arr_icao"]: lg for lg in out_a}
-                base_cnt = 0
-
-                if target_n == 2:
-                    # Pattern 2A (Return A->B->A) & Pattern 2B (Transit A->B->C, C != A)
-                    for leg1 in out_a[:14]:
-                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                            break
-                        b_ic = leg1["arr_icao"]
-                        out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
-                        if not out_b:
-                            continue
-                        # 2A: Check real return B -> A
-                        ret_ba = next((lg for lg in out_b if lg["arr_icao"] == a_ic), None)
-                        if ret_ba:
-                            sh = leg1["compatible_ac_ids"] & ret_ba["compatible_ac_ids"]
-                            if sh and _try_add(al_info, [leg1, ret_ba], sh):
-                                base_cnt += 1
-                                al_cnt += 1
-                        # 2B: Real onward B -> C (C != A)
-                        c_added = 0
-                        for leg2 in out_b:
-                            if c_added >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            c_ic = leg2["arr_icao"]
-                            if c_ic == a_ic or c_ic == b_ic:
-                                continue
-                            sh = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
-                            if sh and _try_add(al_info, [leg1, leg2], sh):
-                                c_added += 1
-                                base_cnt += 1
-                                al_cnt += 1
-
-                elif target_n == 3:
-                    # Pre-collect bidirectional spokes from A for fast Pattern 3A (A->B->A->C)
-                    bidir_a = []
-                    for lg_ab in out_a[:12]:
-                        b_ic = lg_ab["arr_icao"]
-                        out_b = _get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops)
-                        lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
-                        if lg_ba:
-                            sh_aba = lg_ab["compatible_ac_ids"] & lg_ba["compatible_ac_ids"]
-                            if sh_aba:
-                                bidir_a.append((lg_ab, lg_ba, sh_aba))
-
-                    # Pattern 3A: Classic Hub Double-Spoke A -> B -> A -> C (C not in {A, B})
-                    for lg_ab, lg_ba, sh_aba in bidir_a[:6]:
-                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                            break
-                        b_ic = lg_ab["arr_icao"]
-                        added_c = 0
-                        for lg_ac in out_a:
-                            if added_c >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            c_ic = lg_ac["arr_icao"]
-                            if c_ic == b_ic or c_ic == a_ic:
-                                continue
-                            sh3 = sh_aba & lg_ac["compatible_ac_ids"]
-                            if sh3 and _try_add(al_info, [lg_ab, lg_ba, lg_ac], sh3):
-                                added_c += 1
-                                base_cnt += 1
-                                al_cnt += 1
-
-                    # Pattern 3B (Triangle A->B->C->A), Pattern 3C (Outstation->Hub->Spoke->Hub B->H->C->H), Pattern 3D (A->B->C->D)
-                    for leg1 in out_a[:10]:
-                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                            break
-                        b_ic = leg1["arr_icao"]
-                        out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
-                        for leg2 in out_b[:8]:
-                            if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            c_ic = leg2["arr_icao"]
-                            if c_ic == a_ic or c_ic == b_ic:
-                                continue
-                            sh12 = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
-                            if not sh12:
-                                continue
-                            out_c = _rank_out_edges(_get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops))
-                            if not out_c:
-                                continue
-                            # 3B: Closed triangle A -> B -> C -> A
-                            lg_ca = next((x for x in out_c if x["arr_icao"] == a_ic), None)
-                            if lg_ca:
-                                sh3 = sh12 & lg_ca["compatible_ac_ids"]
-                                if sh3 and _try_add(al_info, [leg1, leg2, lg_ca], sh3):
-                                    base_cnt += 1
-                                    al_cnt += 1
-                            # 3C: Outstation -> Hub -> Spoke -> Hub (s0=a_ic, s1=b_ic, s2=c_ic, s3=b_ic)
-                            if base_cnt < max_per_base and al_cnt < max_per_airline:
-                                lg_cb = next((x for x in out_c if x["arr_icao"] == b_ic), None)
-                                if lg_cb:
-                                    sh3 = sh12 & lg_cb["compatible_ac_ids"]
-                                    if sh3 and _try_add(al_info, [leg1, leg2, lg_cb], sh3):
-                                        base_cnt += 1
-                                        al_cnt += 1
-                            # 3D: Open onward chain A -> B -> C -> D (all 4 stops distinct)
-                            if base_cnt < max_per_base and al_cnt < max_per_airline:
-                                for leg3 in out_c[:2]:
-                                    d_ic = leg3["arr_icao"]
-                                    if d_ic in (a_ic, b_ic, c_ic):
-                                        continue
-                                    sh3 = sh12 & leg3["compatible_ac_ids"]
-                                    if sh3 and _try_add(al_info, [leg1, leg2, leg3], sh3):
-                                        base_cnt += 1
-                                        al_cnt += 1
-                                        break
-
-                elif target_n == 4:
-                    # Pre-collect bidirectional spokes from A for Pattern 4A (A->B->A->C->A)
-                    bidir_a = []
-                    for lg_ab in out_a[:12]:
-                        b_ic = lg_ab["arr_icao"]
-                        out_b = _get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops)
-                        lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
-                        if lg_ba:
-                            sh_aba = lg_ab["compatible_ac_ids"] & lg_ba["compatible_ac_ids"]
-                            if sh_aba:
-                                bidir_a.append((lg_ab, lg_ba, sh_aba))
-
-                    # Pattern 4A: Classic Full-Day Crew Rotation A -> B -> A -> C -> A (B != C, returns home to A!)
-                    for idx_b in range(min(len(bidir_a), 6)):
-                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                            break
-                        lg_ab, lg_ba, sh_ab = bidir_a[idx_b]
-                        b_ic = lg_ab["arr_icao"]
-                        c_pairs = 0
-                        for idx_c in range(len(bidir_a)):
-                            if c_pairs >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            if idx_c == idx_b:
-                                continue
-                            lg_ac, lg_ca, sh_ac = bidir_a[idx_c]
-                            if lg_ac["arr_icao"] == b_ic:
-                                continue
-                            sh4 = sh_ab & sh_ac
-                            if sh4 and _try_add(al_info, [lg_ab, lg_ba, lg_ac, lg_ca], sh4):
-                                c_pairs += 1
-                                base_cnt += 1
-                                al_cnt += 1
-
-                    # Pattern 4B: Outstation Full-Day via Hub: A(outstation) -> H(hub) -> C -> H -> A (returns home to A!)
-                    # or A -> H -> C -> H -> D (all distinct outstations) — ideal for Fly From LDDU!
-                    for leg1 in out_a[:8]:
-                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                            break
-                        h_ic = leg1["arr_icao"]
-                        out_h = _rank_out_edges(_get_out_legs_for_node(al_info, h_ic, require_owned=require_owned_hops))
-                        if len(out_h) < 2:
-                            continue
-                        lg_ha = next((x for x in out_h if x["arr_icao"] == a_ic), None)
-                        for lg_hc in out_h[:8]:
-                            if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            c_ic = lg_hc["arr_icao"]
-                            if c_ic == a_ic or c_ic == h_ic:
-                                continue
-                            sh12 = leg1["compatible_ac_ids"] & lg_hc["compatible_ac_ids"]
-                            if not sh12:
-                                continue
-                            out_c = _get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops)
-                            lg_ch = next((x for x in out_c if x["arr_icao"] == h_ic), None)
-                            if not lg_ch:
-                                continue
-                            sh123 = sh12 & lg_ch["compatible_ac_ids"]
-                            if not sh123:
-                                continue
-                            # 4B-Home: A -> H -> C -> H -> A (e.g. LDDU -> LGAV -> LROP -> LGAV -> LDDU!)
-                            if lg_ha:
-                                sh4 = sh123 & lg_ha["compatible_ac_ids"]
-                                if sh4 and _try_add(al_info, [leg1, lg_hc, lg_ch, lg_ha], sh4):
-                                    base_cnt += 1
-                                    al_cnt += 1
-                            # 4B-Open: A -> H -> C -> H -> D (D not in {A, H, C})
-                            if base_cnt < max_per_base and al_cnt < max_per_airline:
-                                for lg_hd in out_h[:4]:
-                                    d_ic = lg_hd["arr_icao"]
-                                    if d_ic in (a_ic, h_ic, c_ic):
-                                        continue
-                                    sh4 = sh123 & lg_hd["compatible_ac_ids"]
-                                    if sh4 and _try_add(al_info, [leg1, lg_hc, lg_ch, lg_hd], sh4):
-                                        base_cnt += 1
-                                        al_cnt += 1
-                                        break
-
-                    # Pattern 4C: Point-to-Point 4-leg loop A->B->C->D->A or chain A->B->C->D->E (all intermediate stops distinct)
-                    if base_cnt < max_per_base and al_cnt < max_per_airline:
-                        for leg1 in out_a[:5]:
-                            if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                break
-                            b_ic = leg1["arr_icao"]
-                            out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
-                            for leg2 in out_b[:4]:
-                                if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                    break
-                                c_ic = leg2["arr_icao"]
-                                if c_ic in (a_ic, b_ic):
-                                    continue
-                                sh12 = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
-                                if not sh12:
-                                    continue
-                                out_c = _rank_out_edges(_get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops))
-                                for leg3 in out_c[:3]:
-                                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
-                                        break
-                                    d_ic = leg3["arr_icao"]
-                                    if d_ic in (a_ic, b_ic, c_ic):
-                                        continue
-                                    sh123 = sh12 & leg3["compatible_ac_ids"]
-                                    if not sh123:
-                                        continue
-                                    out_d = _rank_out_edges(_get_out_legs_for_node(al_info, d_ic, require_owned=require_owned_hops))
-                                    if not out_d:
-                                        continue
-                                    # Prefer closing loop D -> A, else distinct E
-                                    lg_da = next((x for x in out_d if x["arr_icao"] == a_ic), None)
-                                    if lg_da:
-                                        sh4 = sh123 & lg_da["compatible_ac_ids"]
-                                        if sh4 and _try_add(al_info, [leg1, leg2, leg3, lg_da], sh4):
-                                            base_cnt += 1
-                                            al_cnt += 1
-                                            continue
-                                    for leg4 in out_d[:2]:
-                                        e_ic = leg4["arr_icao"]
-                                        if e_ic in (a_ic, b_ic, c_ic, d_ic):
-                                            continue
-                                        sh4 = sh123 & leg4["compatible_ac_ids"]
-                                        if sh4 and _try_add(al_info, [leg1, leg2, leg3, leg4], sh4):
-                                            base_cnt += 1
-                                            al_cnt += 1
-                                            break
-
-        return rotations_out
-
-    def _apply_solar_filter_to_rotations(rots: list) -> tuple:
-        if solar_filter == "ANY":
-            for rot in rots:
-                rot["_solar_weight_mult"] = 1.0
-            return rots, False
-        strict_rots = []
-        relaxed_rots = []
-        for rot in rots:
-            legs_r = rot["legs"]
-            cum_m = 0
-            leg_alts = []
-            for lg in legs_r:
-                dm = _get_airport_meta(lg["dep_icao"], scenery_lookup, ap_geo, visits_map)
-                am = _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)
-                dur_m = int(lg["duration_min"])
-                l_dep_ts = ref_dep_utc_ts + (cum_m * 60.0)
-                l_arr_ts = l_dep_ts + (dur_m * 60.0)
-                d_alt = _get_cached_sun_alt(dm["lat"], dm["lon"], l_dep_ts)
-                a_alt = _get_cached_sun_alt(am["lat"], am["lon"], l_arr_ts)
-                leg_alts.append((d_alt, a_alt))
-                cum_m += dur_m + 30
-            s_ok, r_ok, s_mult = evaluate_rotation_solar_match(leg_alts, solar_filter)
-            rot["_solar_weight_mult"] = s_mult
-            rot["_dep_sun_alt"] = leg_alts[0][0] if leg_alts else None
-            rot["_arr_sun_alt"] = leg_alts[-1][1] if leg_alts else None
-            if s_ok:
-                strict_rots.append(rot)
-            elif r_ok:
-                relaxed_rots.append(rot)
-        if strict_rots:
-            return strict_rots, False
-        if relaxed_rots:
-            return relaxed_rots, True
-        return [], False
-
+def _dispatch_build_rotations_with_legs_fallback(
+    _apply_solar_filter_to_rotations,
+    _build_rotations_for_legs_count,
+    allow_default_sceneries,
+    legs_count,
+    surprise_me,
+):
+    """Step 2: builds the rotations; Surprise Me steps down from N legs to 1 when no real N-leg chain exists."""
     requested_legs_count = legs_count
     actual_legs_count = legs_count
     legs_fallback_notice = None
@@ -5223,368 +4736,427 @@ def search_global_dispatch_flights(filters=None):
     else:
         built = _build_rotations_for_legs_count(legs_count, require_owned_hops=False)
         raw_rotations, solar_fallback_used = _apply_solar_filter_to_rotations(built)
+    return actual_legs_count, legs_fallback_notice, raw_rotations, requested_legs_count, solar_fallback_used
 
-    # Step 3: Rank / Weight Candidates (Multi-Dimensional Weighted Roulette for Surprise Me vs Deterministic Browse)
-    pre_scored = []
-    diverse_pool = []
-    weather_by_icao = {}
-    surprise_meta = None
-    need_network_wx = weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR")
 
-    if surprise_me:
-        # Tiered eligibility:
-        #   Tier 1: Strict Addons (Payware/Freeware/Asobo, unless Default forced) + Owned Livery on shared aircraft
-        #   Tier 2: Strict Addons, relaxed livery (only if Tier 1 == 0 and user didn't force livery_only)
-        #   Tier 3: Anti-deadlock fallback on all remaining valid candidates (e.g., Hub with 0 addon destinations)
-        tier1_items = []
-        tier2_items = []
-        tier3_items = []
+def _dispatch_rank_surprise_candidates(
+    actual_legs_count,
+    allow_default_sceneries,
+    ap_geo,
+    arr_icao_filter,
+    challenging_only,
+    cooldown_profile,
+    dep_icao_filter,
+    dep_mode,
+    diverse_pool,
+    has_arr_icao,
+    legs_fallback_notice,
+    limit,
+    max_dur,
+    min_dur,
+    need_network_wx,
+    pre_scored,
+    prioritize_unvisited,
+    raw_rotations,
+    recent_lb,
+    ref_clock_meta,
+    requested_legs_count,
+    require_installed_livery,
+    rng,
+    scenery_lookup,
+    sess_hist,
+    solar_fallback_used,
+    solar_filter,
+    surprise_meta,
+    unvisited_only,
+    visits_map,
+    weather_by_icao,
+    weather_filter,
+):
+    """Step 3, Surprise Me: tiered eligibility, weighted roulette with cooldown and weather, then the diverse pool."""
+    tier1_items = []
+    tier2_items = []
+    tier3_items = []
 
-        for rot in raw_rotations:
-            al_info = rot["al_info"]
-            legs = rot["legs"]
-            if has_arr_icao:
-                if legs[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs):
-                    continue
-
-            stops_icaos = [legs[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs]
-            unique_stops = set(stops_icaos)
-            unvisited_cnt = 0
-            owned_cnt = 0
-            payware_cnt = 0
-            all_owned = True
-            for ic in unique_stops:
-                m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
-                if m["is_unvisited"]:
-                    unvisited_cnt += 1
-                if m["is_owned"]:
-                    owned_cnt += 1
-                else:
-                    all_owned = False
-                if m["category"] == "PAYWARE":
-                    payware_cnt += 1
-
-            if unvisited_only and unvisited_cnt == 0:
+    for rot in raw_rotations:
+        al_info = rot["al_info"]
+        legs = rot["legs"]
+        if has_arr_icao:
+            if legs[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs):
                 continue
-            if challenging_only:
-                if not any(
-                    challenging_airports.is_challenging_airport(lg["arr_icao"])
-                    or challenging_airports.is_challenging_airport(lg["dep_icao"])
-                    for lg in legs
-                ):
-                    continue
 
-            # Gather full shared eligible aircraft list across ALL legs (breaks alphabetical candidate_aircraft[0] lock-in!)
-            leg0_cands = list(legs[0].get("candidate_aircraft") or [rot["aircraft"]])
-            if len(legs) > 1:
-                shared_ids = set(rot.get("_shared_ac_ids") or legs[0].get("compatible_ac_ids") or {c["id"] for c in leg0_cands})
-                for lg_extra in legs[1:]:
-                    shared_ids &= set(lg_extra.get("compatible_ac_ids") or set())
-                cand_ac_list = [ca for ca in leg0_cands if ca["id"] in shared_ids]
-                if not cand_ac_list:
-                    continue
+        stops_icaos = [legs[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs]
+        unique_stops = set(stops_icaos)
+        unvisited_cnt = 0
+        owned_cnt = 0
+        payware_cnt = 0
+        all_owned = True
+        for ic in unique_stops:
+            m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
+            if m["is_unvisited"]:
+                unvisited_cnt += 1
+            if m["is_owned"]:
+                owned_cnt += 1
             else:
-                cand_ac_list = leg0_cands
+                all_owned = False
+            if m["category"] == "PAYWARE":
+                payware_cnt += 1
 
-            liv_ac_list = [ca for ca in cand_ac_list if ca.get("has_matching_livery")]
-            addon_ok = all_owned or allow_default_sceneries
+        if unvisited_only and unvisited_cnt == 0:
+            continue
+        if challenging_only:
+            if not any(
+                challenging_airports.is_challenging_airport(lg["arr_icao"])
+                or challenging_airports.is_challenging_airport(lg["dep_icao"])
+                for lg in legs
+            ):
+                continue
 
-            item_tuple = (rot, stops_icaos, unvisited_cnt, owned_cnt, payware_cnt, cand_ac_list, liv_ac_list)
-            if addon_ok and liv_ac_list:
-                tier1_items.append(item_tuple)
-            elif not require_installed_livery:
-                if addon_ok:
-                    tier2_items.append(item_tuple)
-                else:
-                    tier3_items.append(item_tuple)
+        # Gather full shared eligible aircraft list across ALL legs (breaks alphabetical candidate_aircraft[0] lock-in!)
+        leg0_cands = list(legs[0].get("candidate_aircraft") or [rot["aircraft"]])
+        if len(legs) > 1:
+            shared_ids = set(rot.get("_shared_ac_ids") or legs[0].get("compatible_ac_ids") or {c["id"] for c in leg0_cands})
+            for lg_extra in legs[1:]:
+                shared_ids &= set(lg_extra.get("compatible_ac_ids") or set())
+            cand_ac_list = [ca for ca in leg0_cands if ca["id"] in shared_ids]
+            if not cand_ac_list:
+                continue
+        else:
+            cand_ac_list = leg0_cands
 
-        if tier1_items:
-            active_tier_items = tier1_items
-            fallback_tier = "strict_addon_livery"
-            use_livery_only_ac = True
-        elif not require_installed_livery and tier2_items:
-            active_tier_items = tier2_items
-            fallback_tier = "strict_addon_relaxed_livery"
-            use_livery_only_ac = False
+        liv_ac_list = [ca for ca in cand_ac_list if ca.get("has_matching_livery")]
+        addon_ok = all_owned or allow_default_sceneries
+
+        item_tuple = (rot, stops_icaos, unvisited_cnt, owned_cnt, payware_cnt, cand_ac_list, liv_ac_list)
+        if addon_ok and liv_ac_list:
+            tier1_items.append(item_tuple)
         elif not require_installed_livery:
-            active_tier_items = tier3_items
-            fallback_tier = "anti_deadlock_relaxed"
-            use_livery_only_ac = False
-        else:
-            active_tier_items = []
-            fallback_tier = "strict_livery_zero_matches"
-            use_livery_only_ac = True
-
-        # Deduplicate by (airline_name, stops) and perform weighted aircraft roulette + deduplicated multi-leg weighting
-        seen_sigs = set()
-        weighted_candidates = []
-        pinned_orig = dep_icao_filter if dep_mode == "SPECIFIC" else ""
-
-        for rot, stops_icaos, unvisited_cnt, owned_cnt, payware_cnt, cand_ac_list, liv_ac_list in active_tier_items:
-            al_info = rot["al_info"]
-            al_name = al_info["airline_name"]
-            sig = (al_name, tuple(stops_icaos))
-            if sig in seen_sigs:
-                continue
-            seen_sigs.add(sig)
-
-            ac_pool_for_leg = (liv_ac_list if (use_livery_only_ac and liv_ac_list) else cand_ac_list) or [rot["aircraft"]]
-            if len(ac_pool_for_leg) == 1:
-                chosen_ac = ac_pool_for_leg[0]
+            if addon_ok:
+                tier2_items.append(item_tuple)
             else:
-                ac_weights = []
-                for ca in ac_pool_for_leg:
-                    w_ca = 1.0
-                    if ca.get("has_matching_livery"):
-                        w_ca *= 1.45
-                    if ca.get("is_favorite"):
-                        w_ca *= 1.25
-                    if ca.get("is_scheduled_match", True):
-                        w_ca *= 1.15
-                    w_ca *= _compute_aircraft_cooldown_weight(ca.get("icao_type") or "", cooldown_profile)
-                    ac_weights.append(max(1e-4, w_ca))
-                chosen_ac = rng.choices(ac_pool_for_leg, weights=ac_weights, k=1)[0]
+                tier3_items.append(item_tuple)
 
-            # Recalculate duration_min / duration_str on EVERY leg (0..N-1) with the single chosen aircraft's cruise_kts
-            chosen_cruise = float(chosen_ac.get("cruise_kts") or 455)
-            rot_eff = dict(rot)
-            rot_eff["aircraft"] = chosen_ac
-            eff_legs = []
-            dur_ok_all = True
-            for lg in rot["legs"]:
-                lg_copy = dict(lg)
-                dm_calc, ds_calc = compute_flight_duration(
-                    lg["distance_nm"],
-                    chosen_cruise,
-                    dep_icao=lg.get("dep_icao", ""),
-                    arr_icao=lg.get("arr_icao", ""),
-                )
-                if (min_dur > 0 and dm_calc < min_dur) or (max_dur < 99999 and dm_calc > max_dur):
-                    dur_ok_all = False
-                    break
-                lg_copy["duration_min"] = dm_calc
-                lg_copy["duration_str"] = ds_calc
-                lg_copy["primary_aircraft"] = chosen_ac
-                eff_legs.append(lg_copy)
-            if not dur_ok_all:
-                continue
-            rot_eff["legs"] = eff_legs
-
-            ap_meta_map = {ic: _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map) for ic in set(stops_icaos)}
-            al_ic = str(al_info.get("airline_icao") or "").strip().upper()
-            ac_ic = str(chosen_ac.get("icao_type") or "").strip().upper()
-
-            w_quality = 1.0
-            if chosen_ac.get("has_matching_livery"):
-                w_quality *= 1.45
-            if chosen_ac.get("is_favorite"):
-                w_quality *= 1.30
-            if prioritize_unvisited:
-                if unvisited_cnt >= 2:
-                    w_quality *= 2.20
-                elif unvisited_cnt == 1:
-                    w_quality *= 1.55
-            if payware_cnt >= 2:
-                w_quality *= 1.20
-            elif payware_cnt == 1:
-                w_quality *= 1.10
-            # Mild topology bonus for cohesive crew loops (e.g. A->B->A->C->A returning home or triangle)
-            if len(eff_legs) >= 3 and stops_icaos[-1] == stops_icaos[0]:
-                w_quality *= 1.15
-            w_quality *= float(rot.get("_solar_weight_mult") or 1.0)
-
-            w_cool = compute_rotation_cooldown_weight(
-                legs=eff_legs,
-                stops_icaos=stops_icaos,
-                ap_meta_by_icao=ap_meta_map,
-                airline_icao=al_ic,
-                aircraft_icao=ac_ic,
-                profile=cooldown_profile,
-                pinned_origin_icao=pinned_orig,
-            )
-            w_final = max(1e-4, w_quality * w_cool)
-            rot_eff["_surprise_weight"] = w_final
-            weighted_candidates.append((w_final, rot_eff, stops_icaos, unvisited_cnt, owned_cnt))
-
-        # Populate pre_scored for compatible_icaos map visibility consistency
-        pre_scored = weighted_candidates
-
-        # If a live METAR weather filter is ALSO active alongside Surprise Me, fetch weather for top weighted destinations first!
-        if need_network_wx and weighted_candidates:
-            dest_best_w = {}
-            for w_f, r_e, _, _, _ in weighted_candidates:
-                for lg in r_e["legs"]:
-                    aic = lg["arr_icao"]
-                    if w_f > dest_best_w.get(aic, -1.0):
-                        dest_best_w[aic] = w_f
-            top_wx_dests = [ic for ic, _ in sorted(dest_best_w.items(), key=lambda kv: kv[1], reverse=True)[:120]]
-            weather_by_icao = get_cached_or_fetch_weather_batch(
-                top_wx_dests,
-                force_refresh=False,
-                network_fetch=True,
-            )
-            wx_filtered = []
-            for item in weighted_candidates:
-                r_e = item[1]
-                if any(
-                    (weather_by_icao.get(lg["arr_icao"]) or {}).get("weather_tags")
-                    and weather_filter in (weather_by_icao[lg["arr_icao"]]["weather_tags"] or [])
-                    for lg in r_e["legs"]
-                ):
-                    wx_filtered.append(item)
-            weighted_candidates = wx_filtered
-
-        # Exact Plackett-Luce / Exponential-Race weighted sampling WITHOUT replacement across FULL universe:
-        # E_i = -ln(U_i) / w_i -> P(argmin E == i) == w_i / sum(w_j) EXACTLY, zero numerical underflow!
-        if weighted_candidates:
-            raced = []
-            for item in weighted_candidates:
-                w_f = max(1e-6, float(item[0]))
-                u = max(1e-12, rng.random())
-                exp_key = (-math.log(u)) / w_f
-                raced.append((exp_key, item))
-            raced.sort(key=lambda x: x[0])
-            diverse_pool = [
-                (round(item[0] * 100.0, 2), item[1], item[2], item[3], item[4])
-                for _, item in raced[:min(limit, 24)]
-            ]
-            # Fetch cached (non-blocking) weather for final sampled pool (DEP & ARR) if not already fetched
-            if not need_network_wx:
-                sampled_icaos = []
-                for _, r_e, _, _, _ in diverse_pool[:12]:
-                    for lg in r_e["legs"]:
-                        for ic_w in (lg["dep_icao"], lg["arr_icao"]):
-                            if ic_w and ic_w not in sampled_icaos:
-                                sampled_icaos.append(ic_w)
-                weather_by_icao = get_cached_or_fetch_weather_batch(
-                    sampled_icaos[:45],
-                    force_refresh=False,
-                    network_fetch=False,
-                )
-        else:
-            diverse_pool = []
-
-        surprise_meta = {
-            "pool_size": len(weighted_candidates),
-            "fallback_tier": fallback_tier,
-            "requested_legs_count": requested_legs_count,
-            "actual_legs_count": actual_legs_count,
-            "legs_fallback_notice": legs_fallback_notice,
-            "solar_filter": solar_filter,
-            "solar_fallback_used": solar_fallback_used,
-            "reference_utc_hhmm": ref_clock_meta.get("ref_hhmm"),
-            "reference_time_mode": ref_clock_meta.get("time_mode"),
-            "logbook_rows_used": len(recent_lb),
-            "session_ring_size": len(sess_hist),
-        }
+    if tier1_items:
+        active_tier_items = tier1_items
+        fallback_tier = "strict_addon_livery"
+        use_livery_only_ac = True
+    elif not require_installed_livery and tier2_items:
+        active_tier_items = tier2_items
+        fallback_tier = "strict_addon_relaxed_livery"
+        use_livery_only_ac = False
+    elif not require_installed_livery:
+        active_tier_items = tier3_items
+        fallback_tier = "anti_deadlock_relaxed"
+        use_livery_only_ac = False
     else:
-        # Standard deterministic browse ranking (with pre-pool solar filter already applied!)
-        rng_browse = random.Random(shuffle_seed) if shuffle_seed is not None else None
-        for rot in raw_rotations:
-            al_info = rot["al_info"]
-            ac = rot["aircraft"]
-            legs = rot["legs"]
+        active_tier_items = []
+        fallback_tier = "strict_livery_zero_matches"
+        use_livery_only_ac = True
 
-            if has_arr_icao:
-                if legs[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs):
-                    continue
+    # Deduplicate by (airline_name, stops) and perform weighted aircraft roulette + deduplicated multi-leg weighting
+    seen_sigs = set()
+    weighted_candidates = []
+    pinned_orig = dep_icao_filter if dep_mode == "SPECIFIC" else ""
 
-            stops_icaos = [legs[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs]
-            unique_stops = set(stops_icaos)
+    for rot, stops_icaos, unvisited_cnt, owned_cnt, payware_cnt, cand_ac_list, liv_ac_list in active_tier_items:
+        al_info = rot["al_info"]
+        al_name = al_info["airline_name"]
+        sig = (al_name, tuple(stops_icaos))
+        if sig in seen_sigs:
+            continue
+        seen_sigs.add(sig)
 
-            unvisited_cnt = 0
-            owned_cnt = 0
-            payware_cnt = 0
-            for ic in unique_stops:
-                m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
-                if m["is_unvisited"]:
-                    unvisited_cnt += 1
-                if m["is_owned"]:
-                    owned_cnt += 1
-                if m["category"] == "PAYWARE":
-                    payware_cnt += 1
+        ac_pool_for_leg = (liv_ac_list if (use_livery_only_ac and liv_ac_list) else cand_ac_list) or [rot["aircraft"]]
+        if len(ac_pool_for_leg) == 1:
+            chosen_ac = ac_pool_for_leg[0]
+        else:
+            ac_weights = []
+            for ca in ac_pool_for_leg:
+                w_ca = 1.0
+                if ca.get("has_matching_livery"):
+                    w_ca *= 1.45
+                if ca.get("is_favorite"):
+                    w_ca *= 1.25
+                if ca.get("is_scheduled_match", True):
+                    w_ca *= 1.15
+                w_ca *= _compute_aircraft_cooldown_weight(ca.get("icao_type") or "", cooldown_profile)
+                ac_weights.append(max(1e-4, w_ca))
+            chosen_ac = rng.choices(ac_pool_for_leg, weights=ac_weights, k=1)[0]
 
-            if unvisited_only and unvisited_cnt == 0:
-                continue
-            if challenging_only:
-                if not any(
-                    challenging_airports.is_challenging_airport(lg["arr_icao"])
-                    or challenging_airports.is_challenging_airport(lg["dep_icao"])
-                    for lg in legs
-                ):
-                    continue
-
-            # Compute realistic dispatch score
-            score = 0.0
-            if ac.get("is_scheduled_match", True):
-                score += 14.0
-            if ac.get("is_favorite"):
-                score += 35.0
-            if ac.get("has_matching_livery"):
-                score += 40.0
-            elif al_info.get("has_any_livery"):
-                score += 20.0
-            if ac.get("is_installed"):
-                score += 15.0
-
-            score += owned_cnt * 18.0
-            score += payware_cnt * 10.0
-            if prioritize_unvisited:
-                score += unvisited_cnt * 28.0
-            if float(rot.get("_solar_weight_mult") or 1.0) > 1.0:
-                score += 12.0
-
-            # Multi-leg bonus for distinct stops (A->B->C or A->B->C->A)
-            if len(legs) >= 2 and len(unique_stops) >= 3:
-                score += 16.0
-            if rng_browse is not None:
-                score += rng_browse.uniform(0.0, 22.0)
-
-            pre_scored.append((score, rot, stops_icaos, unvisited_cnt, owned_cnt))
-
-        pre_scored.sort(key=lambda x: x[0], reverse=True)
-
-        # Diversify top pool so one single hub/airline doesn't monopolize all slots
-        pair_seen = set()
-        airline_dep_counts = {}
-        pool_target = max(limit * 3, 90)
-
-        for item in pre_scored:
-            _, rot, stops_icaos, _, _ = item
-            al_name = rot["al_info"]["airline_name"]
-            sig = (al_name, tuple(stops_icaos))
-            if sig in pair_seen:
-                continue
-            pair_seen.add(sig)
-            ad_key = (al_name, stops_icaos[0])
-            if dep_mode != "SPECIFIC" and airline_dep_counts.get(ad_key, 0) >= 4:
-                continue
-            airline_dep_counts[ad_key] = airline_dep_counts.get(ad_key, 0) + 1
-            diverse_pool.append(item)
-            if len(diverse_pool) >= pool_target:
+        # Recalculate duration_min / duration_str on EVERY leg (0..N-1) with the single chosen aircraft's cruise_kts
+        chosen_cruise = float(chosen_ac.get("cruise_kts") or 455)
+        rot_eff = dict(rot)
+        rot_eff["aircraft"] = chosen_ac
+        eff_legs = []
+        dur_ok_all = True
+        for lg in rot["legs"]:
+            lg_copy = dict(lg)
+            dm_calc, ds_calc = compute_flight_duration(
+                lg["distance_nm"],
+                chosen_cruise,
+                dep_icao=lg.get("dep_icao", ""),
+                arr_icao=lg.get("arr_icao", ""),
+            )
+            if (min_dur > 0 and dm_calc < min_dur) or (max_dur < 99999 and dm_calc > max_dur):
+                dur_ok_all = False
                 break
+            lg_copy["duration_min"] = dm_calc
+            lg_copy["duration_str"] = ds_calc
+            lg_copy["primary_aircraft"] = chosen_ac
+            eff_legs.append(lg_copy)
+        if not dur_ok_all:
+            continue
+        rot_eff["legs"] = eff_legs
 
-        # Step 4: Batch fetch live weather for candidate departures & destinations
-        candidate_wx_icaos = []
-        for _, rot, _, _, _ in diverse_pool:
-            for lg in rot["legs"]:
-                for ic_w in (lg["arr_icao"], lg["dep_icao"]):
-                    if ic_w and ic_w not in candidate_wx_icaos:
-                        candidate_wx_icaos.append(ic_w)
-                    if len(candidate_wx_icaos) >= 90:
-                        break
+        ap_meta_map = {ic: _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map) for ic in set(stops_icaos)}
+        al_ic = str(al_info.get("airline_icao") or "").strip().upper()
+        ac_ic = str(chosen_ac.get("icao_type") or "").strip().upper()
+
+        w_quality = 1.0
+        if chosen_ac.get("has_matching_livery"):
+            w_quality *= 1.45
+        if chosen_ac.get("is_favorite"):
+            w_quality *= 1.30
+        if prioritize_unvisited:
+            if unvisited_cnt >= 2:
+                w_quality *= 2.20
+            elif unvisited_cnt == 1:
+                w_quality *= 1.55
+        if payware_cnt >= 2:
+            w_quality *= 1.20
+        elif payware_cnt == 1:
+            w_quality *= 1.10
+        # Mild topology bonus for cohesive crew loops (e.g. A->B->A->C->A returning home or triangle)
+        if len(eff_legs) >= 3 and stops_icaos[-1] == stops_icaos[0]:
+            w_quality *= 1.15
+        w_quality *= float(rot.get("_solar_weight_mult") or 1.0)
+
+        w_cool = compute_rotation_cooldown_weight(
+            legs=eff_legs,
+            stops_icaos=stops_icaos,
+            ap_meta_by_icao=ap_meta_map,
+            airline_icao=al_ic,
+            aircraft_icao=ac_ic,
+            profile=cooldown_profile,
+            pinned_origin_icao=pinned_orig,
+        )
+        w_final = max(1e-4, w_quality * w_cool)
+        rot_eff["_surprise_weight"] = w_final
+        weighted_candidates.append((w_final, rot_eff, stops_icaos, unvisited_cnt, owned_cnt))
+
+    # Populate pre_scored for compatible_icaos map visibility consistency
+    pre_scored = weighted_candidates
+
+    # If a live METAR weather filter is ALSO active alongside Surprise Me, fetch weather for top weighted destinations first!
+    if need_network_wx and weighted_candidates:
+        dest_best_w = {}
+        for w_f, r_e, _, _, _ in weighted_candidates:
+            for lg in r_e["legs"]:
+                aic = lg["arr_icao"]
+                if w_f > dest_best_w.get(aic, -1.0):
+                    dest_best_w[aic] = w_f
+        top_wx_dests = [ic for ic, _ in sorted(dest_best_w.items(), key=lambda kv: kv[1], reverse=True)[:120]]
+        weather_by_icao = get_cached_or_fetch_weather_batch(
+            top_wx_dests,
+            force_refresh=False,
+            network_fetch=True,
+        )
+        wx_filtered = []
+        for item in weighted_candidates:
+            r_e = item[1]
+            if any(
+                (weather_by_icao.get(lg["arr_icao"]) or {}).get("weather_tags")
+                and weather_filter in (weather_by_icao[lg["arr_icao"]]["weather_tags"] or [])
+                for lg in r_e["legs"]
+            ):
+                wx_filtered.append(item)
+        weighted_candidates = wx_filtered
+
+    # Exact Plackett-Luce / Exponential-Race weighted sampling WITHOUT replacement across FULL universe:
+    # E_i = -ln(U_i) / w_i -> P(argmin E == i) == w_i / sum(w_j) EXACTLY, zero numerical underflow!
+    if weighted_candidates:
+        raced = []
+        for item in weighted_candidates:
+            w_f = max(1e-6, float(item[0]))
+            u = max(1e-12, rng.random())
+            exp_key = (-math.log(u)) / w_f
+            raced.append((exp_key, item))
+        raced.sort(key=lambda x: x[0])
+        diverse_pool = [
+            (round(item[0] * 100.0, 2), item[1], item[2], item[3], item[4])
+            for _, item in raced[:min(limit, 24)]
+        ]
+        # Fetch cached (non-blocking) weather for final sampled pool (DEP & ARR) if not already fetched
+        if not need_network_wx:
+            sampled_icaos = []
+            for _, r_e, _, _, _ in diverse_pool[:12]:
+                for lg in r_e["legs"]:
+                    for ic_w in (lg["dep_icao"], lg["arr_icao"]):
+                        if ic_w and ic_w not in sampled_icaos:
+                            sampled_icaos.append(ic_w)
+            weather_by_icao = get_cached_or_fetch_weather_batch(
+                sampled_icaos[:45],
+                force_refresh=False,
+                network_fetch=False,
+            )
+    else:
+        diverse_pool = []
+
+    surprise_meta = {
+        "pool_size": len(weighted_candidates),
+        "fallback_tier": fallback_tier,
+        "requested_legs_count": requested_legs_count,
+        "actual_legs_count": actual_legs_count,
+        "legs_fallback_notice": legs_fallback_notice,
+        "solar_filter": solar_filter,
+        "solar_fallback_used": solar_fallback_used,
+        "reference_utc_hhmm": ref_clock_meta.get("ref_hhmm"),
+        "reference_time_mode": ref_clock_meta.get("time_mode"),
+        "logbook_rows_used": len(recent_lb),
+        "session_ring_size": len(sess_hist),
+    }
+    return diverse_pool, pre_scored, surprise_meta, weather_by_icao
+
+
+def _dispatch_rank_browse_candidates(
+    ap_geo,
+    arr_icao_filter,
+    challenging_only,
+    dep_mode,
+    diverse_pool,
+    has_arr_icao,
+    limit,
+    need_network_wx,
+    pre_scored,
+    prioritize_unvisited,
+    raw_rotations,
+    scenery_lookup,
+    shuffle_seed,
+    unvisited_only,
+    visits_map,
+    weather_by_icao,
+):
+    """Step 3, browse: deterministic scoring, diversity per airline and origin, then weather for the kept candidates."""
+    rng_browse = random.Random(shuffle_seed) if shuffle_seed is not None else None
+    for rot in raw_rotations:
+        al_info = rot["al_info"]
+        ac = rot["aircraft"]
+        legs = rot["legs"]
+
+        if has_arr_icao:
+            if legs[-1]["arr_icao"] != arr_icao_filter and not any(lg["arr_icao"] == arr_icao_filter for lg in legs):
+                continue
+
+        stops_icaos = [legs[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs]
+        unique_stops = set(stops_icaos)
+
+        unvisited_cnt = 0
+        owned_cnt = 0
+        payware_cnt = 0
+        for ic in unique_stops:
+            m = _get_airport_meta(ic, scenery_lookup, ap_geo, visits_map)
+            if m["is_unvisited"]:
+                unvisited_cnt += 1
+            if m["is_owned"]:
+                owned_cnt += 1
+            if m["category"] == "PAYWARE":
+                payware_cnt += 1
+
+        if unvisited_only and unvisited_cnt == 0:
+            continue
+        if challenging_only:
+            if not any(
+                challenging_airports.is_challenging_airport(lg["arr_icao"])
+                or challenging_airports.is_challenging_airport(lg["dep_icao"])
+                for lg in legs
+            ):
+                continue
+
+        # Compute realistic dispatch score
+        score = 0.0
+        if ac.get("is_scheduled_match", True):
+            score += 14.0
+        if ac.get("is_favorite"):
+            score += 35.0
+        if ac.get("has_matching_livery"):
+            score += 40.0
+        elif al_info.get("has_any_livery"):
+            score += 20.0
+        if ac.get("is_installed"):
+            score += 15.0
+
+        score += owned_cnt * 18.0
+        score += payware_cnt * 10.0
+        if prioritize_unvisited:
+            score += unvisited_cnt * 28.0
+        if float(rot.get("_solar_weight_mult") or 1.0) > 1.0:
+            score += 12.0
+
+        # Multi-leg bonus for distinct stops (A->B->C or A->B->C->A)
+        if len(legs) >= 2 and len(unique_stops) >= 3:
+            score += 16.0
+        if rng_browse is not None:
+            score += rng_browse.uniform(0.0, 22.0)
+
+        pre_scored.append((score, rot, stops_icaos, unvisited_cnt, owned_cnt))
+
+    pre_scored.sort(key=lambda x: x[0], reverse=True)
+
+    # Diversify top pool so one single hub/airline doesn't monopolize all slots
+    pair_seen = set()
+    airline_dep_counts = {}
+    pool_target = max(limit * 3, 90)
+
+    for item in pre_scored:
+        _, rot, stops_icaos, _, _ = item
+        al_name = rot["al_info"]["airline_name"]
+        sig = (al_name, tuple(stops_icaos))
+        if sig in pair_seen:
+            continue
+        pair_seen.add(sig)
+        ad_key = (al_name, stops_icaos[0])
+        if dep_mode != "SPECIFIC" and airline_dep_counts.get(ad_key, 0) >= 4:
+            continue
+        airline_dep_counts[ad_key] = airline_dep_counts.get(ad_key, 0) + 1
+        diverse_pool.append(item)
+        if len(diverse_pool) >= pool_target:
+            break
+
+    # Step 4: Batch fetch live weather for candidate departures & destinations
+    candidate_wx_icaos = []
+    for _, rot, _, _, _ in diverse_pool:
+        for lg in rot["legs"]:
+            for ic_w in (lg["arr_icao"], lg["dep_icao"]):
+                if ic_w and ic_w not in candidate_wx_icaos:
+                    candidate_wx_icaos.append(ic_w)
                 if len(candidate_wx_icaos) >= 90:
                     break
             if len(candidate_wx_icaos) >= 90:
                 break
+        if len(candidate_wx_icaos) >= 90:
+            break
 
-        weather_by_icao = get_cached_or_fetch_weather_batch(
-            candidate_wx_icaos[:90],
-            force_refresh=False,
-            network_fetch=need_network_wx,
-        )
+    weather_by_icao = get_cached_or_fetch_weather_batch(
+        candidate_wx_icaos[:90],
+        force_refresh=False,
+        network_fetch=need_network_wx,
+    )
+    return weather_by_icao
 
-    # Step 5: Build final enriched cards and apply weather filter
+
+def _dispatch_build_result_cards(
+    ap_geo,
+    diverse_pool,
+    hangar_state,
+    limit,
+    ref_dep_utc_ts,
+    scenery_lookup,
+    surprise_me,
+    visits_map,
+    weather_by_icao,
+    weather_filter,
+):
+    """Step 5: the enriched result cards (legs, aircraft, SimBrief airframe, weather), up to the limit."""
     results = []
     user_sb_map = hangar_state.get("simbrief_airframes") or {}
     saved_sb_list = hangar_state.get("saved_simbrief_airframes") or []
@@ -5799,15 +5371,23 @@ def search_global_dispatch_flights(filters=None):
 
         if len(results) >= limit:
             break
+    return results
 
-    surprise_pick = None
-    if surprise_me and results:
-        surprise_pick = results[0]
-        if surprise_meta is not None:
-            surprise_meta["winner_weight"] = surprise_pick.get("surprise_weight")
-        if filters.get("record_session", True) is not False:
-            record_surprise_session_pick(surprise_pick)
 
+def _dispatch_filter_facets(
+    ac_viable_map,
+    airline_stats_map,
+    catalog_by_id,
+    compatible_origin_set,
+    dep_mode,
+    fav_ids,
+    pre_scored,
+    results,
+    solar_filter,
+    weather_by_icao,
+    weather_filter,
+):
+    """Highlighted airports and the airline / aircraft lists offered in the filters, limited by the weather filter."""
     compatible_icaos_set = set()
     if weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR"):
         for r in results:
@@ -5910,8 +5490,23 @@ def search_global_dispatch_flights(filters=None):
             "viable_route_count": len(_apairs),
             "viable_destinations_count": len(_adests),
         }
+    return available_aircraft, available_airlines, compatible_icaos_set, hub_airlines
 
-    # Ensure active Business Jet / GA aircraft remain selectable in the Aircraft dropdown even after picking a DEP airport
+
+def _dispatch_keep_charter_aircraft_selectable(
+    _airport_matches_dest_scope,
+    airline_query,
+    all_hangar_ids,
+    ap_geo,
+    available_aircraft,
+    catalog_by_id,
+    dep_icao_filter,
+    dep_mode,
+    rwy_max,
+    scenery_lookup,
+    visits_map,
+):
+    """Keeps active business jets / GA aircraft selectable in the aircraft list after a departure airport is picked."""
     if not airline_query:
         _charter_hangar_acs = [
             catalog_by_id[aid] for aid in all_hangar_ids
@@ -5952,6 +5547,1386 @@ def search_global_dispatch_flights(filters=None):
                             "viable_route_count": _owned_cnt_quick,
                             "viable_destinations_count": _owned_cnt_quick,
                         }
+
+
+# ---------------------------------------------------------------------------
+# Helpers that used to be nested inside search_global_dispatch_flights, moved out verbatim.
+# The search values they read are bound once with functools.partial where they were defined.
+# ---------------------------------------------------------------------------
+
+def _dispatch_matches_scenery_source(ap_meta, src):
+    if src == "PAYWARE":
+        return ap_meta["category"] == "PAYWARE"
+    if src == "FREEWARE":
+        return ap_meta["category"] == "FREEWARE"
+    if src == "ASOBO":
+        return ap_meta["category"] == "ASOBO"
+    if src in ("ANY_OWNED", "OWNED", "OWNED_CUSTOM"):
+        return ap_meta["is_owned"]
+    return True
+
+
+def _dispatch_matches_layer1_sets(ap_meta, *, country_isos_set, pricing_cats_set, visible_icaos_set):
+    if visible_icaos_set is not None:
+        return ap_meta["icao"] in visible_icaos_set
+    if pricing_cats_set is not None and ap_meta["category"] not in pricing_cats_set:
+        return False
+    if country_isos_set is not None:
+        ap_c = str(ap_meta.get("country") or "").strip().upper()
+        if ap_c not in country_isos_set:
+            return False
+    return True
+
+
+def _dispatch_airport_matches_dest_scope(
+    ap_meta, is_final_leg=True,
+    *,
+    _matches_layer1_sets,
+    _matches_scenery_source,
+    allow_default_sceneries,
+    arr_icao_filter,
+    country_isos_set,
+    dep_mode,
+    dest_scope,
+    has_arr_icao,
+    legs_count,
+    owned_dest_only,
+    pricing_cats_set,
+    scenery_source,
+    strict_dest_display_filter,
+    visible_icaos_set,
+):
+    if has_arr_icao and is_final_leg and legs_count == 1:
+        return ap_meta["icao"] == arr_icao_filter
+    if has_arr_icao and ap_meta["icao"] == arr_icao_filter:
+        return True
+    if owned_dest_only and not ap_meta["is_owned"]:
+        return False
+    if dep_mode == "SPECIFIC":
+        if strict_dest_display_filter and (visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None):
+            if not _matches_layer1_sets(ap_meta):
+                return False
+            return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+        if pricing_cats_set is not None and ap_meta["category"] not in pricing_cats_set:
+            return False
+        if country_isos_set is not None:
+            ap_c = str(ap_meta.get("country") or "").strip().upper()
+            if ap_c not in country_isos_set:
+                return False
+        if scenery_source in ("PAYWARE", "FREEWARE", "ASOBO"):
+            return _matches_scenery_source(ap_meta, scenery_source)
+        if dest_scope == "PAYWARE_ONLY":
+            return ap_meta["category"] == "PAYWARE"
+        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+    if visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None:
+        if not _matches_layer1_sets(ap_meta):
+            return False
+        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+    if scenery_source:
+        if not _matches_scenery_source(ap_meta, scenery_source):
+            return False
+        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+    if dest_scope == "PAYWARE_ONLY":
+        return ap_meta["category"] == "PAYWARE"
+    if dest_scope == "OWNED_CUSTOM":
+        return ap_meta["is_owned"]
+    return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+
+
+def _dispatch_airport_matches_dep_scope(
+    ap_meta,
+    *,
+    _matches_layer1_sets,
+    _matches_scenery_source,
+    allow_default_sceneries,
+    country_isos_set,
+    dep_icao_filter,
+    dep_mode,
+    pricing_cats_set,
+    scenery_source,
+    visible_icaos_set,
+):
+    if dep_mode == "SPECIFIC":
+        return ap_meta["icao"] == dep_icao_filter
+    if visible_icaos_set is not None or pricing_cats_set is not None or country_isos_set is not None:
+        if not _matches_layer1_sets(ap_meta):
+            return False
+        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+    if scenery_source:
+        if not _matches_scenery_source(ap_meta, scenery_source):
+            return False
+        return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+    if dep_mode == "ANY_PAYWARE":
+        return ap_meta["category"] == "PAYWARE"
+    if dep_mode == "ANY_OWNED":
+        return ap_meta["is_owned"]
+    return True if allow_default_sceneries else bool(ap_meta["is_owned"])
+
+
+def _dispatch_eval_single_leg(
+    orig_ic, dest_ic, al_info, candidate_pool_ids=None,
+    *,
+    _eval_leg_memo,
+    _stage_sched_cache,
+    ap_geo,
+    catalog_by_id,
+    covered_icaos_by_ac,
+    fav_ids,
+    inst_ids,
+    max_dur,
+    min_dur,
+    require_installed_livery,
+    rwy_max,
+    target_ac_ids,
+):
+    use_memo = (candidate_pool_ids is None)
+    if use_memo:
+        m_key = (al_info["airline_name"], orig_ic, dest_ic)
+        if m_key in _eval_leg_memo:
+            return _eval_leg_memo[m_key]
+
+    o_geo = ap_geo.get(orig_ic)
+    d_geo = ap_geo.get(dest_ic)
+    if not o_geo or not d_geo:
+        if use_memo:
+            _eval_leg_memo[m_key] = None
+        return None
+    dist_nm = haversine_nm(o_geo["lat"], o_geo["lon"], d_geo["lat"], d_geo["lon"])
+    if dist_nm < 15.0:
+        if use_memo:
+            _eval_leg_memo[m_key] = None
+        return None
+
+    # Quick duration pre-check using typical cruise bounds before full aircraft matching
+    if min_dur > 0 or max_dur < 99999:
+        approx_dur = int(round((dist_nm / 390.0) * 60.0 + 22.0))
+        if (min_dur > 0 and approx_dur < (min_dur - 25)) or (max_dur < 99999 and approx_dur > (max_dur + 45)):
+            if use_memo:
+                _eval_leg_memo[m_key] = None
+            return None
+
+    base_fleet = al_info["base_fleet"]
+    if not base_fleet:
+        if dist_nm < 300:
+            allowed_fams = ["A320_FAM", "B737_FAM", "A220_FAM", "ERJ_FAM", "ATR_FAM", "CRJ_FAM"]
+        elif dist_nm < 1600:
+            allowed_fams = ["A320_FAM", "B737_FAM", "A220_FAM", "ERJ_FAM"]
+        elif dist_nm < 3200:
+            allowed_fams = ["A320_FAM", "B737_FAM", "A330_FAM", "B787_FAM", "A350_FAM", "B777_FAM"]
+        else:
+            allowed_fams = ["A350_FAM", "B777_FAM", "B787_FAM", "A330_FAM", "A380_FAM", "B747_FAM"]
+    else:
+        allowed_fams = base_fleet
+
+    comp_fams = []
+    for fam in allowed_fams:
+        min_d, max_d = FAMILY_STAGE_LIMITS_NM.get(fam, (20, 8500))
+        if len(allowed_fams) <= 2:
+            min_d = min(min_d, 40)
+        if min_d <= dist_nm <= max_d:
+            comp_fams.append(fam)
+    if not comp_fams:
+        for fam in allowed_fams:
+            _, max_d = FAMILY_STAGE_LIMITS_NM.get(fam, (20, 8500))
+            if dist_nm <= max_d:
+                comp_fams.append(fam)
+        if not comp_fams:
+            comp_fams = list(allowed_fams[:2])
+
+    o_rwy = rwy_max.get(orig_ic, 8000)
+    d_rwy = rwy_max.get(dest_ic, 8000)
+    lim_rwy = min(o_rwy, d_rwy)
+    liv_ac_ids = al_info["user_livery_aircraft_ids"]
+    ac_pool = candidate_pool_ids if candidate_pool_ids is not None else target_ac_ids
+
+    al_ic_code = al_info.get("airline_icao") or ""
+    dist_bucket = 0 if dist_nm < 400 else (1 if dist_nm < 1400 else (2 if dist_nm < 2800 else 3))
+    sched_key = (al_ic_code, tuple(comp_fams), dist_bucket)
+    sched_cached = _stage_sched_cache.get(sched_key)
+    if sched_cached is None:
+        exact_stage_icaos, is_curated_al = resolve_stage_scheduled_icaos(al_ic_code, comp_fams, dist_nm)
+        exact_stage_set = set(exact_stage_icaos)
+        subst_icaos_ordered = build_ordered_variant_subst_icaos(exact_stage_icaos) if is_curated_al else []
+        subst_rank_map = {ic: idx for idx, ic in enumerate(subst_icaos_ordered)}
+        sched_cached = (exact_stage_icaos, is_curated_al, exact_stage_set, subst_rank_map)
+        _stage_sched_cache[sched_key] = sched_cached
+    else:
+        exact_stage_icaos, is_curated_al, exact_stage_set, subst_rank_map = sched_cached
+
+    exact_candidates = []
+    subst_candidates = []
+
+    for ac_id in ac_pool:
+        ac = catalog_by_id.get(ac_id)
+        if not ac:
+            continue
+        fam = ac.get("family_group", "")
+        cov = covered_icaos_by_ac.get(ac_id) or set()
+        is_exact_match = False
+        subst_rk = 999
+
+        if is_curated_al:
+            if cov & exact_stage_set:
+                is_exact_match = True
+            elif ac_id not in NON_AIRLINE_SPECIAL_AIRCRAFT_IDS:
+                sub_hits = [subst_rank_map[ic] for ic in cov if ic in subst_rank_map]
+                if sub_hits:
+                    subst_rk = min(sub_hits)
+                else:
+                    continue
+            else:
+                continue
+        else:
+            if ac_id in NON_AIRLINE_SPECIAL_AIRCRAFT_IDS:
+                continue
+            if fam not in comp_fams:
+                continue
+            is_exact_match = True
+
+        if lim_rwy < int(ac.get("min_runway_ft") or 4500):
+            continue
+        if dist_nm > int(ac.get("max_range_nm") or 3500):
+            continue
+        has_liv = ac_id in liv_ac_ids
+        if require_installed_livery and not has_liv:
+            continue
+        dur_m, dur_s = compute_flight_duration(
+            dist_nm, ac.get("cruise_kts", 455), dep_icao=orig_ic, arr_icao=dest_ic
+        )
+        if (min_dur > 0 and dur_m < min_dur) or (max_dur < 99999 and dur_m > max_dur):
+            continue
+        is_fav = ac_id in fav_ids
+        is_inst = ac_id in inst_ids
+        entry = {
+            "id": ac_id,
+            "name": ac.get("name"),
+            "icao_type": ac.get("icao_type"),
+            "family_group": fam,
+            "cruise_kts": ac.get("cruise_kts", 455),
+            "is_favorite": is_fav,
+            "is_installed": is_inst,
+            "has_matching_livery": has_liv,
+            "is_scheduled_match": is_exact_match,
+            "_subst_rank": subst_rk,
+            "duration_min": dur_m,
+            "duration_str": dur_s,
+        }
+        if is_exact_match:
+            exact_candidates.append(entry)
+        else:
+            subst_candidates.append(entry)
+
+    if exact_candidates:
+        # If exact scheduled candidates lack a livery while a close active substitution HAS a real livery,
+        # include the livery-bearing substitution so real-livery flights (e.g. Fenix A321 AJet TC-GPD) are never discarded!
+        exact_has_liv = any(c["has_matching_livery"] for c in exact_candidates)
+        subst_with_liv = [c for c in subst_candidates if c["has_matching_livery"]]
+        candidate_aircraft = (exact_candidates + subst_with_liv) if (not exact_has_liv and subst_with_liv) else exact_candidates
+        candidate_aircraft.sort(
+            key=lambda x: (
+                not (x["is_favorite"] and x["has_matching_livery"]),
+                not x["has_matching_livery"],
+                not x["is_scheduled_match"],
+                not x["is_favorite"],
+                not x["is_installed"],
+                str(x.get("name") or ""),
+            )
+        )
+    elif subst_candidates:
+        candidate_aircraft = subst_candidates
+        candidate_aircraft.sort(
+            key=lambda x: (
+                not x["has_matching_livery"],
+                x["_subst_rank"],
+                not x["is_favorite"],
+                not x["is_installed"],
+                str(x.get("name") or ""),
+            )
+        )
+    else:
+        if use_memo:
+            _eval_leg_memo[m_key] = None
+        return None
+
+    best_ac = candidate_aircraft[0]
+    if exact_stage_icaos:
+        equip_icaos = list(exact_stage_icaos[:5])
+    else:
+        equip_icaos = []
+        for ca in candidate_aircraft:
+            ic_t = ca.get("icao_type")
+            if ic_t and ic_t not in equip_icaos:
+                equip_icaos.append(ic_t)
+
+    res_leg = {
+        "dep_icao": orig_ic,
+        "arr_icao": dest_ic,
+        "distance_nm": int(round(dist_nm)),
+        "duration_min": best_ac["duration_min"],
+        "duration_str": best_ac["duration_str"],
+        "primary_aircraft": best_ac,
+        "candidate_aircraft": candidate_aircraft,
+        "compatible_ac_ids": {ca["id"] for ca in candidate_aircraft},
+        "exact_compatible_ac_ids": {ca["id"] for ca in exact_candidates},
+        "scheduled_fleet_icaos": exact_stage_icaos,
+        "equipment_icaos": equip_icaos[:5],
+    }
+    if use_memo:
+        _eval_leg_memo[m_key] = res_leg
+    return res_leg
+
+
+def _dispatch_cached_sun_alt(lat_v: float, lon_v: float, ts_v: float, *, _solar_alt_cache) -> float:
+    key = (round(float(lat_v), 2), round(float(lon_v), 2), int(float(ts_v) // 300))
+    cached = _solar_alt_cache.get(key)
+    if cached is not None:
+        return cached
+    try:
+        alt_deg, _, _ = compute_solar_elevation_deg(lat_v, lon_v, ts_v)
+    except Exception:
+        alt_deg = 20.0
+    _solar_alt_cache[key] = alt_deg
+    return alt_deg
+
+
+def _dispatch_check_single_leg_solar(
+    orig_meta_s, dest_meta_s, dur_m: int,
+    *,
+    _get_cached_sun_alt,
+    ref_dep_utc_ts,
+    solar_filter,
+) -> tuple:
+    if solar_filter == "ANY":
+        return True, True
+    d_alt = _get_cached_sun_alt(orig_meta_s["lat"], orig_meta_s["lon"], ref_dep_utc_ts)
+    a_alt = _get_cached_sun_alt(dest_meta_s["lat"], dest_meta_s["lon"], ref_dep_utc_ts + (int(dur_m) * 60.0))
+    s_ok, r_ok, _ = evaluate_leg_solar_match(d_alt, a_alt, solar_filter)
+    return s_ok, r_ok
+
+
+def _dispatch_out_legs_for_node(
+    al_info, node_ic: str, require_owned: bool=False,
+    *,
+    _airport_matches_dest_scope,
+    _eval_single_leg,
+    _expanded_out_nodes,
+    adj_by_airline,
+    ap_geo,
+    dep_icao_filter,
+    dep_mode,
+    routes_db,
+    scenery_lookup,
+    visits_map,
+) -> list:
+    """
+    Returns real, duration/fleet-compatible outgoing legs for `al_info` from `node_ic`.
+    In STATE_1, directly reuses pre-evaluated adj_by_airline (0 extra work).
+    In STATE_2 (specific origin), lazily evaluates & memoizes outgoing edges from reachable intermediate hubs.
+    """
+    al_nm = al_info["airline_name"]
+    if dep_mode != "SPECIFIC":
+        legs_list = (adj_by_airline.get(al_nm) or {}).get(node_ic) or []
+        if require_owned:
+            return [lg for lg in legs_list if _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)["is_owned"]]
+        return legs_list
+
+    exp_key = (al_nm, node_ic)
+    if exp_key not in _expanded_out_nodes:
+        _expanded_out_nodes.add(exp_key)
+        if node_ic != dep_icao_filter:
+            raw_dests = (routes_db.get(node_ic) or {}).get(al_nm) or []
+            built = []
+            for d_raw in raw_dests:
+                d_ic = str(d_raw or "").strip().upper()
+                if not d_ic or d_ic == node_ic or is_commercial_closed_airport(d_ic, ap_geo):
+                    continue
+                d_meta = _get_airport_meta(d_ic, scenery_lookup, ap_geo, visits_map)
+                if not _airport_matches_dest_scope(d_meta, is_final_leg=False):
+                    continue
+                lg_eval = _eval_single_leg(node_ic, d_ic, al_info)
+                if lg_eval:
+                    built.append(lg_eval)
+            if built:
+                adj_by_airline.setdefault(al_nm, {})[node_ic] = built
+    legs_list = (adj_by_airline.get(al_nm) or {}).get(node_ic) or []
+    if require_owned:
+        return [lg for lg in legs_list if _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)["is_owned"]]
+    return legs_list
+
+
+def _dispatch_rank_out_edges(
+    legs_list: list, require_liv_first: bool=True,
+    *,
+    ap_geo,
+    challenging_only,
+    cooldown_profile,
+    prioritize_unvisited,
+    rng,
+    scenery_lookup,
+    shuffle_seed,
+    surprise_me,
+    visits_map,
+) -> list:
+    """Orders outgoing edges favoring owned addons, unvisited stops, livery-eligible aircraft & Logbook freshness."""
+    if len(legs_list) <= 1:
+        return list(legs_list)
+    scored = []
+    lb_ap = (cooldown_profile["lb"]["airport"] if cooldown_profile else {})
+    for lg in legs_list:
+        arr_ic = lg["arr_icao"]
+        am = _get_airport_meta(arr_ic, scenery_lookup, ap_geo, visits_map)
+        sc_v = 0.0
+        if am["is_owned"]:
+            sc_v += 4.0
+        if prioritize_unvisited and am["is_unvisited"]:
+            sc_v += 2.0
+        if challenging_only and challenging_airports.is_challenging_airport(arr_ic):
+            sc_v += 4.5
+        if require_liv_first and lg["primary_aircraft"].get("has_matching_livery"):
+            sc_v += 1.5
+        if lb_ap and arr_ic in lb_ap:
+            sc_v += _eval_dim_weight(lb_ap, arr_ic, _COOLDOWN_DIM_PARAMS["airport"][0]) * 2.0
+        else:
+            sc_v += 2.0
+        if surprise_me or shuffle_seed is not None:
+            sc_v += rng.uniform(0.0, 2.5)
+        scored.append((sc_v, lg))
+    scored.sort(key=lambda x: x[0], reverse=True)
+    return [lg for _, lg in scored]
+
+
+def _dispatch_origin_passes_solar_prefilter(
+    orig_ic: str,
+    *,
+    _get_cached_sun_alt,
+    ap_geo,
+    ref_dep_utc_ts,
+    scenery_lookup,
+    solar_filter,
+    visits_map,
+) -> bool:
+    """Skips building hopeless multi-leg chains from nocturnal hubs when DAYLIGHT is active (and vice versa)."""
+    if solar_filter == "ANY":
+        return True
+    om = _get_airport_meta(orig_ic, scenery_lookup, ap_geo, visits_map)
+    d_alt = _get_cached_sun_alt(om["lat"], om["lon"], ref_dep_utc_ts)
+    if solar_filter == "DAYLIGHT":
+        return d_alt >= 0.0
+    if solar_filter == "NIGHT":
+        return d_alt < -2.0
+    return True
+
+
+def _dispatch_build_rotations_for_legs_count(
+    target_n: int, require_owned_hops: bool=False,
+    *,
+    _get_out_legs_for_node,
+    _origin_passes_solar_prefilter,
+    _rank_out_edges,
+    adj_by_airline,
+    al_info_by_name,
+    dep_icao_filter,
+    dep_mode,
+    leg1_candidates,
+    rng,
+    shuffle_seed,
+    surprise_me,
+) -> list:
+    """
+    Builds realistic, strictly single-airline `target_n`-leg rotations (1..4) from adj_by_airline.
+    Invariants enforced unconditionally:
+      - 100% of legs are real routes in routes_db for the exact same airline_name
+      - Shared eligible Hangar aircraft intersection across ALL N legs is non-empty
+      - Every directed edge (u_i, v_i) in the rotation is strictly unique (ZERO A->B->A->B ping-pong!)
+      - No non-hub outstation is visited twice
+    """
+    if target_n <= 1:
+        return [
+            {
+                "al_info": al_info,
+                "aircraft": leg1["primary_aircraft"],
+                "equipment_icaos": leg1["equipment_icaos"],
+                "legs": [leg1],
+            }
+            for al_info, leg1 in leg1_candidates
+        ]
+
+    rotations_out = []
+    seen_chain_sigs = set()
+    max_per_base = 40 if dep_mode == "SPECIFIC" else 8
+    max_per_airline = 70 if dep_mode == "SPECIFIC" else 110
+    global_cap = 2200 if dep_mode == "SPECIFIC" else 3600
+
+    def _try_add(al_info, legs_seq: list, shared_ac: set) -> bool:
+        if not shared_ac or len(legs_seq) != target_n:
+            return False
+        # Absolute invariant: every directed edge (u, v) strictly unique -> zero ping-pong!
+        dir_edges = {(lg["dep_icao"], lg["arr_icao"]) for lg in legs_seq}
+        if len(dir_edges) != target_n:
+            return False
+        stops = tuple([legs_seq[0]["dep_icao"]] + [lg["arr_icao"] for lg in legs_seq])
+        sig = (al_info["airline_name"], stops)
+        if sig in seen_chain_sigs:
+            return False
+        seen_chain_sigs.add(sig)
+        p0 = legs_seq[0]["primary_aircraft"]
+        chosen = p0 if p0["id"] in shared_ac else next(
+            (ca for ca in (legs_seq[0].get("candidate_aircraft") or []) if ca["id"] in shared_ac),
+            p0,
+        )
+        rotations_out.append({
+            "al_info": al_info,
+            "aircraft": chosen,
+            "equipment_icaos": legs_seq[0]["equipment_icaos"],
+            "legs": list(legs_seq),
+            "_shared_ac_ids": set(shared_ac),
+        })
+        return True
+
+    al_names_order = list(adj_by_airline.keys())
+    if surprise_me or shuffle_seed is not None:
+        rng.shuffle(al_names_order)
+    # Prioritize airlines with installed liveries first so global cap never starves Tier-1 livery carriers
+    al_names_order.sort(key=lambda nm: not bool((al_info_by_name.get(nm) or {}).get("has_any_livery")))
+
+    for al_nm in al_names_order:
+        if len(rotations_out) >= global_cap:
+            break
+        al_info = al_info_by_name.get(al_nm)
+        if not al_info:
+            continue
+        al_cnt = 0
+        start_nodes = [dep_icao_filter] if dep_mode == "SPECIFIC" else list((adj_by_airline.get(al_nm) or {}).keys())
+        if surprise_me or shuffle_seed is not None:
+            rng.shuffle(start_nodes)
+
+        for a_ic in start_nodes:
+            if al_cnt >= max_per_airline or len(rotations_out) >= global_cap:
+                break
+            if not _origin_passes_solar_prefilter(a_ic):
+                continue
+            out_a_raw = _get_out_legs_for_node(al_info, a_ic, require_owned=require_owned_hops)
+            if not out_a_raw:
+                continue
+            out_a = _rank_out_edges(out_a_raw)
+            out_a_by_dest = {lg["arr_icao"]: lg for lg in out_a}
+            base_cnt = 0
+
+            if target_n == 2:
+                # Pattern 2A (Return A->B->A) & Pattern 2B (Transit A->B->C, C != A)
+                for leg1 in out_a[:14]:
+                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                        break
+                    b_ic = leg1["arr_icao"]
+                    out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
+                    if not out_b:
+                        continue
+                    # 2A: Check real return B -> A
+                    ret_ba = next((lg for lg in out_b if lg["arr_icao"] == a_ic), None)
+                    if ret_ba:
+                        sh = leg1["compatible_ac_ids"] & ret_ba["compatible_ac_ids"]
+                        if sh and _try_add(al_info, [leg1, ret_ba], sh):
+                            base_cnt += 1
+                            al_cnt += 1
+                    # 2B: Real onward B -> C (C != A)
+                    c_added = 0
+                    for leg2 in out_b:
+                        if c_added >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        c_ic = leg2["arr_icao"]
+                        if c_ic == a_ic or c_ic == b_ic:
+                            continue
+                        sh = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
+                        if sh and _try_add(al_info, [leg1, leg2], sh):
+                            c_added += 1
+                            base_cnt += 1
+                            al_cnt += 1
+
+            elif target_n == 3:
+                # Pre-collect bidirectional spokes from A for fast Pattern 3A (A->B->A->C)
+                bidir_a = []
+                for lg_ab in out_a[:12]:
+                    b_ic = lg_ab["arr_icao"]
+                    out_b = _get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops)
+                    lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
+                    if lg_ba:
+                        sh_aba = lg_ab["compatible_ac_ids"] & lg_ba["compatible_ac_ids"]
+                        if sh_aba:
+                            bidir_a.append((lg_ab, lg_ba, sh_aba))
+
+                # Pattern 3A: Classic Hub Double-Spoke A -> B -> A -> C (C not in {A, B})
+                for lg_ab, lg_ba, sh_aba in bidir_a[:6]:
+                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                        break
+                    b_ic = lg_ab["arr_icao"]
+                    added_c = 0
+                    for lg_ac in out_a:
+                        if added_c >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        c_ic = lg_ac["arr_icao"]
+                        if c_ic == b_ic or c_ic == a_ic:
+                            continue
+                        sh3 = sh_aba & lg_ac["compatible_ac_ids"]
+                        if sh3 and _try_add(al_info, [lg_ab, lg_ba, lg_ac], sh3):
+                            added_c += 1
+                            base_cnt += 1
+                            al_cnt += 1
+
+                # Pattern 3B (Triangle A->B->C->A), Pattern 3C (Outstation->Hub->Spoke->Hub B->H->C->H), Pattern 3D (A->B->C->D)
+                for leg1 in out_a[:10]:
+                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                        break
+                    b_ic = leg1["arr_icao"]
+                    out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
+                    for leg2 in out_b[:8]:
+                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        c_ic = leg2["arr_icao"]
+                        if c_ic == a_ic or c_ic == b_ic:
+                            continue
+                        sh12 = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
+                        if not sh12:
+                            continue
+                        out_c = _rank_out_edges(_get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops))
+                        if not out_c:
+                            continue
+                        # 3B: Closed triangle A -> B -> C -> A
+                        lg_ca = next((x for x in out_c if x["arr_icao"] == a_ic), None)
+                        if lg_ca:
+                            sh3 = sh12 & lg_ca["compatible_ac_ids"]
+                            if sh3 and _try_add(al_info, [leg1, leg2, lg_ca], sh3):
+                                base_cnt += 1
+                                al_cnt += 1
+                        # 3C: Outstation -> Hub -> Spoke -> Hub (s0=a_ic, s1=b_ic, s2=c_ic, s3=b_ic)
+                        if base_cnt < max_per_base and al_cnt < max_per_airline:
+                            lg_cb = next((x for x in out_c if x["arr_icao"] == b_ic), None)
+                            if lg_cb:
+                                sh3 = sh12 & lg_cb["compatible_ac_ids"]
+                                if sh3 and _try_add(al_info, [leg1, leg2, lg_cb], sh3):
+                                    base_cnt += 1
+                                    al_cnt += 1
+                        # 3D: Open onward chain A -> B -> C -> D (all 4 stops distinct)
+                        if base_cnt < max_per_base and al_cnt < max_per_airline:
+                            for leg3 in out_c[:2]:
+                                d_ic = leg3["arr_icao"]
+                                if d_ic in (a_ic, b_ic, c_ic):
+                                    continue
+                                sh3 = sh12 & leg3["compatible_ac_ids"]
+                                if sh3 and _try_add(al_info, [leg1, leg2, leg3], sh3):
+                                    base_cnt += 1
+                                    al_cnt += 1
+                                    break
+
+            elif target_n == 4:
+                # Pre-collect bidirectional spokes from A for Pattern 4A (A->B->A->C->A)
+                bidir_a = []
+                for lg_ab in out_a[:12]:
+                    b_ic = lg_ab["arr_icao"]
+                    out_b = _get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops)
+                    lg_ba = next((x for x in out_b if x["arr_icao"] == a_ic), None)
+                    if lg_ba:
+                        sh_aba = lg_ab["compatible_ac_ids"] & lg_ba["compatible_ac_ids"]
+                        if sh_aba:
+                            bidir_a.append((lg_ab, lg_ba, sh_aba))
+
+                # Pattern 4A: Classic Full-Day Crew Rotation A -> B -> A -> C -> A (B != C, returns home to A!)
+                for idx_b in range(min(len(bidir_a), 6)):
+                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                        break
+                    lg_ab, lg_ba, sh_ab = bidir_a[idx_b]
+                    b_ic = lg_ab["arr_icao"]
+                    c_pairs = 0
+                    for idx_c in range(len(bidir_a)):
+                        if c_pairs >= 2 or base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        if idx_c == idx_b:
+                            continue
+                        lg_ac, lg_ca, sh_ac = bidir_a[idx_c]
+                        if lg_ac["arr_icao"] == b_ic:
+                            continue
+                        sh4 = sh_ab & sh_ac
+                        if sh4 and _try_add(al_info, [lg_ab, lg_ba, lg_ac, lg_ca], sh4):
+                            c_pairs += 1
+                            base_cnt += 1
+                            al_cnt += 1
+
+                # Pattern 4B: Outstation Full-Day via Hub: A(outstation) -> H(hub) -> C -> H -> A (returns home to A!)
+                # or A -> H -> C -> H -> D (all distinct outstations) — ideal for Fly From LDDU!
+                for leg1 in out_a[:8]:
+                    if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                        break
+                    h_ic = leg1["arr_icao"]
+                    out_h = _rank_out_edges(_get_out_legs_for_node(al_info, h_ic, require_owned=require_owned_hops))
+                    if len(out_h) < 2:
+                        continue
+                    lg_ha = next((x for x in out_h if x["arr_icao"] == a_ic), None)
+                    for lg_hc in out_h[:8]:
+                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        c_ic = lg_hc["arr_icao"]
+                        if c_ic == a_ic or c_ic == h_ic:
+                            continue
+                        sh12 = leg1["compatible_ac_ids"] & lg_hc["compatible_ac_ids"]
+                        if not sh12:
+                            continue
+                        out_c = _get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops)
+                        lg_ch = next((x for x in out_c if x["arr_icao"] == h_ic), None)
+                        if not lg_ch:
+                            continue
+                        sh123 = sh12 & lg_ch["compatible_ac_ids"]
+                        if not sh123:
+                            continue
+                        # 4B-Home: A -> H -> C -> H -> A (e.g. LDDU -> LGAV -> LROP -> LGAV -> LDDU!)
+                        if lg_ha:
+                            sh4 = sh123 & lg_ha["compatible_ac_ids"]
+                            if sh4 and _try_add(al_info, [leg1, lg_hc, lg_ch, lg_ha], sh4):
+                                base_cnt += 1
+                                al_cnt += 1
+                        # 4B-Open: A -> H -> C -> H -> D (D not in {A, H, C})
+                        if base_cnt < max_per_base and al_cnt < max_per_airline:
+                            for lg_hd in out_h[:4]:
+                                d_ic = lg_hd["arr_icao"]
+                                if d_ic in (a_ic, h_ic, c_ic):
+                                    continue
+                                sh4 = sh123 & lg_hd["compatible_ac_ids"]
+                                if sh4 and _try_add(al_info, [leg1, lg_hc, lg_ch, lg_hd], sh4):
+                                    base_cnt += 1
+                                    al_cnt += 1
+                                    break
+
+                # Pattern 4C: Point-to-Point 4-leg loop A->B->C->D->A or chain A->B->C->D->E (all intermediate stops distinct)
+                if base_cnt < max_per_base and al_cnt < max_per_airline:
+                    for leg1 in out_a[:5]:
+                        if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                            break
+                        b_ic = leg1["arr_icao"]
+                        out_b = _rank_out_edges(_get_out_legs_for_node(al_info, b_ic, require_owned=require_owned_hops))
+                        for leg2 in out_b[:4]:
+                            if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                                break
+                            c_ic = leg2["arr_icao"]
+                            if c_ic in (a_ic, b_ic):
+                                continue
+                            sh12 = leg1["compatible_ac_ids"] & leg2["compatible_ac_ids"]
+                            if not sh12:
+                                continue
+                            out_c = _rank_out_edges(_get_out_legs_for_node(al_info, c_ic, require_owned=require_owned_hops))
+                            for leg3 in out_c[:3]:
+                                if base_cnt >= max_per_base or al_cnt >= max_per_airline:
+                                    break
+                                d_ic = leg3["arr_icao"]
+                                if d_ic in (a_ic, b_ic, c_ic):
+                                    continue
+                                sh123 = sh12 & leg3["compatible_ac_ids"]
+                                if not sh123:
+                                    continue
+                                out_d = _rank_out_edges(_get_out_legs_for_node(al_info, d_ic, require_owned=require_owned_hops))
+                                if not out_d:
+                                    continue
+                                # Prefer closing loop D -> A, else distinct E
+                                lg_da = next((x for x in out_d if x["arr_icao"] == a_ic), None)
+                                if lg_da:
+                                    sh4 = sh123 & lg_da["compatible_ac_ids"]
+                                    if sh4 and _try_add(al_info, [leg1, leg2, leg3, lg_da], sh4):
+                                        base_cnt += 1
+                                        al_cnt += 1
+                                        continue
+                                for leg4 in out_d[:2]:
+                                    e_ic = leg4["arr_icao"]
+                                    if e_ic in (a_ic, b_ic, c_ic, d_ic):
+                                        continue
+                                    sh4 = sh123 & leg4["compatible_ac_ids"]
+                                    if sh4 and _try_add(al_info, [leg1, leg2, leg3, leg4], sh4):
+                                        base_cnt += 1
+                                        al_cnt += 1
+                                        break
+
+    return rotations_out
+
+
+def _dispatch_apply_solar_filter_to_rotations(
+    rots: list,
+    *,
+    _get_cached_sun_alt,
+    ap_geo,
+    ref_dep_utc_ts,
+    scenery_lookup,
+    solar_filter,
+    visits_map,
+) -> tuple:
+    if solar_filter == "ANY":
+        for rot in rots:
+            rot["_solar_weight_mult"] = 1.0
+        return rots, False
+    strict_rots = []
+    relaxed_rots = []
+    for rot in rots:
+        legs_r = rot["legs"]
+        cum_m = 0
+        leg_alts = []
+        for lg in legs_r:
+            dm = _get_airport_meta(lg["dep_icao"], scenery_lookup, ap_geo, visits_map)
+            am = _get_airport_meta(lg["arr_icao"], scenery_lookup, ap_geo, visits_map)
+            dur_m = int(lg["duration_min"])
+            l_dep_ts = ref_dep_utc_ts + (cum_m * 60.0)
+            l_arr_ts = l_dep_ts + (dur_m * 60.0)
+            d_alt = _get_cached_sun_alt(dm["lat"], dm["lon"], l_dep_ts)
+            a_alt = _get_cached_sun_alt(am["lat"], am["lon"], l_arr_ts)
+            leg_alts.append((d_alt, a_alt))
+            cum_m += dur_m + 30
+        s_ok, r_ok, s_mult = evaluate_rotation_solar_match(leg_alts, solar_filter)
+        rot["_solar_weight_mult"] = s_mult
+        rot["_dep_sun_alt"] = leg_alts[0][0] if leg_alts else None
+        rot["_arr_sun_alt"] = leg_alts[-1][1] if leg_alts else None
+        if s_ok:
+            strict_rots.append(rot)
+        elif r_ok:
+            relaxed_rots.append(rot)
+    if strict_rots:
+        return strict_rots, False
+    if relaxed_rots:
+        return relaxed_rots, True
+    return [], False
+
+
+def search_global_dispatch_flights(filters=None):
+    """
+    Global "Instant Flight Finder" (`DISPATCH` Panel) Engine.
+    Supports:
+      - Departure: ANY_OWNED (Payware/Freeware/Asobo), ANY_PAYWARE, or SPECIFIC airport ICAO
+      - Destination Scope: OWNED_CUSTOM (Payware/Freeware/Asobo), PAYWARE_ONLY, or ALL
+      - Aircraft Filter: FAVORITES, INSTALLED, ALL, or specific aircraft_id / icao_type
+      - Livery Filter: livery_only (only airlines where the user owns a matching livery)
+      - Duration Slider: min_duration_min .. max_duration_min (applied per leg individually)
+      - Multi-Leg Rotation Mode: 1, 2, 3, or 4 real single-airline legs (zero fake routes, zero ping-pong)
+      - Smart Toggles: prioritize_unvisited, unvisited_only, weather_filter, solar_filter (ANY/DAYLIGHT/GOLDEN_HOUR/NIGHT)
+    """
+
+    t0 = time.time()
+    filters = filters if isinstance(filters, dict) else {}
+
+    ap_geo, rwy_max, _, routes_db = _load_static_databases()
+    hangar_state = _get_fast_hangar_state()
+    visits_map = load_scenery_visits()
+    scenery_lookup = _load_installed_scenery_lookup(ap_geo, visits_map)
+
+    # Parse filter inputs (supports unified global Layer-1 filter sync + legacy scenery_source fallback)
+    scenery_source = str(filters.get("scenery_source") or "").strip().upper()
+    raw_vis_icaos = filters.get("allowed_visible_icaos")
+    visible_icaos_set = (
+        {str(x).strip().upper() for x in raw_vis_icaos if x}
+        if isinstance(raw_vis_icaos, list)
+        else None
+    )
+    raw_pricing_cats = filters.get("allowed_pricing_categories")
+    pricing_cats_set = (
+        {str(x).strip().upper() for x in raw_pricing_cats if x}
+        if isinstance(raw_pricing_cats, list) and len(raw_pricing_cats) > 0
+        else None
+    )
+    raw_country_isos = filters.get("allowed_country_isos")
+    country_isos_set = (
+        {str(x).strip().upper() for x in raw_country_isos if x}
+        if isinstance(raw_country_isos, list) and len(raw_country_isos) > 0
+        else None
+    )
+    strict_dest_display_filter = bool(filters.get("strict_dest_display_filter", False))
+
+    dep_mode = str(filters.get("dep_mode") or "ANY_OWNED").strip().upper()
+    dep_icao_filter = str(filters.get("dep_icao") or "").strip().upper()
+    if dep_icao_filter and len(dep_icao_filter) in (3, 4):
+        dep_mode = "SPECIFIC"
+
+    arr_icao_filter = str(filters.get("arr_icao") or "").strip().upper()
+    has_arr_icao = bool(arr_icao_filter and len(arr_icao_filter) in (3, 4))
+
+    dest_scope = str(filters.get("dest_scope") or "OWNED_CUSTOM").strip().upper()
+    owned_dest_only = bool(filters.get("owned_dest_only", False))
+    challenging_only = bool(filters.get("challenging_only", False))
+    aircraft_filter = str(filters.get("aircraft_filter") or "ACTIVE").strip()
+    livery_only = bool(filters.get("livery_only", False))
+    DISPATCH_DURATION_BUCKETS = {
+        "ANY": (0, 1080),
+        "UNDER_1H": (0, 65),
+        "1H_2H": (60, 125),
+        "2H_4H": (120, 245),
+        "OVER_4H": (240, 1080),
+    }
+    duration_bucket = str(filters.get("duration_bucket") or "").strip().upper()
+    raw_min_dur = filters.get("min_duration_min")
+    raw_max_dur = filters.get("max_duration_min")
+    if duration_bucket in ("UNDER_1H", "1H_2H", "2H_4H", "OVER_4H"):
+        parsed_min_dur, parsed_max_dur = DISPATCH_DURATION_BUCKETS[duration_bucket]
+    elif duration_bucket == "ANY" and raw_min_dur is None and raw_max_dur is None:
+        parsed_min_dur, parsed_max_dur = DISPATCH_DURATION_BUCKETS["ANY"]
+    else:
+        parsed_min_dur = 0 if raw_min_dur is None else int(raw_min_dur)
+        parsed_max_dur = 1080 if raw_max_dur is None else int(raw_max_dur)
+    min_dur = 0 if parsed_min_dur <= 20 else parsed_min_dur
+    max_dur = 99999 if parsed_max_dur >= 1080 else max(max(15, min_dur) + 10, parsed_max_dur)
+    legs_count = max(1, min(4, int(filters.get("legs_count") or 1)))
+    prioritize_unvisited = bool(filters.get("prioritize_unvisited", True))
+    unvisited_only = bool(filters.get("unvisited_only", False))
+    weather_filter = str(filters.get("weather_filter") or "ANY").strip().upper()
+    solar_filter = str(filters.get("solar_filter") or "ANY").strip().upper()
+    # Backward compatibility: legacy weather_filter == "SUNSET" maps cleanly to solar_filter == "GOLDEN_HOUR"
+    if weather_filter == "SUNSET":
+        if solar_filter in ("", "ANY"):
+            solar_filter = "GOLDEN_HOUR"
+        weather_filter = "ANY"
+    if solar_filter == "SUNSET":
+        solar_filter = "GOLDEN_HOUR"
+    if solar_filter not in ("ANY", "DAYLIGHT", "GOLDEN_HOUR", "NIGHT"):
+        solar_filter = "ANY"
+
+    surprise_me = bool(filters.get("surprise_me", False))
+    # Mini-Batch 15C: Mandatory Installed Livery (LIV) requirement on active unhidden Hangar aircraft for Random Rotations & Reroll!
+    require_installed_livery = bool(
+        livery_only or (surprise_me and bool(filters.get("require_installed_livery", True)))
+    )
+    now_ts_eval = float(filters["now_ts_override"]) if filters.get("now_ts_override") is not None else time.time()
+    ref_dep_utc_ts, ref_clock_meta = resolve_dispatch_reference_dep_ts(filters, now_utc_ts=now_ts_eval)
+
+    airline_query = str(filters.get("airline_query") or "").strip().lower()
+    limit = max(1, min(400, int(filters.get("limit") or 60)))
+    shuffle_seed = filters.get("shuffle_seed")
+
+    (
+        catalog_by_id,
+        catalog_list,
+        effective_hangar_state,
+        fav_ids,
+        hidden_ids,
+        inst_ids,
+    ) = _dispatch_active_hangar_catalog(
+        filters=filters,
+        hangar_state=hangar_state,
+    )
+
+    # Determine target aircraft set (strictly limited to Active non-hidden Hangar aircraft; hidden aircraft are 100% BANNED!)
+    (
+        all_hangar_ids,
+        fallback_notice,
+        target_ac_ids,
+    ) = _dispatch_target_aircraft(
+        aircraft_filter=aircraft_filter,
+        catalog_by_id=catalog_by_id,
+        catalog_list=catalog_list,
+        fav_ids=fav_ids,
+        hidden_ids=hidden_ids,
+        inst_ids=inst_ids,
+    )
+
+    # Detect whether Smart Dispatch should run in Private / Executive Charter mode:
+    # Triggered ONLY when user selects Business Jet / GA aircraft (or Private Charter explicitly),
+    # keeping regular commercial airliner dispatch 100% untouched.
+    (
+        _private_charter_target_ids,
+        use_private_charter_mode,
+    ) = _dispatch_detect_private_charter(
+        airline_query=airline_query,
+        all_hangar_ids=all_hangar_ids,
+        catalog_by_id=catalog_by_id,
+        target_ac_ids=target_ac_ids,
+    )
+
+    # Collect unique airlines from routes_db and pre-index Hangar liveries + compatible Hangar fleet (strictly excluding hidden aircraft!)
+    airline_index = _dispatch_index_hangar_airlines(
+        all_hangar_ids=all_hangar_ids,
+        catalog_by_id=catalog_by_id,
+        effective_hangar_state=effective_hangar_state,
+        fav_ids=fav_ids,
+        routes_db=routes_db,
+        target_ac_ids=target_ac_ids,
+    )
+
+    # Unified Scenery Eligibility Rule (Mini-Batch 14E):
+    # By default in DISPATCH, BOTH DEP and DEST must belong to the active non-default scenery pool
+    # (PAYWARE ∪ FREEWARE ∪ ASOBO) — NEVER generic MSFS DEFAULT unless explicitly enabled in Filters!
+    allow_default_sceneries = bool(
+        not owned_dest_only
+        and (
+            (pricing_cats_set is not None and "DEFAULT" in pricing_cats_set)
+            or (dest_scope == "ALL" and pricing_cats_set is None and scenery_source in ("", "ALL"))
+            or bool(filters.get("allow_default_in_surprise", False))
+        )
+    )
+
+    _matches_scenery_source = _dispatch_matches_scenery_source
+
+    _matches_layer1_sets = functools.partial(
+        _dispatch_matches_layer1_sets,
+        country_isos_set=country_isos_set,
+        pricing_cats_set=pricing_cats_set,
+        visible_icaos_set=visible_icaos_set,
+    )
+
+    _airport_matches_dest_scope = functools.partial(
+        _dispatch_airport_matches_dest_scope,
+        _matches_layer1_sets=_matches_layer1_sets,
+        _matches_scenery_source=_matches_scenery_source,
+        allow_default_sceneries=allow_default_sceneries,
+        arr_icao_filter=arr_icao_filter,
+        country_isos_set=country_isos_set,
+        dep_mode=dep_mode,
+        dest_scope=dest_scope,
+        has_arr_icao=has_arr_icao,
+        legs_count=legs_count,
+        owned_dest_only=owned_dest_only,
+        pricing_cats_set=pricing_cats_set,
+        scenery_source=scenery_source,
+        strict_dest_display_filter=strict_dest_display_filter,
+        visible_icaos_set=visible_icaos_set,
+    )
+
+    _airport_matches_dep_scope = functools.partial(
+        _dispatch_airport_matches_dep_scope,
+        _matches_layer1_sets=_matches_layer1_sets,
+        _matches_scenery_source=_matches_scenery_source,
+        allow_default_sceneries=allow_default_sceneries,
+        country_isos_set=country_isos_set,
+        dep_icao_filter=dep_icao_filter,
+        dep_mode=dep_mode,
+        pricing_cats_set=pricing_cats_set,
+        scenery_source=scenery_source,
+        visible_icaos_set=visible_icaos_set,
+    )
+
+    # --- PRIVATE / EXECUTIVE CHARTER MODE (Business Jets & GA — zero commercial airline requirement) ---
+    if use_private_charter_mode:
+        charter_result = _search_private_charter_rotations(
+            _airport_matches_dep_scope=_airport_matches_dep_scope,
+            _airport_matches_dest_scope=_airport_matches_dest_scope,
+            _private_charter_target_ids=_private_charter_target_ids,
+            all_hangar_ids=all_hangar_ids,
+            allow_default_sceneries=allow_default_sceneries,
+            ap_geo=ap_geo,
+            arr_icao_filter=arr_icao_filter,
+            catalog_by_id=catalog_by_id,
+            challenging_only=challenging_only,
+            dep_icao_filter=dep_icao_filter,
+            dep_mode=dep_mode,
+            fallback_notice=fallback_notice,
+            filters=filters,
+            hangar_state=hangar_state,
+            has_arr_icao=has_arr_icao,
+            legs_count=legs_count,
+            limit=limit,
+            max_dur=max_dur,
+            min_dur=min_dur,
+            prioritize_unvisited=prioritize_unvisited,
+            ref_clock_meta=ref_clock_meta,
+            ref_dep_utc_ts=ref_dep_utc_ts,
+            routes_db=routes_db,
+            rwy_max=rwy_max,
+            scenery_lookup=scenery_lookup,
+            shuffle_seed=shuffle_seed,
+            solar_filter=solar_filter,
+            surprise_me=surprise_me,
+            t0=t0,
+            unvisited_only=unvisited_only,
+            visits_map=visits_map,
+            weather_filter=weather_filter,
+        )
+        if charter_result is not None:
+            return charter_result
+
+    # Precompute covered ICAO sets per Hangar aircraft & memoize stage schedule lookups (saves ~150 ms)
+    covered_icaos_by_ac = {ac_id: get_aircraft_covered_icaos(ac) for ac_id, ac in catalog_by_id.items()}
+    _stage_sched_cache = {}
+    _eval_leg_memo = {}
+
+    # Build fast leg evaluation helper
+    _eval_single_leg = functools.partial(
+        _dispatch_eval_single_leg,
+        _eval_leg_memo=_eval_leg_memo,
+        _stage_sched_cache=_stage_sched_cache,
+        ap_geo=ap_geo,
+        catalog_by_id=catalog_by_id,
+        covered_icaos_by_ac=covered_icaos_by_ac,
+        fav_ids=fav_ids,
+        inst_ids=inst_ids,
+        max_dur=max_dur,
+        min_dur=min_dur,
+        require_installed_livery=require_installed_livery,
+        rwy_max=rwy_max,
+        target_ac_ids=target_ac_ids,
+    )
+
+    # Step 1: Collect strictly viable Leg-1 edges + Unified Airline & Aircraft Viability Stats
+    # (Strict intersection: Scenery Tier Eligibility × Enabled My Hangar × Active Filters — zero DEFAULT leaks!)
+    _solar_alt_cache = {}
+
+    _get_cached_sun_alt = functools.partial(
+        _dispatch_cached_sun_alt,
+        _solar_alt_cache=_solar_alt_cache,
+    )
+
+    _check_single_leg_solar = functools.partial(
+        _dispatch_check_single_leg_solar,
+        _get_cached_sun_alt=_get_cached_sun_alt,
+        ref_dep_utc_ts=ref_dep_utc_ts,
+        solar_filter=solar_filter,
+    )
+
+    (
+        ac_viable_map,
+        airline_stats_map,
+        compatible_origin_set,
+        leg1_candidates,
+    ) = _dispatch_collect_first_legs(
+        _airport_matches_dep_scope=_airport_matches_dep_scope,
+        _airport_matches_dest_scope=_airport_matches_dest_scope,
+        _check_single_leg_solar=_check_single_leg_solar,
+        _eval_single_leg=_eval_single_leg,
+        airline_index=airline_index,
+        airline_query=airline_query,
+        all_hangar_ids=all_hangar_ids,
+        ap_geo=ap_geo,
+        challenging_only=challenging_only,
+        legs_count=legs_count,
+        require_installed_livery=require_installed_livery,
+        routes_db=routes_db,
+        scenery_lookup=scenery_lookup,
+        solar_filter=solar_filter,
+        target_ac_ids=target_ac_ids,
+        unvisited_only=unvisited_only,
+        visits_map=visits_map,
+    )
+
+    # Step 2 + Step 2B: Fast Memoized Adjacency-Graph Multi-Leg Rotation Builder (1..4 Real Single-Airline Legs)
+    # + Pre-Pool Cumulative Solar Lighting Evaluation (STD_1 .. STA_N) BEFORE any truncation
+    rng = random.Random(shuffle_seed) if shuffle_seed is not None else random.Random()
+
+    # Preload cooldown profile early when Surprise Me is active so multi-leg spoke selection favors fresh Logbook hubs/spokes
+    (
+        cooldown_profile,
+        recent_lb,
+        sess_hist,
+    ) = _dispatch_load_surprise_cooldown(
+        filters=filters,
+        now_ts_eval=now_ts_eval,
+        surprise_me=surprise_me,
+    )
+
+    user_forced_default = bool(
+        (pricing_cats_set is not None and "DEFAULT" in pricing_cats_set)
+        or bool(filters.get("allow_default_in_surprise", False))
+    )
+
+    # Index evaluated Leg-1 edges by (airline_name, orig_icao) in <3 ms (ZERO redundant _eval_single_leg calls in STATE_1!)
+    adj_by_airline = {}
+    al_info_by_name = {}
+    for al_info, leg1 in leg1_candidates:
+        al_nm = al_info["airline_name"]
+        al_info_by_name[al_nm] = al_info
+        adj_by_airline.setdefault(al_nm, {}).setdefault(leg1["dep_icao"], []).append(leg1)
+
+    _expanded_out_nodes = set()
+
+    _get_out_legs_for_node = functools.partial(
+        _dispatch_out_legs_for_node,
+        _airport_matches_dest_scope=_airport_matches_dest_scope,
+        _eval_single_leg=_eval_single_leg,
+        _expanded_out_nodes=_expanded_out_nodes,
+        adj_by_airline=adj_by_airline,
+        ap_geo=ap_geo,
+        dep_icao_filter=dep_icao_filter,
+        dep_mode=dep_mode,
+        routes_db=routes_db,
+        scenery_lookup=scenery_lookup,
+        visits_map=visits_map,
+    )
+
+    _rank_out_edges = functools.partial(
+        _dispatch_rank_out_edges,
+        ap_geo=ap_geo,
+        challenging_only=challenging_only,
+        cooldown_profile=cooldown_profile,
+        prioritize_unvisited=prioritize_unvisited,
+        rng=rng,
+        scenery_lookup=scenery_lookup,
+        shuffle_seed=shuffle_seed,
+        surprise_me=surprise_me,
+        visits_map=visits_map,
+    )
+
+    _origin_passes_solar_prefilter = functools.partial(
+        _dispatch_origin_passes_solar_prefilter,
+        _get_cached_sun_alt=_get_cached_sun_alt,
+        ap_geo=ap_geo,
+        ref_dep_utc_ts=ref_dep_utc_ts,
+        scenery_lookup=scenery_lookup,
+        solar_filter=solar_filter,
+        visits_map=visits_map,
+    )
+
+    _build_rotations_for_legs_count = functools.partial(
+        _dispatch_build_rotations_for_legs_count,
+        _get_out_legs_for_node=_get_out_legs_for_node,
+        _origin_passes_solar_prefilter=_origin_passes_solar_prefilter,
+        _rank_out_edges=_rank_out_edges,
+        adj_by_airline=adj_by_airline,
+        al_info_by_name=al_info_by_name,
+        dep_icao_filter=dep_icao_filter,
+        dep_mode=dep_mode,
+        leg1_candidates=leg1_candidates,
+        rng=rng,
+        shuffle_seed=shuffle_seed,
+        surprise_me=surprise_me,
+    )
+
+    _apply_solar_filter_to_rotations = functools.partial(
+        _dispatch_apply_solar_filter_to_rotations,
+        _get_cached_sun_alt=_get_cached_sun_alt,
+        ap_geo=ap_geo,
+        ref_dep_utc_ts=ref_dep_utc_ts,
+        scenery_lookup=scenery_lookup,
+        solar_filter=solar_filter,
+        visits_map=visits_map,
+    )
+
+    (
+        actual_legs_count,
+        legs_fallback_notice,
+        raw_rotations,
+        requested_legs_count,
+        solar_fallback_used,
+    ) = _dispatch_build_rotations_with_legs_fallback(
+        _apply_solar_filter_to_rotations=_apply_solar_filter_to_rotations,
+        _build_rotations_for_legs_count=_build_rotations_for_legs_count,
+        allow_default_sceneries=allow_default_sceneries,
+        legs_count=legs_count,
+        surprise_me=surprise_me,
+    )
+
+    # Step 3: Rank / Weight Candidates (Multi-Dimensional Weighted Roulette for Surprise Me vs Deterministic Browse)
+    pre_scored = []
+    diverse_pool = []
+    weather_by_icao = {}
+    surprise_meta = None
+    need_network_wx = weather_filter in ("CLEAR_VFR", "WINDY", "BAD_IFR")
+
+    if surprise_me:
+        # Tiered eligibility:
+        #   Tier 1: Strict Addons (Payware/Freeware/Asobo, unless Default forced) + Owned Livery on shared aircraft
+        #   Tier 2: Strict Addons, relaxed livery (only if Tier 1 == 0 and user didn't force livery_only)
+        #   Tier 3: Anti-deadlock fallback on all remaining valid candidates (e.g., Hub with 0 addon destinations)
+        (
+            diverse_pool,
+            pre_scored,
+            surprise_meta,
+            weather_by_icao,
+        ) = _dispatch_rank_surprise_candidates(
+            actual_legs_count=actual_legs_count,
+            allow_default_sceneries=allow_default_sceneries,
+            ap_geo=ap_geo,
+            arr_icao_filter=arr_icao_filter,
+            challenging_only=challenging_only,
+            cooldown_profile=cooldown_profile,
+            dep_icao_filter=dep_icao_filter,
+            dep_mode=dep_mode,
+            diverse_pool=diverse_pool,
+            has_arr_icao=has_arr_icao,
+            legs_fallback_notice=legs_fallback_notice,
+            limit=limit,
+            max_dur=max_dur,
+            min_dur=min_dur,
+            need_network_wx=need_network_wx,
+            pre_scored=pre_scored,
+            prioritize_unvisited=prioritize_unvisited,
+            raw_rotations=raw_rotations,
+            recent_lb=recent_lb,
+            ref_clock_meta=ref_clock_meta,
+            requested_legs_count=requested_legs_count,
+            require_installed_livery=require_installed_livery,
+            rng=rng,
+            scenery_lookup=scenery_lookup,
+            sess_hist=sess_hist,
+            solar_fallback_used=solar_fallback_used,
+            solar_filter=solar_filter,
+            surprise_meta=surprise_meta,
+            unvisited_only=unvisited_only,
+            visits_map=visits_map,
+            weather_by_icao=weather_by_icao,
+            weather_filter=weather_filter,
+        )
+    else:
+        # Standard deterministic browse ranking (with pre-pool solar filter already applied!)
+        weather_by_icao = _dispatch_rank_browse_candidates(
+            ap_geo=ap_geo,
+            arr_icao_filter=arr_icao_filter,
+            challenging_only=challenging_only,
+            dep_mode=dep_mode,
+            diverse_pool=diverse_pool,
+            has_arr_icao=has_arr_icao,
+            limit=limit,
+            need_network_wx=need_network_wx,
+            pre_scored=pre_scored,
+            prioritize_unvisited=prioritize_unvisited,
+            raw_rotations=raw_rotations,
+            scenery_lookup=scenery_lookup,
+            shuffle_seed=shuffle_seed,
+            unvisited_only=unvisited_only,
+            visits_map=visits_map,
+            weather_by_icao=weather_by_icao,
+        )
+
+    # Step 5: Build final enriched cards and apply weather filter
+    results = _dispatch_build_result_cards(
+        ap_geo=ap_geo,
+        diverse_pool=diverse_pool,
+        hangar_state=hangar_state,
+        limit=limit,
+        ref_dep_utc_ts=ref_dep_utc_ts,
+        scenery_lookup=scenery_lookup,
+        surprise_me=surprise_me,
+        visits_map=visits_map,
+        weather_by_icao=weather_by_icao,
+        weather_filter=weather_filter,
+    )
+
+    surprise_pick = None
+    if surprise_me and results:
+        surprise_pick = results[0]
+        if surprise_meta is not None:
+            surprise_meta["winner_weight"] = surprise_pick.get("surprise_weight")
+        if filters.get("record_session", True) is not False:
+            record_surprise_session_pick(surprise_pick)
+
+    (
+        available_aircraft,
+        available_airlines,
+        compatible_icaos_set,
+        hub_airlines,
+    ) = _dispatch_filter_facets(
+        ac_viable_map=ac_viable_map,
+        airline_stats_map=airline_stats_map,
+        catalog_by_id=catalog_by_id,
+        compatible_origin_set=compatible_origin_set,
+        dep_mode=dep_mode,
+        fav_ids=fav_ids,
+        pre_scored=pre_scored,
+        results=results,
+        solar_filter=solar_filter,
+        weather_by_icao=weather_by_icao,
+        weather_filter=weather_filter,
+    )
+
+    # Ensure active Business Jet / GA aircraft remain selectable in the Aircraft dropdown even after picking a DEP airport
+    _dispatch_keep_charter_aircraft_selectable(
+        _airport_matches_dest_scope=_airport_matches_dest_scope,
+        airline_query=airline_query,
+        all_hangar_ids=all_hangar_ids,
+        ap_geo=ap_geo,
+        available_aircraft=available_aircraft,
+        catalog_by_id=catalog_by_id,
+        dep_icao_filter=dep_icao_filter,
+        dep_mode=dep_mode,
+        rwy_max=rwy_max,
+        scenery_lookup=scenery_lookup,
+        visits_map=visits_map,
+    )
 
     elapsed_ms = int(round((time.time() - t0) * 1000))
     return {
