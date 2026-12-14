@@ -4760,9 +4760,10 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 }
 
 /* LEG badge: big and readable */
-.alh-toolbar-state .active-leg-badge {
+.alh-col-center .active-leg-badge {
     height: 30px;
     padding: 0 12px;
+    margin-bottom: 8px;
     font-size: 17px;
     letter-spacing: 0.4px;
 }
@@ -4778,6 +4779,12 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     background: #0F172A !important;
     font-size: 11px;
     line-height: 14px;
+}
+
+.alh-toolbar-state .dispatch-vr-punct-badge {
+    padding-left: 0;
+    margin-left: 0;
+    border-left: none;
 }
 
 .alh-toolbar-state .dispatch-vr-punct-badge::before {
@@ -4913,5 +4920,108 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     .alh-toolbar-actions .dispatch-vr-back-btn {
         margin-left: 0;
         margin-right: 6px;
+    }
+}
+
+/* Route stage: SCHEDULED / ESTIMATED-or-ACTUAL time rows under each airport, with delay in minutes */
+.alh-trow {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    flex-wrap: wrap;
+    margin-top: 5px;
+    min-width: 0;
+}
+
+.alh-trow.is-right {
+    justify-content: flex-end;
+}
+
+.alh-trow.is-est {
+    margin-top: 2px;
+}
+
+.alh-trow.hidden {
+    display: none !important;
+}
+
+.alh-trow .alh-time {
+    margin-top: 0;
+    margin-bottom: 0;
+}
+
+.alh-trow.is-est .alh-time {
+    color: #FFFFFF;
+}
+
+.alh-tlbl {
+    font-family: 'Consolas', monospace;
+    font-size: 10px;
+    font-weight: 800;
+    color: #94A3B8;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    margin-right: 7px;
+    white-space: nowrap;
+}
+
+/* Wide: label, time, delta on one line (DOM order is label, delta, time for the narrow stacked layout) */
+.alh-trow .alh-tlbl { order: 1; }
+.alh-trow .alh-time { order: 2; }
+.alh-trow .alh-tdelta { order: 3; }
+
+.alh-tdelta {
+    font-family: 'Consolas', monospace;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.2px;
+    white-space: nowrap;
+    margin-left: 8px;
+    margin-right: 0;
+}
+
+.alh-tdelta.hidden {
+    display: none !important;
+}
+
+.alh-tdelta.is-ok { color: #34D399; }
+.alh-tdelta.is-early { color: #38BDF8; }
+.alh-tdelta.is-delay { color: #FBBF24; }
+.alh-tdelta.is-severe { color: #F59E0B; }
+
+@media (max-width: 410px) {
+    .alh-trow .alh-time {
+        font-size: 12px;
+        flex-basis: 100%;
+    }
+    .alh-trow .alh-tlbl {
+        order: 1;
+        margin-left: 0;
+        margin-right: 0;
+    }
+    .alh-trow .alh-tdelta {
+        order: 2;
+    }
+    .alh-trow .alh-time {
+        order: 3;
+    }
+}
+
+/* Narrow route stage: LEG badge + duration + track centered on top, DEP and ARR side by side below */
+@media (max-width: 410px) {
+    .active-leg-route-stage {
+        flex-wrap: wrap;
+    }
+    .active-leg-route-stage .alh-col-center {
+        order: -1;
+        width: 100%;
+        flex: 0 0 100%;
+        margin-bottom: 8px;
+        padding: 0;
+    }
+    .active-leg-route-stage .alh-col-dep,
+    .active-leg-route-stage .alh-col-arr {
+        flex: 0 0 50%;
+        max-width: 50%;
     }
 }

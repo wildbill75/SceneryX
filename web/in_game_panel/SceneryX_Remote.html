@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=167" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=168" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
@@ -17,7 +17,7 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=167"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=168"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
@@ -103,7 +103,6 @@
                             <div class="alh-toolbar-sep"></div>
                             <div class="alh-toolbar" id="active-leg-toolbar">
                                 <div class="alh-toolbar-state">
-                                    <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
                                     <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
                                     <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
                                     <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
@@ -123,10 +122,19 @@
                                     <div class="alh-icao-line">
                                         <span class="alh-icao" id="active-leg-dep-icao">----</span>
                                     </div>
-                                    <div class="alh-time" id="active-leg-dep-time">--:--Z</div>
+                                    <div class="alh-trow" id="active-leg-dep-sched-row">
+                                        <span class="alh-tlbl">SCHED</span>
+                                        <span class="alh-time" id="active-leg-dep-time">--:--Z</span>
+                                    </div>
+                                    <div class="alh-trow is-est hidden" id="active-leg-dep-est-row">
+                                        <span class="alh-tlbl" id="active-leg-dep-est-lbl">EST</span>
+                                        <span class="alh-tdelta hidden" id="active-leg-dep-est-delta"></span>
+                                        <span class="alh-time" id="active-leg-dep-est-time">--:--Z</span>
+                                    </div>
                                     <div class="alh-pills-row is-left hidden" id="active-leg-dep-pills"></div>
                                 </div>
                                 <div class="alh-col-center">
+                                    <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
                                     <div class="alh-center-meta" id="active-leg-center-meta">
                                         <span class="alh-meta-dur" id="active-leg-dur">--</span>
                                         <span class="alh-meta-dist hidden" id="active-leg-dist"></span>
@@ -147,7 +155,15 @@
                                     <div class="alh-icao-line is-right">
                                         <span class="alh-icao" id="active-leg-arr-icao">----</span>
                                     </div>
-                                    <div class="alh-time is-right" id="active-leg-arr-time">--:--Z</div>
+                                    <div class="alh-trow is-right" id="active-leg-arr-sched-row">
+                                        <span class="alh-tlbl">SCHED</span>
+                                        <span class="alh-time is-right" id="active-leg-arr-time">--:--Z</span>
+                                    </div>
+                                    <div class="alh-trow is-est is-right hidden" id="active-leg-arr-est-row">
+                                        <span class="alh-tlbl" id="active-leg-arr-est-lbl">EST</span>
+                                        <span class="alh-tdelta hidden" id="active-leg-arr-est-delta"></span>
+                                        <span class="alh-time is-right" id="active-leg-arr-est-time">--:--Z</span>
+                                    </div>
                                     <div class="alh-pills-row is-right hidden" id="active-leg-arr-pills"></div>
                                 </div>
                                 <!-- CoherentGT-Native Opaque Floating Hover/Click METAR & Approach Briefing Popover (ZERO layout shift) -->
