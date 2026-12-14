@@ -3015,14 +3015,17 @@ if (typeof checkAutoload === "function") {
         if (!Array.isArray(pills) || pills.length === 0) return "";
         let effKey = activePopoverHoverKey || activePopoverClickKey || "";
         let normSide = (sideTag === "dep" || sideTag === "arr") ? sideTag : "";
-        let html = "";
+        // One row per category (WEATHER, DAY / NIGHT, APPROACH); pill tone colors are unchanged
+        let buckets = { weather: "", light: "", approach: "" };
         for (let i = 0; i < pills.length; i++) {
+            let html = "";
             let p = pills[i];
             if (!p || typeof p !== "object") continue;
             let kind = String(p.kind || "").toLowerCase();
             let rawLbl = sanitizeCoherentText(p.label || p.text || "").toUpperCase();
             if (!rawLbl) continue;
             if (kind === "solar" && rawLbl === "DAY") continue;
+            let catKey = (kind === "solar") ? "light" : ((kind === "challenging") ? "approach" : "weather");
 
             let dispLbl = rawLbl;
             if (kind === "challenging") {
@@ -3079,8 +3082,15 @@ if (typeof checkAutoload === "function") {
             } else {
                 html += '<span class="alh-pill ' + toneCls + '" title="' + safeTip + '" data-scx-tip="' + safeTip + '">' + escapeHtmlSafe(dispLbl) + '</span>';
             }
+            buckets[catKey] += html;
         }
-        return html;
+        let catDefs = [["weather", "WEATHER"], ["light", "DAY / NIGHT"], ["approach", "APPROACH"]];
+        let out = "";
+        for (let c = 0; c < catDefs.length; c++) {
+            if (!buckets[catDefs[c][0]]) continue;
+            out += '<div class="alh-pill-cat"><span class="alh-pill-cat-lbl">' + catDefs[c][1] + '</span><div class="alh-pill-cat-row">' + buckets[catDefs[c][0]] + '</div></div>';
+        }
+        return out;
     }
 
     function buildFallbackWeatherPillsFromLeg(wxObj, icao) {
