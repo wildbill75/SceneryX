@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=166" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=167" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
@@ -17,7 +17,7 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=166"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=167"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
@@ -76,8 +76,7 @@
 
                         <!-- TIER 2: CENTERED HERO ACTIVE / INSPECTED LEG FLIGHT HEADER CARD -->
                         <div class="active-leg-hero-card is-standby" id="dispatch-vr-punct-strip">
-                            <!-- Row 1: Read-Only Status Indicators (Left, INCLUDING ON TIME) | Tactile Action Buttons ONLY (Right) -->
-                            <!-- 17E: 2-Column Upper Hero Header (Left = Prominent Flight Identity | Right = Status Pills, Pause/Resume & Huge Scannable Countdown) -->
+                            <!-- FLIGHT HEADER v167: Row 1 = Airline identity (logo, airline, callsign, aircraft) + big countdown | Row 2 = toolbar (LEG badge + read-only status text LEFT, tactile action buttons RIGHT) -->
                             <div class="active-leg-hero-split" id="active-leg-identity-row">
                                 <div class="alh-split-left">
                                     <div class="alh-left-brand-row">
@@ -86,29 +85,34 @@
                                             <span class="active-leg-logo-fallback hidden" id="active-leg-airline-logo-fallback">---</span>
                                         </span>
                                         <div class="alh-left-callsign-col">
-                                            <span class="alh-flight-callsign" id="active-leg-callsign">--</span>
                                             <span class="alh-airline-name hidden" id="active-leg-airline-name"></span>
+                                            <span class="alh-flight-callsign" id="active-leg-callsign">--</span>
+                                            <div class="alh-left-aircraft-row" id="active-leg-meta-left">
+                                                <span class="alh-aircraft-model hidden" id="active-leg-aircraft-model"></span>
+                                                <span class="alh-reg-pill hidden" id="active-leg-reg-pill"></span>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div class="alh-left-aircraft-row" id="active-leg-meta-left">
-                                        <span class="alh-aircraft-model hidden" id="active-leg-aircraft-model"></span>
-                                        <span class="alh-reg-pill hidden" id="active-leg-reg-pill"></span>
                                     </div>
                                 </div>
                                 <div class="alh-split-right">
-                                    <div class="alh-right-pills-row">
-                                        <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
-                                        <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
-                                        <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
-                                        <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
-                                        <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
-                                        <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
-                                        <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE</button>
-                                        <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>
-                                    </div>
                                     <div class="alh-right-countdown-row">
                                         <span class="active-leg-phase-text" id="dispatch-hero-countdown">PREFLIGHT</span>
                                     </div>
+                                </div>
+                            </div>
+                            <div class="alh-toolbar-sep"></div>
+                            <div class="alh-toolbar" id="active-leg-toolbar">
+                                <div class="alh-toolbar-state">
+                                    <span class="active-leg-badge" id="active-leg-badge">LEG 1/1</span>
+                                    <span class="dispatch-vr-punct-badge is-standby" id="dispatch-vr-punct-badge">PREFLIGHT</span>
+                                    <span class="dispatch-vr-clock-pill" id="dispatch-vr-clock-mode">REAL UTC</span>
+                                    <span class="dispatch-vr-simrate-badge hidden" id="dispatch-vr-simrate-badge">SIM x2</span>
+                                </div>
+                                <div class="alh-toolbar-actions">
+                                    <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
+                                    <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
+                                    <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE</button>
+                                    <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>
                                 </div>
                             </div>
                             <div class="alh-white-divider" id="active-leg-white-divider"></div>
