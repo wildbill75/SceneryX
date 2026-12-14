@@ -3822,7 +3822,8 @@ def search_global_dispatch_flights(filters=None):
             dep_airports = []
             dest_airports = []
             meta_by_ic = {}
-            for ic in cand_icaos_set:
+            # sorted(): a set's order changes between app launches, so the same shuffle seed gave different charters
+            for ic in sorted(cand_icaos_set):
                 if not ic or is_commercial_closed_airport(ic, ap_geo):
                     continue
                 g = ap_geo.get(ic)

@@ -1,0 +1,592 @@
+{
+ "airline_query_air_france": {
+  "sha256": "ebdd10172ad1bde1167f226bd3d88ca605a823a728fbfce0f0ffcdcf03351736",
+  "summary": {
+   "count": 48,
+   "first": [
+    "LFPG-LEMD",
+    "LSZH-LFPG",
+    "EHAM-LFPG",
+    "EGLL-LFPG",
+    "LFPG-EGLL",
+    "LFPG-LHBP",
+    "EGCC-LFPG",
+    "LFPG-EDDH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "all_destinations": {
+  "sha256": "b432a151c71c6f6d5e09a5f9ddff115fa8250563fa41b4d2237b11a203195fdb",
+  "summary": {
+   "count": 60,
+   "first": [
+    "EDDF-EHAM",
+    "EDDF-LFPG",
+    "EDDF-EGLL",
+    "EDDF-LSZH",
+    "EDDF-LOWW",
+    "EDDF-LPPT",
+    "EDDF-LEMD",
+    "EDDF-LPPT"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "challenging_only": {
+  "sha256": "3ee26b55fc0c329918553bf8676f3129a6ac8df8d98d4d5f8d6d7e48e3bcb75c",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LPPT-LFML",
+    "LFML-LEMD",
+    "LFMN-EGLL",
+    "EGLL-LFML",
+    "LFPG-LFML",
+    "LFPG-LFMN",
+    "EIDW-EGPH",
+    "EGPH-EKCH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "default_any_owned": {
+  "sha256": "166b49ca303d8fd4d91918cb4683a60668b77527a4f563d2d65c5169ba875464",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LOWW-LPPT",
+    "LPPT-LIRF",
+    "EHAM-LSZH",
+    "EHAM-EIDW",
+    "LIRF-LOWW",
+    "LFPG-EDDF",
+    "EGLL-EHAM",
+    "EGLL-EKCH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "favorites_livery_only": {
+  "sha256": "a9915c0623f435858a2abe152f7938f107febd6ff68b48552ca22f61b3e65a7a",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LIRF-EKCH",
+    "EGLL-LFPG",
+    "EGLL-EHAM",
+    "LEMD-LOWW",
+    "LPPT-LFPG",
+    "LFPG-LEMD",
+    "EHAM-EDDF",
+    "EIDW-EHAM"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "four_leg_rotation": {
+  "sha256": "a0bb59460e2c3d50de1a8f9d18d1da0450ca40f23c9da4d8d5c39e4cf1fd6e70",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LGAV-EGLL-EIDW-EGLL-EDDF",
+    "LPPT-EHAM-LEMD-EHAM-EIDW",
+    "LGAV-EGLL-EDDF-EGLL-EIDW",
+    "LPPT-EHAM-EGCC-EHAM-EIDW",
+    "LPPT-EHAM-EIDW-EHAM-LFBO",
+    "LPPT-EGLL-LEMD-EGLL-CYYZ",
+    "OMDB-EHAM-LFML-EHAM-LOWW",
+    "LEPA-EGLL-LEMD-EGLL-KJFK"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "from_lfpg_1h_2h": {
+  "sha256": "06105d8828aecfe3be1acef79ede379ab54d53b03488781cd87f48f83254b925",
+  "summary": {
+   "count": 51,
+   "first": [
+    "LFPG-LIRF",
+    "LFPG-EHAM",
+    "LFPG-LEMD",
+    "LFPG-EIDW",
+    "LFPG-LSZH",
+    "LFPG-EGLL",
+    "LFPG-EGLL",
+    "LFPG-LOWW"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "lfpg_to_egll": {
+  "sha256": "aa7817cbc9631013d020f9d3066da42aefdf3e3d76c608200923042abd318032",
+  "summary": {
+   "count": 2,
+   "first": [
+    "LFPG-EGLL",
+    "LFPG-EGLL"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "payware_only_dest": {
+  "sha256": "ef0098c4a33a14f95ac3b88ef67f3eeb29db30e038eb969d33dea06f81c9dc6b",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LEMD-EIDW",
+    "LEMD-LOWW",
+    "LEMD-EKCH",
+    "LPPT-EGLL",
+    "EGLL-LIRF",
+    "LSZH-EGLL",
+    "LPPT-EIDW",
+    "LFPG-LSZH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "private_charter_cj4": {
+  "sha256": "69de307d61205902dd5202983e1e0c823d4824785b12391c11b52cc1ca9e73e9",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LIRF-EDDF",
+    "EHAM-EKCH",
+    "LIRF-LFPG",
+    "EIDW-LEMD",
+    "EIDW-EDDF",
+    "EIDW-LPPT",
+    "LIRF-LEMD",
+    "EHAM-LIRF"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "is_private_charter_mode",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "solar_night": {
+  "sha256": "4d81a57208c5c28cedcdd9ffd3ca68118faf7f84697d2d1ffe3b815fc83be7f1",
+  "summary": {
+   "count": 40,
+   "first": [
+    "KSFO-KLAX",
+    "KLAX-KSFO",
+    "KSFO-KLAX",
+    "KSFO-KLAX",
+    "KLAX-KSFO",
+    "KSFO-KLAX",
+    "KLAX-KSFO",
+    "KSFO-KLAX"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "specific_aircraft_777": {
+  "sha256": "e8ebb5d36f17943dfb277259d27cd2972497fae4efd4695ade4e742e87e56724",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LFPG-KJFK",
+    "LFPG-LTFM",
+    "LFPG-KSFO",
+    "LFPG-OMDB",
+    "LFPG-LPPT",
+    "LFPG-ESSA",
+    "LFPG-KLAX",
+    "LFPG-LGAV"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "surprise_me": {
+  "sha256": "ebec6e2a6946f871ec606345eb7f1491343ea25d663335f5ce21cc94461d8a63",
+  "summary": {
+   "count": 24,
+   "first": [
+    "EPWA-LFPG",
+    "LEBL-EHAM",
+    "LEBL-EGPH",
+    "LGAV-EIDW",
+    "LFLL-LFMN",
+    "LFML-LIRF",
+    "ENGM-EGLL",
+    "LHBP-LEPA"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "surprise_with_history": {
+  "sha256": "03be568b9da0ea451f80463cfafe2a9b830adef437f2f57b039ad7665dc1f207",
+  "summary": {
+   "count": 24,
+   "first": [
+    "LKPR-EGPH-LKPR",
+    "LIPZ-LOWW-LIPZ",
+    "LFML-ESSA-LFML",
+    "LOWW-EGCC-LKPR",
+    "LEPA-LIRF-LFBO",
+    "LOWW-EHAM-EGPH",
+    "EIDW-EHAM-EIDW",
+    "OMDB-EHAM-EGCC"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "two_leg_rotation": {
+  "sha256": "80256d4f7d3dcb716d5c27e89c8ee046bdc52c9e2516c89cb502c369ae968725",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LFPG-EHAM-LFRS",
+    "LFPG-EHAM-EDDM",
+    "LFPG-EGLL-LIRF",
+    "LFPG-EGLL-LFLL",
+    "LFPG-LFMN-LFLL",
+    "LFPG-EKCH-EIDW",
+    "LFPG-LSZH-EDDF",
+    "LFPG-LIRF-LSZH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "unvisited_only": {
+  "sha256": "166b49ca303d8fd4d91918cb4683a60668b77527a4f563d2d65c5169ba875464",
+  "summary": {
+   "count": 60,
+   "first": [
+    "LOWW-LPPT",
+    "LPPT-LIRF",
+    "EHAM-LSZH",
+    "EHAM-EIDW",
+    "LIRF-LOWW",
+    "LFPG-EDDF",
+    "EGLL-EHAM",
+    "EGLL-EKCH"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ },
+ "weather_windy": {
+  "sha256": "7082c56e84ec9c84e2ae68ca91e5dfc1ead2612bad10cded753ad74fe99d870b",
+  "summary": {
+   "count": 60,
+   "first": [
+    "EHAM-LSZH",
+    "EGLL-EHAM",
+    "EIDW-LEMD",
+    "LPPT-LEMD",
+    "LOWW-EHAM",
+    "EGLL-EHAM",
+    "LEMD-EGLL",
+    "EIDW-EHAM"
+   ],
+   "keys": [
+    "actual_legs_count",
+    "available_aircraft",
+    "available_airlines",
+    "compatible_icaos",
+    "fallback_notice",
+    "hub_airlines",
+    "legs_fallback_notice",
+    "reference_clock",
+    "requested_legs_count",
+    "results",
+    "solar_fallback_used",
+    "solar_filter",
+    "status",
+    "surprise_meta",
+    "surprise_pick",
+    "total_candidates_scanned",
+    "total_matched"
+   ]
+  }
+ }
+}
