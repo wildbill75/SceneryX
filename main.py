@@ -1482,6 +1482,54 @@ class Api:
         except Exception:
             return 0.0
 
+    @staticmethod
+    def _daily_logbook_backup():
+        """One logbook copy per day in %APPDATA%\\SceneryX\\logbook_backups (14 kept)."""
+        try:
+            import logbook_backup
+            res = logbook_backup.backup_logbook(reason="daily")
+            if res.get("status") == "ok":
+                print(f"[Logbook] Daily backup written: {res.get('path')}")
+        except Exception as e:
+            print(f"[Logbook] Daily backup failed: {e}")
+
+    def export_logbook(self, fmt="csv"):
+        """Exports the pilot logbook (flights + rotations) to CSV or JSON through a save dialog."""
+        try:
+            import logbook_backup
+            fmt = "json" if str(fmt).lower() == "json" else "csv"
+            ext = "." + fmt
+            exports_dir = self.get_exports_dir()
+            default_fname = f"SceneryX_Logbook_{datetime.now().strftime('%Y-%m-%d')}{ext}"
+            try:
+                window = webview.windows[0] if getattr(webview, 'windows', None) else None
+                if window is not None:
+                    result = window.create_file_dialog(
+                        webview.SAVE_DIALOG, directory=exports_dir, save_filename=default_fname,
+                        file_types=(f'{fmt.upper()} Files (*{ext})', 'All files (*.*)'))
+                    if not result:
+                        return json.dumps({"status": "cancelled"})
+                    file_path = result[0] if isinstance(result, (list, tuple)) else result
+                else:
+                    file_path = self._get_fallback_export_file_path(default_fname)
+            except Exception:
+                file_path = self._get_fallback_export_file_path(default_fname)
+            if not str(file_path).lower().endswith(ext):
+                file_path = f"{file_path}{ext}"
+            return json.dumps(logbook_backup.export_logbook(file_path, fmt=fmt), ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def open_logbook_backups_folder(self):
+        try:
+            import logbook_backup
+            d = logbook_backup.default_backup_dir()
+            os.makedirs(d, exist_ok=True)
+            os.startfile(d)
+            return json.dumps({"status": "ok", "path": d}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     @classmethod
     def _ensure_logbook_perf_indexes(cls):
         if cls._LOGBOOK_INDEXES_ENSURED:
@@ -1575,6 +1623,7 @@ class Api:
         self._startup_scanned = False
         self._startup_auto_restore_notice = None
         threading.Thread(target=Api._ensure_logbook_perf_indexes, daemon=True).start()
+        threading.Thread(target=Api._daily_logbook_backup, daemon=True).start()
         if not IS_LITE:
             threading.Thread(target=self._auto_sync_installed_ingame_panel, daemon=True).start()
         threading.Thread(target=self._auto_preload_simbrief_ofp, daemon=True).start()

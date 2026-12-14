@@ -6459,11 +6459,20 @@
                 <div id="sx-settings-reset-section" class="pt-4 border-t border-[#1E293B] space-y-2.5">
                     <div>
                         <span class="typo-section-title text-[#F59E0B] block">Data Maintenance &amp; Reset</span>
-                        <span class="typo-metadata text-[#94A3B8] block">Reset local scenery index or erase Pilot Hub flight history</span>
+                        <span class="typo-metadata text-[#94A3B8] block">Export or back up your logbook, reset the local scenery index or erase Pilot Hub flight history (a backup is made first)</span>
                     </div>
                     <div class="flex items-center gap-2.5 flex-wrap">
                         <button type="button" data-i18n="settings.reset_db" onclick="resetFullDatabase()" title="Reset All Sceneries &amp; Restore Database" class="sx-btn-caution px-3.5 py-1.5 rounded-[4px] typo-action-btn font-semibold transition-colors cursor-pointer">
                             Reset Database
+                        </button>
+                        <button type="button" onclick="exportPilotLogbook('csv')" title="Export all logged flights and rotations to CSV (opens in Excel)" class="px-3.5 py-1.5 rounded-[4px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 typo-action-btn font-semibold transition-colors cursor-pointer">
+                            Export Logbook (CSV)
+                        </button>
+                        <button type="button" onclick="exportPilotLogbook('json')" title="Export all logged flights and rotations to JSON" class="px-3.5 py-1.5 rounded-[4px] bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 typo-action-btn font-semibold transition-colors cursor-pointer">
+                            Export Logbook (JSON)
+                        </button>
+                        <button type="button" onclick="openLogbookBackupsFolder()" title="Daily logbook copies (last 14 days) and the copy made before each reset" class="px-3.5 py-1.5 rounded-[4px] bg-slate-950 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-700/60 typo-action-btn font-semibold transition-colors cursor-pointer">
+                            Logbook Backups
                         </button>
                         <button type="button" id="settings-reset-logbook-btn" onclick="openResetPilotLogbookModal()" title="Erase all logged flights, rotations, career points, and badges. Scenery database and settings remain untouched." class="sx-btn-caution px-3.5 py-1.5 rounded-[4px] typo-action-btn font-semibold transition-colors cursor-pointer">
                             Reset Pilot Logbook

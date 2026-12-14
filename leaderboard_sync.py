@@ -694,6 +694,20 @@ def reset_pilot_logbook(
     target_profile = get_leaderboard_profile_path(profile_path) if profile_path else os.path.join(target_appdata, "leaderboard_profile.json")
     target_cache = get_leaderboard_cache_path(cache_path) if cache_path else os.path.join(target_appdata, "leaderboard_cache.json")
 
+    # 0. Safety copy of the whole logbook before anything is wiped (restorable from logbook_backups\)
+    backup_info = None
+    try:
+        import logbook_backup
+        backup_info = logbook_backup.backup_logbook(
+            db_path=target_db,
+            backup_dir=os.path.join(os.path.dirname(target_db), "logbook_backups"),
+            reason="before-reset",
+        )
+    except Exception as e:
+        print(f"[LogbookReset] Backup before reset failed: {e}")
+        return {"ok": False, "status": "error",
+                "message": f"Reset cancelled: the logbook could not be backed up first ({e})."}
+
     # 1. Preserve persistent pilot_id & callsign before any cache wipe
     ident = load_local_identity(profile_path=target_profile)
 
@@ -834,6 +848,7 @@ def reset_pilot_logbook(
         "preserved_callsign": ident["callsign"],
         "reset_profile": reset_profile,
         "supabase_sync_triggered": bool(sync_supabase) and privacy_consent.leaderboard_allowed(),
+        "backup": backup_info,
         "sync_result": sync_result,
     }
 

@@ -15773,6 +15773,31 @@ function onResetPilotLogbookInputChange() {
     return isValid;
 }
 
+async function exportPilotLogbook(fmt = 'csv') {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.export_logbook) return;
+    try {
+        const raw = await window.pywebview.api.export_logbook(fmt);
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!res || res.status === 'cancelled') return;
+        if (res.status === 'ok') {
+            const n = (res.counts && res.counts.flights) || 0;
+            showToast(`Logbook exported (${n} flights): ${escapeHtml((res.paths || [])[0] || '')}`, 'success', 6000);
+        } else {
+            showToast(`Logbook export failed: ${escapeHtml(res.message || 'unknown error')}`, 'warning', 6000);
+        }
+    } catch (e) {
+        showToast(`Logbook export failed: ${escapeHtml(String(e))}`, 'warning', 6000);
+    }
+}
+window.exportPilotLogbook = exportPilotLogbook;
+
+async function openLogbookBackupsFolder() {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_logbook_backups_folder) {
+        await window.pywebview.api.open_logbook_backups_folder();
+    }
+}
+window.openLogbookBackupsFolder = openLogbookBackupsFolder;
+
 function openResetPilotLogbookModal(event = null) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const backdrop = document.getElementById('reset-logbook-confirm-backdrop');
