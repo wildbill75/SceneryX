@@ -1,0 +1,214 @@
+"""
+SceneryX package file-system helpers (no Windows-only imports, unit-testable anywhere).
+
+Rule enforced here: SceneryX never deletes a user's scenery package to make room for a rename.
+When a rename target already exists, the existing item is *moved aside* (kept on disk) instead:
+
+* a folder is moved to a ``SceneryX_Backups\\<timestamp>`` folder next to the Community folder
+  (same drive, so the move is instant), and its manifest.json / layout.json are renamed to
+  ``.disabled`` so MSFS can never load it as a second copy of the package;
+* a file is renamed in place to ``<name>.sxold-<timestamp>``.
+
+Every move-aside is appended to a journal (``moved_aside.jsonl`` in %APPDATA%\\SceneryX) so the
+user (or support) can find the kept copy again.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+import threading
+from datetime import datetime
+from typing import Optional
+
+BACKUP_DIR_NAME = "SceneryX_Backups"
+FILE_SUFFIX_PREFIX = ".sxold-"
+
+# Set by main.py at startup; None disables journaling (tests).
+JOURNAL_PATH: Optional[str] = None
+_JOURNAL_LOCK = threading.Lock()
+
+# MSFS containers whose parent must not receive our backup folder (Official\OneStore, Official\Steam).
+_NESTED_OFFICIAL_DIRS = {"onestore", "steam"}
+
+
+def _stamp() -> str:
+    return datetime.now().strftime("%Y%m%d-%H%M%S")
+
+
+def is_link_or_junction(p: str) -> bool:
+    """True for a symlink or an NTFS junction (both are pointers: removing them never touches the target)."""
+    if not p:
+        return False
+    try:
+        if os.path.islink(p):
+            return True
+        isjunction = getattr(os.path, "isjunction", None)
+        if isjunction is not None and isjunction(p):
+            return True
+        st = os.lstat(p)
+        attrs = getattr(st, "st_file_attributes", 0)
+        reparse = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400)
+        return bool(attrs & reparse)
+    except OSError:
+        return False
+
+
+def path_exists_any(p: str) -> bool:
+    """True if anything sits at p, including a broken symlink or junction."""
+    if not p:
+        return False
+    return os.path.exists(p) or is_link_or_junction(p)
+
+
+def _unique(path: str) -> str:
+    if not path_exists_any(path):
+        return path
+    i = 2
+    while path_exists_any(f"{path}-{i}"):
+        i += 1
+    return f"{path}-{i}"
+
+
+def backup_root_for(item_path: str) -> str:
+    """
+    Folder that receives moved-aside packages: a ``SceneryX_Backups`` sibling of the folder that
+    contains the package (for ...\\Packages\\Community\\pkg -> ...\\Packages\\SceneryX_Backups).
+    Never inside Community itself, so MSFS does not scan it.
+    """
+    container = os.path.dirname(os.path.abspath(item_path))
+    if os.path.basename(container).lower() in _NESTED_OFFICIAL_DIRS:
+        container = os.path.dirname(container)
+    parent = os.path.dirname(container) or container
+    return os.path.join(parent, BACKUP_DIR_NAME)
+
+
+def neutralize_package_manifests(folder: str) -> None:
+    """Renames manifest.json / layout.json to .disabled so MSFS ignores the folder."""
+    for mf in ("manifest.json", "layout.json"):
+        src = os.path.join(folder, mf)
+        dst = os.path.join(folder, mf + ".disabled")
+        if os.path.isfile(src):
+            if path_exists_any(dst):
+                os.rename(dst, _unique(dst + FILE_SUFFIX_PREFIX + _stamp()))
+            os.rename(src, dst)
+
+
+def _journal(entry: dict) -> None:
+    path = JOURNAL_PATH
+    if not path:
+        return
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with _JOURNAL_LOCK:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except Exception as e:
+        print(f"[package_fs] Could not write move-aside journal: {e}")
+
+
+def move_aside(path: str, reason: str = "") -> Optional[str]:
+    """
+    Moves an existing file or folder out of the way WITHOUT deleting it. Returns the new location,
+    or None if nothing was at ``path``. A link / junction is only a pointer, so it is simply removed
+    (its target is untouched). Raises OSError if the move fails: the caller must then abort.
+    """
+    if not path_exists_any(path):
+        return None
+    if is_link_or_junction(path):
+        if os.path.isdir(path) and not os.path.islink(path):
+            os.rmdir(path)  # junction: rmdir removes the pointer only
+        else:
+            os.unlink(path)
+        _journal({"at": datetime.now().isoformat(timespec="seconds"), "action": "unlinked_pointer",
+                  "path": path, "reason": reason})
+        return None
+
+    if os.path.isdir(path):
+        root = os.path.join(backup_root_for(path), _stamp())
+        os.makedirs(root, exist_ok=True)
+        target = _unique(os.path.join(root, os.path.basename(path)))
+        os.rename(path, target)
+        try:
+            neutralize_package_manifests(target)
+        except OSError as e:
+            print(f"[package_fs] Could not neutralize manifests in {target}: {e}")
+    else:
+        target = _unique(path + FILE_SUFFIX_PREFIX + _stamp())
+        os.rename(path, target)
+
+    print(f"[package_fs] Kept existing copy: {path} -> {target} ({reason})")
+    _journal({"at": datetime.now().isoformat(timespec="seconds"), "action": "moved_aside",
+              "from": path, "to": target, "reason": reason})
+    return target
+
+
+def safe_rename(src: str, dst: str, reason: str = "rename target already existed") -> bool:
+    """
+    Renames src to dst. If dst already exists it is moved aside first (never deleted).
+    Returns False if src does not exist. Raises OSError if the rename itself fails.
+    """
+    if not src or not path_exists_any(src):
+        return False
+    if os.path.abspath(src).lower() == os.path.abspath(dst).lower():
+        return True
+    if path_exists_any(dst):
+        move_aside(dst, reason=reason)
+    os.rename(src, dst)
+    return True
+
+
+def restore_parked_community(original: str, backup: str) -> dict:
+    """
+    Safe Update Mode restore for one Community folder.
+
+    ``backup`` is the parked Community (renamed away before the MSFS update) and ``original`` is the
+    Community MSFS saw while parked, which may contain addons installed meanwhile. Steps:
+
+    1. every item installed in ``original`` while parked is moved into ``backup``. If an item with
+       the same name is already parked, the newly installed one wins (it is the user's latest
+       install / update) and the parked older copy is moved aside, never deleted;
+    2. ``original`` is removed only if it is now empty;
+    3. ``backup`` is renamed back to ``original``.
+
+    Returns {"ok": bool, "moved": [...], "kept_aside": [...], "left_in_place": [...], "error": str}.
+    Nothing is deleted: on any failure the function stops and reports what is left where.
+    """
+    result = {"ok": False, "moved": [], "kept_aside": [], "left_in_place": [], "error": ""}
+    if not os.path.isdir(backup):
+        result["ok"] = True
+        return result
+
+    if path_exists_any(original):
+        if not os.path.isdir(original) or is_link_or_junction(original):
+            result["error"] = f"{original} is not a regular folder; restore it by hand."
+            return result
+        for name in sorted(os.listdir(original)):
+            src = os.path.join(original, name)
+            dest = os.path.join(backup, name)
+            try:
+                if path_exists_any(dest):
+                    kept = move_aside(dest, reason="Safe Update restore: newer copy installed while parked")
+                    if kept:
+                        result["kept_aside"].append(kept)
+                os.rename(src, dest)
+                result["moved"].append(name)
+            except OSError as e:
+                result["left_in_place"].append(name)
+                result["error"] = f"Could not move {name}: {e}"
+        if result["left_in_place"]:
+            return result
+        try:
+            os.rmdir(original)
+        except OSError as e:
+            result["error"] = f"Could not remove the temporary Community folder: {e}"
+            return result
+
+    try:
+        os.rename(backup, original)
+    except OSError as e:
+        result["error"] = f"Could not rename the parked folder back: {e}"
+        return result
+    result["ok"] = True
+    return result

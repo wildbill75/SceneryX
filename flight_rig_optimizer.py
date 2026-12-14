@@ -12711,19 +12711,36 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
 
     if action == "quarantine":
         parked_records = []
+
+        def _write_state(status: str) -> None:
+            # Written BEFORE the first rename and after each one (atomic replace), so a failure half-way
+            # always leaves a record of what was parked and the restore can find it.
+            tmp_state = state_file + ".tmp"
+            with open(tmp_state, "w", encoding="utf-8") as sf:
+                json.dump({
+                    "active": True,
+                    "status": status,
+                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                    "folders": parked_records,
+                    "planned": [{"original": it["path"], "backup": it["backup_path"]} for it in comm_folders],
+                }, sf, indent=2)
+            os.replace(tmp_state, state_file)
+
         try:
+            _write_state("parking")
             for item in comm_folders:
                 orig = item["path"]
                 bak = item["backup_path"]
                 if os.path.isdir(orig) and not os.path.exists(bak):
                     os.rename(orig, bak)
-                    os.makedirs(orig, exist_ok=True)
                     parked_records.append({
                         "name": item.get("name", os.path.basename(orig)),
                         "original": orig,
                         "backup": bak,
                         "addon_count": item["addon_count"]
                     })
+                    _write_state("parking")
+                    os.makedirs(orig, exist_ok=True)
                 elif os.path.isdir(bak):
                     os.makedirs(orig, exist_ok=True)
                     parked_records.append({
@@ -12733,12 +12750,7 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
                         "addon_count": item["addon_count"]
                     })
 
-            with open(state_file, "w", encoding="utf-8") as sf:
-                json.dump({
-                    "active": True,
-                    "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-                    "folders": parked_records
-                }, sf, indent=2)
+            _write_state("parked")
 
             _, _, idx_files = _collect_scenery_indexes_files()
             for f in idx_files:
@@ -12762,21 +12774,30 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
             }
     else:
         try:
+            import package_fs
+            failures = []
+            kept_aside = []
             for item in comm_folders:
                 orig = item["path"]
                 bak = item["backup_path"]
                 if os.path.isdir(bak):
-                    if os.path.isdir(orig):
-                        try:
-                            with os.scandir(orig) as it:
-                                for entry in it:
-                                    dest = os.path.join(bak, entry.name)
-                                    if not os.path.exists(dest):
-                                        shutil.move(entry.path, dest)
-                        except Exception:
-                            pass
-                        shutil.rmtree(orig, ignore_errors=True)
-                    os.rename(bak, orig)
+                    # Addons installed while parked are merged back; nothing is ever deleted.
+                    # Same name on both sides: the newly installed copy stays active and the older
+                    # parked copy is kept in a SceneryX_Backups folder next to Community.
+                    res = package_fs.restore_parked_community(orig, bak)
+                    kept_aside.extend(res.get("kept_aside", []))
+                    if not res.get("ok"):
+                        failures.append(f"{os.path.basename(orig)}: {res.get('error')}")
+
+            if failures:
+                # Keep the state file so the restore can be retried after closing Explorer / MSFS.
+                return {
+                    "status": "error",
+                    "message": "Some Community content could not be restored yet (nothing was deleted). "
+                               "Close any Explorer window or app using these folders and try again. "
+                               + " | ".join(failures),
+                    "maintenance": get_sim_maintenance_status()
+                }
 
             if os.path.isfile(state_file):
                 try:
@@ -12795,7 +12816,9 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
             return {
                 "status": "success",
                 "mode": "restored",
-                "message": "Community folders restored and SceneryIndexes refreshed!",
+                "message": "Community folders restored and SceneryIndexes refreshed!" + (
+                    f" {len(kept_aside)} older duplicate(s) kept in SceneryX_Backups." if kept_aside else ""),
+                "kept_aside": kept_aside,
                 "maintenance": refreshed
             }
         except Exception as e:

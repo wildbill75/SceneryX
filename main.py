@@ -6,6 +6,7 @@ import re
 import socket
 import threading
 import updater_security
+import package_fs
 import urllib.error
 import urllib.request
 import webbrowser
@@ -58,6 +59,8 @@ except Exception:
     pass
 
 ISOLATION_SNAPSHOT_FILE = os.path.join(USER_DATA_DIR, "flight_isolation_snapshot.json")
+# Journal of every scenery folder/file SceneryX moved aside instead of overwriting (see package_fs.py)
+package_fs.JOURNAL_PATH = os.path.join(USER_DATA_DIR, "moved_aside.jsonl")
 
 def save_isolation_snapshot(snapshot_data):
     """Atomically persists the flight mode isolation state for guaranteed 1-click lossless rollback."""
@@ -697,49 +700,14 @@ def sanitize_msfs_content_xml(sim_version=None):
         except Exception as e:
             print(f"[Sanitize] Error sanitizing {xml_path}: {e}")
 
-def safe_remove_path(p):
-    """Safely removes a file, symlink, junction or folder without affecting the junction target."""
-    if not p:
-        return
-    try:
-        if os.path.islink(p):
-            os.unlink(p)
-        elif hasattr(os.path, 'isjunction') and os.path.isjunction(p):
-            os.rmdir(p)
-        elif os.path.isfile(p):
-            os.remove(p)
-        elif os.path.isdir(p):
-            import shutil
-            shutil.rmtree(p)
-    except Exception as e:
-        print(f"Warning: safe_remove_path failed on {p}: {e}")
-
 def safe_rename_path(src, dst):
-    """Safely renames src to dst, handling existing symlinks, junctions, files, and directories to prevent WinError 183."""
-    if not src:
-        return False
-    src_exists = os.path.exists(src) or os.path.islink(src) or (hasattr(os.path, 'isjunction') and os.path.isjunction(src))
-    if not src_exists:
-        return False
-    if os.path.abspath(src).lower() == os.path.abspath(dst).lower():
-        return True
-
-    dst_exists = os.path.exists(dst) or os.path.islink(dst) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dst))
-    if dst_exists:
-        if os.path.islink(dst) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dst)):
-            safe_remove_path(dst)
-        elif os.path.isfile(dst):
-            os.remove(dst)
-        elif os.path.isdir(dst):
-            if os.path.islink(src) or (hasattr(os.path, 'isjunction') and os.path.isjunction(src)):
-                safe_remove_path(src)
-                return True
-            else:
-                safe_remove_path(dst)
-
+    """
+    Renames src to dst. If dst already exists (old .disabled copy, leftover of a crash, manual copy),
+    it is MOVED ASIDE to SceneryX_Backups (folders) or <name>.sxold-<date> (files), never deleted.
+    See package_fs.safe_rename.
+    """
     try:
-        os.rename(src, dst)
-        return True
+        return package_fs.safe_rename(src, dst)
     except Exception as e:
         print(f"Error renaming {src} to {dst}: {e}")
         raise
@@ -757,15 +725,9 @@ def disable_physical_package(p_path):
     clean_p = p_path[:-9] if p_path.endswith('.disabled') else p_path
     dis_p = clean_p + '.disabled'
 
-    clean_exists = os.path.exists(clean_p) or os.path.islink(clean_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(clean_p))
-    dis_exists = os.path.exists(dis_p) or os.path.islink(dis_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dis_p))
-
-    if clean_exists:
-        if not dis_exists:
-            safe_rename_path(clean_p, dis_p)
-        else:
-            safe_remove_path(dis_p)
-            safe_rename_path(clean_p, dis_p)
+    if package_fs.path_exists_any(clean_p):
+        # If an older xxx.disabled already exists it is kept aside (SceneryX_Backups), not deleted.
+        safe_rename_path(clean_p, dis_p)
 
     new_p = dis_p
     if os.path.exists(new_p):
@@ -773,8 +735,6 @@ def disable_physical_package(p_path):
             mf_norm = os.path.join(new_p, mf)
             mf_dis = os.path.join(new_p, mf + '.disabled')
             if os.path.exists(mf_norm):
-                if os.path.exists(mf_dis):
-                    safe_remove_path(mf_dis)
                 safe_rename_path(mf_norm, mf_dis)
     return new_p
 
@@ -785,14 +745,16 @@ def enable_physical_package(p_path):
     clean_p = p_path[:-9] if p_path.endswith('.disabled') else p_path
     dis_p = clean_p + '.disabled'
 
-    clean_exists = os.path.exists(clean_p) or os.path.islink(clean_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(clean_p))
-    dis_exists = os.path.exists(dis_p) or os.path.islink(dis_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dis_p))
+    clean_exists = package_fs.path_exists_any(clean_p)
+    dis_exists = package_fs.path_exists_any(dis_p)
 
     if dis_exists:
         if not clean_exists:
             safe_rename_path(dis_p, clean_p)
         else:
-            safe_remove_path(dis_p)
+            # An active copy is already there: keep it active and leave the disabled copy untouched
+            # (it used to be deleted here). The duplicate stays visible to the user as a disabled package.
+            print(f"[Enable] {clean_p} is already active; keeping the separate disabled copy {dis_p} as is.")
 
     new_p = clean_p
     if os.path.exists(new_p):
@@ -801,8 +763,10 @@ def enable_physical_package(p_path):
             mf_norm = os.path.join(new_p, mf)
             if os.path.exists(mf_dis):
                 if os.path.exists(mf_norm):
-                    safe_remove_path(mf_norm)
-                safe_rename_path(mf_dis, mf_norm)
+                    # Both present: the live file wins, the old disabled one is kept as .sxold-<date>.
+                    package_fs.move_aside(mf_dis, reason="enable: manifest/layout already active")
+                else:
+                    safe_rename_path(mf_dis, mf_norm)
     return new_p
 
 def set_package_state_for_icao(p_path, target_icao, should_enable):
