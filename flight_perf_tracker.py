@@ -308,12 +308,36 @@ def get_msfs_process():
 _gpu_telemetry_cache = None
 _gpu_telemetry_last_time = 0.0
 
+_nvsmi_unavailable_until = 0.0
+_GPU_TELEMETRY_FALLBACK = {
+    'vram_used_mb': 0, 'vram_total_mb': 0, 'vram_pct': 0.0,
+    'gpu_util_pct': 0, 'gpu_temp_c': 0, 'gpu_power_w': 0.0,
+    'gpu_clock_mhz': 0, 'gpu_mem_bus_pct': 0
+}
+
+
 def get_nvidia_gpu_telemetry():
     global _gpu_telemetry_cache, _gpu_telemetry_last_time
     now = time.time()
     if _gpu_telemetry_cache is not None and (now - _gpu_telemetry_last_time < 1.2):
         return _gpu_telemetry_cache
 
+    # 1. NVML read in-process (no new process every 1.2 s during the flight)
+    try:
+        import gpu_nvml
+        res = gpu_nvml.read_gpu_telemetry()
+    except Exception:
+        res = None
+    if res is not None:
+        _gpu_telemetry_cache = res
+        _gpu_telemetry_last_time = now
+        return res
+
+    # 2. Fallback: nvidia-smi. When no NVIDIA tool answers (AMD / Intel GPU), stop retrying for
+    #    60 s instead of trying to launch three executables every 1.2 s.
+    global _nvsmi_unavailable_until
+    if now < _nvsmi_unavailable_until:
+        return _gpu_telemetry_cache or dict(_GPU_TELEMETRY_FALLBACK)
     nvsmi_candidates = [
         'nvidia-smi',
         r'C:\Windows\System32\nvidia-smi.exe',
@@ -352,11 +376,8 @@ def get_nvidia_gpu_telemetry():
         except Exception:
             continue
 
-    fallback = {
-        'vram_used_mb': 0, 'vram_total_mb': 0, 'vram_pct': 0.0,
-        'gpu_util_pct': 0, 'gpu_temp_c': 0, 'gpu_power_w': 0.0,
-        'gpu_clock_mhz': 0, 'gpu_mem_bus_pct': 0
-    }
+    _nvsmi_unavailable_until = now + 60.0
+    fallback = dict(_GPU_TELEMETRY_FALLBACK)
     _gpu_telemetry_cache = fallback
     _gpu_telemetry_last_time = now
     return fallback
