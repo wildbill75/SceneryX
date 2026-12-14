@@ -4727,19 +4727,25 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     margin-top: 5px;
 }
 
-/* Status = plain text with a colored dot (NOT button-looking), stacked in the left column */
+/* Status chips: same size and layout as the action buttons (flat fill, no border, not clickable), stacked in the left column */
 .alh-hdr-left .dispatch-vr-punct-badge,
 .alh-hdr-left .dispatch-vr-clock-pill,
 .alh-hdr-left .dispatch-vr-simrate-badge {
-    height: auto;
-    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 32px;
+    min-width: 128px;
+    padding: 0 14px;
     margin-left: 0;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     border: none;
-    border-radius: 0;
-    background: #0F172A !important;
-    font-size: 11.5px;
-    line-height: 14px;
+    border-radius: 4px;
+    box-sizing: border-box;
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.3px;
+    line-height: 1;
 }
 
 .alh-hdr-left .dispatch-vr-punct-badge::before {
@@ -4747,28 +4753,9 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     display: inline-block;
     width: 7px;
     height: 7px;
-    margin-right: 6px;
+    margin-right: 7px;
     border-radius: 4px;
     background: currentColor;
-}
-
-.alh-hdr-left .dispatch-vr-clock-pill,
-.alh-hdr-left .dispatch-vr-simrate-badge {
-    padding-left: 13px;
-    color: #94A3B8;
-}
-
-.alh-hdr-left .dispatch-vr-clock-pill.is-mismatch {
-    color: #FCD34D;
-}
-
-.alh-hdr-left .dispatch-vr-clock-pill.is-sim-rate,
-.alh-hdr-left .dispatch-vr-simrate-badge {
-    color: #93C5FD;
-}
-
-.alh-hdr-left .dispatch-vr-simrate-badge.is-x4 {
-    color: #FCD34D;
 }
 
 /* Action buttons: stacked, bigger, bordered, clearly tappable (VR friendly) */
@@ -4811,7 +4798,7 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     flex-direction: row;
     justify-content: center;
     width: 100%;
-    margin-bottom: 8px;
+    margin-bottom: 0;
 }
 
 .alh-center-cd .active-leg-phase-text {
@@ -4836,12 +4823,15 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     margin-top: 5px;
 }
 
-/* Route stage: SCHEDULED / ESTIMATED-or-ACTUAL time rows under each airport, with delay in minutes */
+/* Route stage: SCHEDULED / ESTIMATED-or-ACTUAL time rows under each airport, with delay in minutes.
+   Fixed slots so SCHED and EST line up exactly:
+   DEP  = [label 44px + 8px][time][delta slot 56px]
+   ARR  = [delta slot 56px][label 44px + 8px][time]  (time flush right under the airport code) */
 .alh-trow {
     display: flex;
     flex-direction: row;
     align-items: baseline;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     margin-top: 5px;
     min-width: 0;
 }
@@ -4861,6 +4851,7 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 .alh-trow .alh-time {
     margin-top: 0;
     margin-bottom: 0;
+    flex: 0 0 auto;
 }
 
 .alh-trow.is-est .alh-time {
@@ -4868,56 +4859,84 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 }
 
 .alh-tlbl {
+    flex: 0 0 auto;
+    width: 44px;
+    margin-right: 8px;
     font-family: 'Consolas', monospace;
     font-size: 10px;
     font-weight: 800;
     color: #94A3B8;
     letter-spacing: 0.5px;
     text-transform: uppercase;
-    margin-right: 7px;
     white-space: nowrap;
 }
 
-/* Wide: label, time, delta on one line (DOM order is label, delta, time for the narrow stacked layout) */
-.alh-trow .alh-tlbl { order: 1; }
-.alh-trow .alh-time { order: 2; }
-.alh-trow .alh-tdelta { order: 3; }
-
 .alh-tdelta {
+    flex: 0 0 auto;
+    width: 56px;
+    box-sizing: border-box;
     font-family: 'Consolas', monospace;
     font-size: 12px;
     font-weight: 900;
     letter-spacing: 0.2px;
     white-space: nowrap;
-    margin-left: 8px;
-    margin-right: 0;
+    text-align: left;
+    padding-left: 8px;
 }
 
-.alh-tdelta.hidden {
-    display: none !important;
+.alh-trow.is-right .alh-tdelta {
+    text-align: right;
+    padding-left: 0;
+    padding-right: 8px;
 }
+
+/* Empty delta slot on the SCHED row keeps both rows on the same grid */
+.alh-trow:not(.is-est)::after {
+    content: "";
+    flex: 0 0 auto;
+    width: 56px;
+    order: 3;
+}
+
+.alh-trow.is-right:not(.is-est)::after {
+    display: none;
+}
+
+.alh-trow.is-right:not(.is-est)::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 56px;
+    order: 1;
+}
+
+/* Hidden delta (no value) still reserves its slot */
+.alh-tdelta.hidden {
+    display: block !important;
+    visibility: hidden;
+}
+
+/* DEP: label, time, delta */
+.alh-trow .alh-tlbl { order: 1; }
+.alh-trow .alh-time { order: 2; }
+.alh-trow .alh-tdelta { order: 3; }
+
+/* ARR: delta, label, time */
+.alh-trow.is-right .alh-tdelta { order: 1; }
+.alh-trow.is-right .alh-tlbl { order: 2; }
+.alh-trow.is-right .alh-time { order: 3; }
 
 .alh-tdelta.is-ok { color: #34D399; }
 .alh-tdelta.is-early { color: #38BDF8; }
 .alh-tdelta.is-delay { color: #FBBF24; }
 .alh-tdelta.is-severe { color: #F59E0B; }
 
-@media (max-width: 410px) {
-    .alh-trow .alh-time {
-        font-size: 12px;
-        flex-basis: 100%;
-    }
-    .alh-trow .alh-tlbl {
-        order: 1;
-        margin-left: 0;
-        margin-right: 0;
-    }
-    .alh-trow .alh-tdelta {
-        order: 2;
-    }
-    .alh-trow .alh-time {
-        order: 3;
-    }
+/* Center block: thin separator, then the countdown under EST. +171 PTS */
+.alh-center-sep {
+    width: 70%;
+    height: 1px;
+    background: #263244;
+    margin: 10px 0 10px 0;
+    flex-shrink: 0;
 }
 
 /* Narrow panel: airline hero on top, status text and buttons side by side below, route stage = center block then DEP and ARR */
@@ -4984,12 +5003,48 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
         order: -1;
         width: 100%;
         flex: 0 0 100%;
-        margin-bottom: 8px;
+        margin-bottom: 16px;
         padding: 0;
     }
     .active-leg-route-stage .alh-col-dep,
     .active-leg-route-stage .alh-col-arr {
         flex: 0 0 50%;
         max-width: 50%;
+    }
+}
+
+/* Narrow: SCHED / EST rows stack (label + delta on one line, time below), no fixed slots */
+@media (max-width: 410px) {
+    .alh-trow {
+        flex-wrap: wrap;
+    }
+    .alh-trow .alh-time {
+        flex-basis: 100%;
+        font-size: 12px;
+        order: 3;
+    }
+    .alh-trow .alh-tlbl,
+    .alh-trow.is-right .alh-tlbl {
+        order: 1;
+        width: auto;
+        margin-right: 0;
+        text-align: left;
+    }
+    .alh-trow .alh-tdelta,
+    .alh-trow.is-right .alh-tdelta {
+        order: 2;
+        width: auto;
+        padding-left: 8px;
+        padding-right: 0;
+    }
+    .alh-trow:not(.is-est)::after,
+    .alh-trow.is-right:not(.is-est)::before {
+        display: none;
+    }
+    .alh-tdelta.hidden {
+        display: none !important;
+    }
+    .alh-center-sep {
+        width: 60%;
     }
 }
