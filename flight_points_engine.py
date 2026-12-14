@@ -273,10 +273,11 @@ def _eval_wind_pts(dep_wx: Optional[Dict[str, Any]], arr_wx: Optional[Dict[str, 
         spread = (g - w) if (g > w and w > 0) else 0.0
         if eff > max_eff or (eff == max_eff and spread > max_spread):
             max_eff = eff
+            # _round_half_up, not round(): Python rounds 12.5 to 12, JavaScript Math.round gives 13
             if g > w and w > 0:
-                label_part = f"{int(round(w))}G{int(round(g))}KT"
+                label_part = f"{_round_half_up(w)}G{_round_half_up(g)}KT"
             elif eff > 0:
-                label_part = f"{int(round(eff))}KT"
+                label_part = f"{_round_half_up(eff)}KT"
         if spread > max_spread:
             max_spread = spread
 

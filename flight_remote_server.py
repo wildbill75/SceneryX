@@ -37,13 +37,9 @@ IATA_ARR_ON_TIME_MIN = 15
 RESUME_LEAD_MIN = 30
 NEXT_LEG_FALLBACK_TURNAROUND_MIN = 30
 _MONTHS_EN = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-WIDEBODY_TURNAROUND_ICAOS = frozenset({
-    "A306", "A310", "A332", "A333", "A338", "A339", "A342", "A343", "A345", "A346",
-    "A359", "A35K", "A388",
-    "B742", "B744", "B748", "B74S", "B762", "B763", "B764",
-    "B772", "B77L", "B77W", "B788", "B789", "B78X",
-    "DC10", "IL96", "L101", "MD11",
-})
+# Shared with dispatch_engine.py (single source: aircraft_rules.py)
+from aircraft_rules import WIDEBODY_TURNAROUND_ICAOS
+from aircraft_rules import WIDEBODY_NAME_TOKENS as _WIDEBODY_NAME_TOKENS
 
 
 def get_default_turnaround_min(
@@ -60,7 +56,7 @@ def get_default_turnaround_min(
         if code in WIDEBODY_TURNAROUND_ICAOS:
             return WIDEBODY_TURNAROUND_MIN
     nm = str(aircraft_name or "").upper()
-    if any(tok in nm for tok in ("A330", "A340", "A350", "A380", "747", "767", "777", "787", "MD-11", "MD11")):
+    if any(tok in nm for tok in _WIDEBODY_NAME_TOKENS):
         return WIDEBODY_TURNAROUND_MIN
     return DEFAULT_TURNAROUND_MIN
 
