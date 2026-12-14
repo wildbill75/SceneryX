@@ -4638,156 +4638,111 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 
 
 /* ==========================================================================
-   FLIGHT HEADER v167 (Flat Matte, ZERO CSS GAP, ZERO RGBA, ZERO GRADIENT)
-   Row 1 = airline identity (big logo, airline, callsign, aircraft) + big countdown
-   Row 2 = toolbar: LEG badge + read-only status TEXT (left) | tactile action BUTTONS (right)
+   FLIGHT HEADER v169, mockup A (Flat Matte, ZERO CSS GAP, ZERO RGBA, ZERO GRADIENT)
+   Row 1 = [status text | airline hero (logo, airline + callsign, aircraft) | action buttons]
+   Route stage center = LEG badge + big countdown + duration + track
    ========================================================================== */
-.alh-split-left {
-    flex: 1 1 auto;
-    min-width: 0;
+.active-leg-hero-split {
+    align-items: stretch;
 }
 
-.active-leg-hero-split .active-leg-logo-badge {
+.alh-hdr-left,
+.alh-hdr-right {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.alh-hdr-left {
+    align-items: flex-start;
+    justify-content: flex-start;
+}
+
+.alh-hdr-right {
+    align-items: flex-end;
+    justify-content: flex-start;
+}
+
+.alh-hdr-center {
+    flex: 0 0 auto;
+    max-width: 60%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0 8px;
+    box-sizing: border-box;
+}
+
+.alh-hdr-center .active-leg-logo-badge {
     height: 58px;
-    min-width: 110px;
-    max-width: 200px;
-    padding: 6px 14px;
-    margin-right: 16px;
+    min-width: 150px;
+    max-width: 230px;
+    padding: 6px 16px;
+    margin-right: 0;
+    margin-bottom: 8px;
     border-radius: 6px;
 }
 
-.active-leg-hero-split .active-leg-logo-img {
+.alh-hdr-center .active-leg-logo-img {
     max-height: 44px;
-    max-width: 170px;
+    max-width: 190px;
 }
 
-.active-leg-hero-split .active-leg-logo-fallback {
-    font-size: 18px;
+.alh-hdr-center .active-leg-logo-fallback {
+    font-size: 20px;
 }
 
-.active-leg-hero-split .alh-left-brand-row {
-    margin-bottom: 0;
+.alh-hdr-center .alh-left-callsign-col {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    width: 100%;
 }
 
-.active-leg-hero-split .alh-airline-name {
+.alh-hdr-center .alh-airline-name {
     font-size: 19px;
     font-weight: 800;
     color: #F8FAFC;
     line-height: 1.2;
     margin-top: 0;
+    margin-right: 10px;
 }
 
-.active-leg-hero-split .alh-flight-callsign {
-    font-size: 15px;
+.alh-hdr-center .alh-flight-callsign {
+    font-size: 19px;
     color: #CBD5E1;
-    margin-top: 2px;
+    margin-top: 0;
 }
 
 .alh-airline-name.hidden + .alh-flight-callsign {
-    font-size: 20px;
     color: #F8FAFC;
 }
 
-.active-leg-hero-split .alh-left-aircraft-row {
-    margin-top: 4px;
-}
-
-/* Countdown: small label above, big value below, right-aligned */
-.active-leg-hero-split .alh-split-right {
+.alh-hdr-center .alh-left-aircraft-row {
     justify-content: center;
-    align-self: stretch;
-}
-
-.active-leg-hero-split .alh-right-countdown-row {
-    justify-content: flex-end;
-}
-
-.active-leg-hero-split .active-leg-phase-text {
-    flex-direction: column;
-    align-items: flex-end;
-    margin-bottom: 0;
-}
-
-.active-leg-hero-split .alh-cd-label {
-    font-size: 10.5px;
-    margin-right: 0;
-    margin-bottom: 4px;
-}
-
-.active-leg-hero-split .alh-cd-value {
-    font-size: 36px;
-}
-
-.active-leg-hero-split .alh-phase-nm {
-    margin-left: 0;
     margin-top: 5px;
 }
 
-/* Toolbar row */
-.alh-toolbar-sep {
-    width: 100%;
-    height: 1px;
-    background: #263244;
-    margin: 12px 0 10px 0;
-    flex-shrink: 0;
-}
-
-.alh-toolbar {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    width: 100%;
-    min-width: 0;
-}
-
-.alh-toolbar-state {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    flex-wrap: wrap;
-    min-width: 0;
-}
-
-.alh-toolbar-actions {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    min-width: 0;
-}
-
-/* LEG badge: big and readable */
-.alh-col-center .active-leg-badge {
-    height: 30px;
-    padding: 0 12px;
-    margin-bottom: 8px;
-    font-size: 17px;
-    letter-spacing: 0.4px;
-}
-
-/* Status = plain text with a colored dot (NOT button-looking). Colors still follow the state classes. */
-.alh-toolbar-state .dispatch-vr-punct-badge,
-.alh-toolbar-state .dispatch-vr-clock-pill {
+/* Status = plain text with a colored dot (NOT button-looking), stacked in the left column */
+.alh-hdr-left .dispatch-vr-punct-badge,
+.alh-hdr-left .dispatch-vr-clock-pill,
+.alh-hdr-left .dispatch-vr-simrate-badge {
     height: auto;
-    padding: 0 0 0 10px;
-    margin-left: 10px;
-    border-left: 1px solid #334155;
+    padding: 0;
+    margin-left: 0;
+    margin-bottom: 8px;
+    border: none;
     border-radius: 0;
     background: #0F172A !important;
-    font-size: 11px;
+    font-size: 11.5px;
     line-height: 14px;
 }
 
-.alh-toolbar-state .dispatch-vr-punct-badge {
-    padding-left: 0;
-    margin-left: 0;
-    border-left: none;
-}
-
-.alh-toolbar-state .dispatch-vr-punct-badge::before {
+.alh-hdr-left .dispatch-vr-punct-badge::before {
     content: "";
     display: inline-block;
     width: 7px;
@@ -4797,130 +4752,88 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     background: currentColor;
 }
 
-.alh-toolbar-state .dispatch-vr-clock-pill {
+.alh-hdr-left .dispatch-vr-clock-pill,
+.alh-hdr-left .dispatch-vr-simrate-badge {
+    padding-left: 13px;
     color: #94A3B8;
 }
 
-.alh-toolbar-state .dispatch-vr-clock-pill.is-mismatch {
+.alh-hdr-left .dispatch-vr-clock-pill.is-mismatch {
     color: #FCD34D;
 }
 
-.alh-toolbar-state .dispatch-vr-clock-pill.is-sim-rate {
+.alh-hdr-left .dispatch-vr-clock-pill.is-sim-rate,
+.alh-hdr-left .dispatch-vr-simrate-badge {
     color: #93C5FD;
 }
 
-.alh-toolbar-state .dispatch-vr-simrate-badge {
-    margin-left: 10px;
+.alh-hdr-left .dispatch-vr-simrate-badge.is-x4 {
+    color: #FCD34D;
 }
 
-/* Action buttons: bigger, bordered, clearly tappable (VR friendly) */
-.alh-toolbar-actions .dispatch-vr-sync-btn,
-.alh-toolbar-actions .dispatch-vr-ready-btn,
-.alh-toolbar-actions .dispatch-vr-pause-btn,
-.alh-toolbar-actions .dispatch-vr-back-btn {
-    height: 30px;
+/* Action buttons: stacked, bigger, bordered, clearly tappable (VR friendly) */
+.alh-hdr-right .dispatch-vr-sync-btn,
+.alh-hdr-right .dispatch-vr-ready-btn,
+.alh-hdr-right .dispatch-vr-pause-btn,
+.alh-hdr-right .dispatch-vr-back-btn {
+    height: 32px;
+    min-width: 128px;
     padding: 0 14px;
-    margin-left: 6px;
+    margin-left: 0;
+    margin-bottom: 6px;
     font-size: 12px;
     letter-spacing: 0.3px;
 }
 
-.alh-toolbar-actions .dispatch-vr-ready-btn {
+.alh-hdr-right .dispatch-vr-ready-btn {
     background: #059669;
     border-color: #059669;
     color: #FFFFFF;
 }
 
-.alh-toolbar-actions .dispatch-vr-ready-btn:hover {
+.alh-hdr-right .dispatch-vr-ready-btn:hover {
     background: #047857;
     border-color: #047857;
     color: #FFFFFF;
 }
 
-@media (max-width: 410px) {
-    .active-leg-hero-split .active-leg-logo-badge {
-        height: 44px;
-        min-width: 80px;
-        margin-right: 10px;
-    }
-    .active-leg-hero-split .alh-cd-value {
-        font-size: 26px;
-    }
-    .active-leg-hero-split .alh-airline-name {
-        font-size: 16px;
-    }
-    .active-leg-hero-split {
-        flex-wrap: wrap;
-    }
-    /* Narrow: centered stack = logo, then "Airline  CALLSIGN" on one line, then aircraft, then countdown */
-    .active-leg-hero-split .alh-split-left {
-        width: 100%;
-        margin-right: 0;
-        align-items: center;
-    }
-    .active-leg-hero-split .alh-left-brand-row {
-        flex-direction: column;
-        align-items: center;
-        width: 100%;
-    }
-    .active-leg-hero-split .active-leg-logo-badge {
-        margin-right: 0;
-        margin-bottom: 8px;
-        min-width: 150px;
-    }
-    .active-leg-hero-split .alh-left-callsign-col {
-        flex-direction: row;
-        flex-wrap: wrap;
-        align-items: baseline;
-        justify-content: center;
-        width: 100%;
-    }
-    .active-leg-hero-split .alh-airline-name {
-        margin-right: 10px;
-    }
-    .active-leg-hero-split .alh-flight-callsign {
-        margin-top: 0;
-    }
-    .active-leg-hero-split .alh-left-aircraft-row {
-        width: 100%;
-        justify-content: center;
-        margin-top: 5px;
-    }
-    .active-leg-hero-split .alh-split-right {
-        width: 100%;
-        align-self: auto;
-        align-items: center;
-        margin-top: 10px;
-    }
-    .active-leg-hero-split .alh-right-countdown-row {
-        justify-content: center;
-    }
-    .active-leg-hero-split .active-leg-phase-text {
-        flex-direction: row;
-        flex-wrap: wrap;
-        justify-content: center;
-        align-items: baseline;
-    }
-    .active-leg-hero-split .alh-cd-label {
-        margin-right: 8px;
-        margin-bottom: 0;
-    }
-    .active-leg-hero-split .alh-phase-nm {
-        margin-top: 0;
-        margin-left: 8px;
-    }
-    .alh-toolbar-actions {
-        width: 100%;
-        justify-content: flex-start;
-        margin-top: 8px;
-    }
-    .alh-toolbar-actions .dispatch-vr-sync-btn,
-    .alh-toolbar-actions .dispatch-vr-ready-btn,
-    .alh-toolbar-actions .dispatch-vr-pause-btn,
-    .alh-toolbar-actions .dispatch-vr-back-btn {
-        margin-left: 0;
-        margin-right: 6px;
-    }
+/* Route stage center: LEG badge, big countdown, duration, track */
+.alh-col-center .active-leg-badge {
+    height: 30px;
+    padding: 0 12px;
+    margin-bottom: 8px;
+    font-size: 17px;
+    letter-spacing: 0.4px;
+}
+
+.alh-center-cd {
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    width: 100%;
+    margin-bottom: 8px;
+}
+
+.alh-center-cd .active-leg-phase-text {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 0;
+}
+
+.alh-center-cd .alh-cd-label {
+    font-size: 10.5px;
+    margin-right: 0;
+    margin-bottom: 3px;
+}
+
+.alh-center-cd .alh-cd-value {
+    font-size: 30px;
+}
+
+.alh-center-cd .alh-phase-nm {
+    margin-left: 0;
+    margin-top: 5px;
 }
 
 /* Route stage: SCHEDULED / ESTIMATED-or-ACTUAL time rows under each airport, with delay in minutes */
@@ -5005,6 +4918,61 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     .alh-trow .alh-time {
         order: 3;
     }
+}
+
+/* Narrow panel: airline hero on top, status text and buttons side by side below, route stage = center block then DEP and ARR */
+@media (max-width: 410px) {
+    .active-leg-hero-split {
+        flex-wrap: wrap;
+    }
+    .alh-hdr-center {
+        order: -1;
+        flex: 0 0 100%;
+        max-width: 100%;
+        margin-bottom: 10px;
+    }
+    .alh-hdr-left,
+    .alh-hdr-right {
+        flex: 1 1 auto;
+    }
+    .alh-hdr-center .active-leg-logo-badge {
+        height: 44px;
+        min-width: 130px;
+    }
+    .alh-hdr-center .alh-airline-name,
+    .alh-hdr-center .alh-flight-callsign {
+        font-size: 16px;
+    }
+    .alh-hdr-right .dispatch-vr-sync-btn,
+    .alh-hdr-right .dispatch-vr-ready-btn,
+    .alh-hdr-right .dispatch-vr-pause-btn,
+    .alh-hdr-right .dispatch-vr-back-btn {
+        min-width: 112px;
+    }
+    .alh-center-cd .active-leg-phase-text {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: center;
+    }
+    .alh-center-cd .alh-cd-label {
+        margin-right: 8px;
+        margin-bottom: 0;
+    }
+    .alh-center-cd .alh-cd-value {
+        font-size: 24px;
+    }
+    .alh-center-cd .alh-phase-nm {
+        margin-top: 0;
+        margin-left: 8px;
+    }
+}
+
+/* Wide: DEP and ARR take equal widths so the center block (LEG, countdown, duration) sits exactly under the airline logo */
+.active-leg-route-stage .alh-col-dep,
+.active-leg-route-stage .alh-col-arr {
+    flex: 1 1 0;
+    max-width: none;
 }
 
 /* Narrow route stage: LEG badge + duration + track centered on top, DEP and ARR side by side below */
