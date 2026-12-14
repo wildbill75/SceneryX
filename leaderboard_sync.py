@@ -8,6 +8,7 @@ on Gate IN / Callsign Save / manual SYNC, and graceful offline cache fallback.
 
 from __future__ import annotations
 
+import sx_log
 import json
 import os
 import hashlib
@@ -761,8 +762,8 @@ def reset_pilot_logbook(
                 for _old in _old_baks[:-5]:
                     try:
                         os.remove(os.path.join(os.path.dirname(target_db), _old))
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("leaderboard_sync.reset_pilot_logbook", _sx_err)
             except Exception as _bak_err:
                 print(f"[LogbookReset] Backup before reset failed (continuing): {_bak_err}")
             conn.execute("BEGIN IMMEDIATE")
@@ -900,8 +901,8 @@ def delete_leaderboard_profile(
         cpath = get_leaderboard_cache_path(cache_path)
         if os.path.isfile(cpath):
             os.remove(cpath)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("leaderboard_sync.delete_leaderboard_profile", _sx_err)
     return {"status": "ok", "deleted": True, "deleted_pilot_id": pid}
 
 

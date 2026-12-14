@@ -6,6 +6,7 @@ Module autonome d'auto-détection matérielle, de calcul de synchronisation d'af
 de calibrage VRAM / CPU et de génération de profils optimisés par studio d'avionique.
 """
 
+import sx_log
 import os
 import sys
 import time
@@ -836,8 +837,8 @@ def detect_all_displays() -> List[Dict[str, Any]]:
                     })
                     display_num += 1
             i += 1
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_rig_optimizer.detect_all_displays", _sx_err)
 
     if not displays:
         displays.append({
@@ -2280,8 +2281,8 @@ def launch_ofxr_bridge() -> Dict[str, Any]:
             if st.get("ofxr_exe_path") != exe_path:
                 st["ofxr_exe_path"] = exe_path
                 save_settings(st)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_rig_optimizer.launch_ofxr_bridge", _sx_err)
 
         live_running = False
         live_pid = proc.pid
@@ -2707,8 +2708,8 @@ def ensure_original_user_cfg_backup(user_cfg_path: Optional[str] = None) -> Opti
         try:
             shutil.copy2(oldest_backup, original_path)
             return original_path
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_rig_optimizer.ensure_original_user_cfg_backup", _sx_err)
 
     # If no prior backup existed, copy the active UserCfg.opt directly
     try:
@@ -2842,8 +2843,8 @@ def cleanup_legacy_profiles(profiles_dir: str):
         for f in glob.glob(os.path.join(profiles_dir, f"{pattern}.profile.json")):
             try:
                 os.remove(f)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_rig_optimizer.cleanup_legacy_profiles", _sx_err)
 
 
 def _is_active_profile_applied_to_disk() -> bool:
@@ -2913,8 +2914,8 @@ def set_active_profile_id(profile_id: str, applied_to_disk: bool = True):
                 "applied_to_disk": bool(applied_to_disk and bool(profile_id)),
                 "updated_at": datetime.now().isoformat()
             }, f, indent=2)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_rig_optimizer.set_active_profile_id", _sx_err)
 
 
 _last_boot_hardware_sync: Optional[Dict[str, Any]] = None
@@ -3109,8 +3110,8 @@ def save_cached_hardware_profile(specs: Dict[str, Any]) -> None:
     try:
         with open(cache_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2, ensure_ascii=False)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_rig_optimizer.save_cached_hardware_profile", _sx_err)
 
     # Also mirror into %APPDATA%\SceneryX\settings.json safely via scanner lock
     try:
@@ -3120,8 +3121,8 @@ def save_cached_hardware_profile(specs: Dict[str, Any]) -> None:
         if isinstance(settings_data, dict):
             settings_data["cached_hardware_profile"] = payload
             scanner.save_settings(settings_data)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_rig_optimizer.save_cached_hardware_profile", _sx_err)
 
 
 def _update_adapter_in_cfg_content(content: str, gpu_name: str) -> str:
@@ -3587,8 +3588,8 @@ def rename_custom_profile(profile_id: str, new_name: str) -> Dict[str, Any]:
         if os.path.abspath(old_file) != os.path.abspath(new_file) and os.path.exists(old_file):
             try:
                 os.remove(old_file)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_rig_optimizer.rename_custom_profile", _sx_err)
 
         # If this was active profile, update active_profile.json
         if get_active_profile_id() == profile_id:
@@ -3643,8 +3644,8 @@ def save_custom_profile(profile_name: str, overwrite_id: Optional[str] = None, u
                 if os.path.exists(old_file) and os.path.abspath(old_file) != os.path.abspath(new_file):
                     try:
                         os.remove(old_file)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("flight_rig_optimizer.save_custom_profile", _sx_err)
 
             profile_file = new_file
             profile_data = {
@@ -3763,8 +3764,8 @@ def activate_custom_profile(profile_id: str, user_cfg_path: Optional[str] = None
                 st = get_settings()
                 st["ofxr_mode"] = str(profile_data["ofxr_mode"]).upper()
                 save_settings(st)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_rig_optimizer.activate_custom_profile", _sx_err)
 
         # Resynchronize live MSFS memory and Smart LOD controller setpoints if active
         try:
@@ -4115,8 +4116,8 @@ def stage_msfs_setting(mode: str, setting_key: str, new_value: Any) -> Dict[str,
             st = get_settings()
             st["ofxr_mode"] = str(new_value).upper()
             save_settings(st)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_rig_optimizer.stage_msfs_setting", _sx_err)
         return {"status": "success", "staged": False, "external_runtime": True, "setting_key": setting_key, "new_value": new_value}
 
     mode = (mode or '2D').upper()
@@ -4928,8 +4929,8 @@ def generate_default_rig_profiles(
         try:
             with open(pfile, "w", encoding="utf-8") as pf:
                 json.dump(pdata, pf, indent=2, ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_rig_optimizer.generate_default_rig_profiles", _sx_err)
 
     save_cached_hardware_profile({
         "gpu_name": hw_sig["gpu_name"],
@@ -4969,8 +4970,8 @@ def generate_default_rig_profiles(
                     f.write(content_2d)
                 _prefer_disk_user_cfg = False
                 _record_sceneryx_usercfg_write(path)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_rig_optimizer.generate_default_rig_profiles", _sx_err)
         else:
             _prefer_disk_user_cfg = True
 
@@ -11416,8 +11417,8 @@ def update_msfs_user_cfg_setting(mode: str, setting_key: str, new_value: Any, us
             st = get_settings()
             st["ofxr_mode"] = str(new_value).upper()
             save_settings(st)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_rig_optimizer.update_msfs_user_cfg_setting", _sx_err)
         return {
             "status": "success",
             "message": f"Updated OFXR frame generation mode to {new_value}.",
@@ -11802,8 +11803,8 @@ def detect_installed_aircraft(community_path: Optional[str] = None) -> List[Dict
             # Just Flight
             elif "justflight-aircraft" in lower_name:
                 detected.append({"studio_id": "justflight", "studio": "Just Flight", "name": entry.replace("justflight-aircraft-", "Just Flight "), "package": entry})
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_rig_optimizer.detect_installed_aircraft", _sx_err)
 
     return detected
 
@@ -12756,8 +12757,8 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
             for f in idx_files:
                 try:
                     os.remove(f)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("flight_rig_optimizer.toggle_community_safe_update_mode", _sx_err)
 
             refreshed = get_sim_maintenance_status()
             return {
@@ -12802,15 +12803,15 @@ def toggle_community_safe_update_mode(target_action: Optional[str] = None, force
             if os.path.isfile(state_file):
                 try:
                     os.remove(state_file)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("flight_rig_optimizer.toggle_community_safe_update_mode", _sx_err)
 
             _, _, idx_files = _collect_scenery_indexes_files()
             for f in idx_files:
                 try:
                     os.remove(f)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("flight_rig_optimizer.toggle_community_safe_update_mode", _sx_err)
 
             refreshed = get_sim_maintenance_status()
             return {
@@ -12891,10 +12892,10 @@ def run_sim_maintenance_action(action_id: str) -> Dict[str, Any]:
                     try:
                         if not os.listdir(dirpath):
                             os.rmdir(dirpath)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("flight_rig_optimizer.run_sim_maintenance_action", _sx_err)
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_rig_optimizer.run_sim_maintenance_action", _sx_err)
 
     freed_str = _format_maintenance_bytes(freed_bytes)
     label_map = {

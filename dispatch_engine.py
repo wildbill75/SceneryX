@@ -1,3 +1,4 @@
+import sx_log
 import os
 import re
 import json
@@ -2446,8 +2447,8 @@ def _save_disk_weather_cache():
             serializable = {ic: item["data"] for ic, item in _WEATHER_MEM_CACHE.items() if isinstance(item, dict) and "data" in item}
             with open(WEATHER_CACHE_JSON_PATH, "w", encoding="utf-8") as f:
                 json.dump(serializable, f, separators=(",", ":"), ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("dispatch_engine._save_disk_weather_cache", _sx_err)
 
 
 def get_cached_or_fetch_weather_batch(icaos, force_refresh=False, network_fetch=True):

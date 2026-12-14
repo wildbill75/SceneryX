@@ -279,7 +279,7 @@ def replace_owned_dir(src: str, target: str) -> str:
     """Install a fresh copy of `src` at `target`, a folder that belongs to SceneryX itself
     (the in-game panel package), without leaving files from an older version behind.
 
-    The copy is built in SceneryX_Backups\_staging (same drive, outside Community, so MSFS
+    The copy is built in SceneryX_Backups/_staging (same drive, outside Community, so MSFS
     never scans it), then swapped in with two renames: MSFS never sees a half-copied package. Returns "replaced", "created" or, when the swap is not
     possible (target is a link/junction, or files are locked while MSFS runs), "merged"
     after copying over the existing folder as older versions did.

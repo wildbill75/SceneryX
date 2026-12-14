@@ -1,0 +1,43 @@
+# Automatic check on a Windows machine for every pull request (review item P3-5).
+# Runs the static checks, the JavaScript syntax check and the Python tests. Nothing is built or published.
+name: Tests (Windows)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install test tools
+        run: python -m pip install --upgrade pip pytest ruff
+
+      - name: Static checks (ruff.toml)
+        run: ruff check .
+
+      - name: JavaScript syntax
+        shell: bash
+        run: |
+          for f in web/app.js web/locales.js web/shell2_ui.js web/icons.js sceneryx-ingame-panel/html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.js; do
+            node --check "$f"
+          done
+
+      - name: Python tests
+        env:
+          SCENERYX_OFFLINE: "1"
+        run: python -m pytest -q tests

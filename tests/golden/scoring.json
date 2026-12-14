@@ -1,0 +1,771 @@
+{
+ "base_leg_points": {
+  "0": 60,
+  "10": 60,
+  "120": 145,
+  "1200": 550,
+  "210": 220,
+  "211": 221,
+  "300": 280,
+  "420": 360,
+  "421": 360,
+  "45": 84,
+  "600": 441,
+  "75": 108,
+  "76": 109,
+  "900": 550
+ },
+ "landing_report": {
+  "butter": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "A+",
+   "landing_label": "Outstanding",
+   "landing_score": 100,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 100,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 100,
+    "pitch": 100,
+    "touchdown_rate": 100,
+    "touchdown_zone": null
+   },
+   "td_quality": "Smooth",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 0.3,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 95,
+    "fpm_signed": -95.0,
+    "g_force": 1.08,
+    "gs_kt": null,
+    "ias_kt": 136.0,
+    "pitch_deg": 4.5,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  },
+  "crosswind_gusty": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "A",
+   "landing_label": "Excellent",
+   "landing_score": 93,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 85,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 96,
+    "pitch": 100,
+    "touchdown_rate": 89,
+    "touchdown_zone": null
+   },
+   "td_quality": "Firm",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 3.5,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 230,
+    "fpm_signed": -230.0,
+    "g_force": 1.3,
+    "gs_kt": null,
+    "ias_kt": 142.0,
+    "pitch_deg": 3.0,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  },
+  "empty": null,
+  "firm": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "B",
+   "landing_label": "Good",
+   "landing_score": 80,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 92,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 78,
+    "pitch": 100,
+    "touchdown_rate": 61,
+    "touchdown_zone": null
+   },
+   "td_quality": "Firm",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 2.8,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 340,
+    "fpm_signed": -340.0,
+    "g_force": 1.55,
+    "gs_kt": null,
+    "ias_kt": 147.0,
+    "pitch_deg": 2.1,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  },
+  "hard": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "F",
+   "landing_label": "Critical",
+   "landing_score": 47,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 65,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 37,
+    "pitch": 100,
+    "touchdown_rate": 6,
+    "touchdown_zone": null
+   },
+   "td_quality": "Hard",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 5.5,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 620,
+    "fpm_signed": -620.0,
+    "g_force": 2.1,
+    "gs_kt": null,
+    "ias_kt": 155.0,
+    "pitch_deg": 0.5,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  },
+  "normal": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "A+",
+   "landing_label": "Outstanding",
+   "landing_score": 100,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 100,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 100,
+    "pitch": 100,
+    "touchdown_rate": 100,
+    "touchdown_zone": null
+   },
+   "td_quality": "Smooth",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 1.2,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 180,
+    "fpm_signed": -180.0,
+    "g_force": 1.22,
+    "gs_kt": null,
+    "ias_kt": 140.0,
+    "pitch_deg": 3.8,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  },
+  "not_a_landing": null,
+  "tailstrike_risk": {
+   "approach": {
+    "ap_off_agl_ft": null,
+    "approach_median_ias_kt": null,
+    "athr_off_agl_ft": null,
+    "gate_1000ft": null,
+    "gate_500ft": null,
+    "grade": "A+",
+    "highest_descent_alt_ft": null,
+    "highest_descent_fpm": null,
+    "label": "Outstanding",
+    "max_gs_dev": null,
+    "max_loc_dev": null,
+    "score": 100,
+    "stabilized_1000ft": null,
+    "status": "Visual / short pattern",
+    "threshold_crossing_ft": null,
+    "threshold_crossing_ias_kt": null,
+    "unstabilized_reasons": []
+   },
+   "fps": null,
+   "landing_grade": "A+",
+   "landing_label": "Outstanding",
+   "landing_score": 99,
+   "profile": [],
+   "rollout": {
+    "avg_decel_g": null,
+    "path": [],
+    "runway_remaining_at_30kt_m": null,
+    "spoilers_deploy_delay_s": null,
+    "to_30kt_dist_m": null,
+    "to_30kt_s": null
+   },
+   "runway_ident": null,
+   "runway_length_m": null,
+   "subscores": {
+    "alignment": null,
+    "bank": 100,
+    "bounces": 100,
+    "centreline": null,
+    "g_force": 100,
+    "pitch": 95,
+    "touchdown_rate": 100,
+    "touchdown_zone": null
+   },
+   "td_quality": "Smooth",
+   "touchdown": {
+    "alignment_deg": null,
+    "bank_deg": 0.5,
+    "bounce_count": 0,
+    "bounce_max_agl_ft": null,
+    "centerline_offset_m": null,
+    "centerline_side": null,
+    "centerline_signed_m": null,
+    "flaps_label": null,
+    "flaps_pct": null,
+    "flare_distance_m": null,
+    "flare_duration_s": null,
+    "fpm": 150,
+    "fpm_signed": -150.0,
+    "g_force": 1.2,
+    "gs_kt": null,
+    "ias_kt": 128.0,
+    "pitch_deg": 9.5,
+    "tdz_class": null,
+    "tdz_distance_m": null,
+    "tdz_pct": null
+   },
+   "touchdown_oat_c": null,
+   "touchdown_weight_t": null,
+   "touchdown_wind": null,
+   "touchdown_zulu_str": null,
+   "version": 1,
+   "weather": {
+    "bonus_awarded": 0.0,
+    "bonus_potential": 0.0,
+    "code": "CALM",
+    "color": "#94A3B8",
+    "label": "CALM",
+    "severity": 0.0,
+    "summary": "Calm dry conditions",
+    "tier": 0
+   }
+  }
+ },
+ "rotation_multiplier": {
+  "0": 1.0,
+  "1": 1.0,
+  "2": 1.1,
+  "3": 1.2,
+  "4": 1.3,
+  "5": 1.3
+ },
+ "rotation_points": {
+  "four_legs": {
+   "legs_count": 4,
+   "mode": "ESTIMATED",
+   "multiplier": 1.3,
+   "note": "Active briefing challenges & weather conditions are scored after Gate IN based on live FOQA execution.",
+   "per_leg": [
+    {
+     "arr_icao": "LSZH",
+     "arr_solar_phase": "DAY",
+     "base_pts": 104,
+     "breakdown": [
+      {
+       "key": "base",
+       "label": "Base Flight Ops (1h10)",
+       "pts": 104
+      }
+     ],
+     "challenging_pts": 0,
+     "dep_icao": "LFPG",
+     "dep_solar_phase": "DAY",
+     "discovery_pts": 0,
+     "duration_min": 70,
+     "leg_total_pts": 104,
+     "solar_pts": 0,
+     "subtotal_pts": 104,
+     "weather_pts": 0
+    },
+    {
+     "arr_icao": "LGIR",
+     "arr_solar_phase": "DAY",
+     "base_pts": 187,
+     "breakdown": [
+      {
+       "key": "base",
+       "label": "Base Flight Ops (2h50)",
+       "pts": 187
+      }
+     ],
+     "challenging_pts": 0,
+     "dep_icao": "LSZH",
+     "dep_solar_phase": "DAY",
+     "discovery_pts": 0,
+     "duration_min": 170,
+     "leg_total_pts": 187,
+     "solar_pts": 0,
+     "subtotal_pts": 187,
+     "weather_pts": 0
+    },
+    {
+     "arr_icao": "LSZH",
+     "arr_solar_phase": "DAY",
+     "base_pts": 191,
+     "breakdown": [
+      {
+       "key": "base",
+       "label": "Base Flight Ops (2h55)",
+       "pts": 191
+      }
+     ],
+     "challenging_pts": 0,
+     "dep_icao": "LGIR",
+     "dep_solar_phase": "DAY",
+     "discovery_pts": 0,
+     "duration_min": 175,
+     "leg_total_pts": 191,
+     "solar_pts": 0,
+     "subtotal_pts": 191,
+     "weather_pts": 0
+    },
+    {
+     "arr_icao": "LFPG",
+     "arr_solar_phase": "DAY",
+     "base_pts": 106,
+     "breakdown": [
+      {
+       "key": "base",
+       "label": "Base Flight Ops (1h12)",
+       "pts": 106
+      }
+     ],
+     "challenging_pts": 0,
+     "dep_icao": "LSZH",
+     "dep_solar_phase": "DAY",
+     "discovery_pts": 0,
+     "duration_min": 72,
+     "leg_total_pts": 106,
+     "solar_pts": 0,
+     "subtotal_pts": 106,
+     "weather_pts": 0
+    }
+   ],
+   "status": "ok",
+   "subtotal_pts": 588,
+   "total_pts": 764
+  },
+  "single": {
+   "legs_count": 1,
+   "mode": "ESTIMATED",
+   "multiplier": 1.0,
+   "note": "Active briefing challenges & weather conditions are scored after Gate IN based on live FOQA execution.",
+   "per_leg": [
+    {
+     "arr_icao": "EGLL",
+     "arr_solar_phase": "DAY",
+     "base_pts": 108,
+     "breakdown": [
+      {
+       "key": "base",
+       "label": "Base Flight Ops (1h15)",
+       "pts": 108
+      }
+     ],
+     "challenging_pts": 0,
+     "dep_icao": "LFPG",
+     "dep_solar_phase": "DAY",
+     "discovery_pts": 0,
+     "duration_min": 75,
+     "leg_total_pts": 108,
+     "solar_pts": 0,
+     "subtotal_pts": 108,
+     "weather_pts": 0
+    }
+   ],
+   "status": "ok",
+   "subtotal_pts": 108,
+   "total_pts": 108
+  }
+ },
+ "score_to_grade": {
+  "0": "D",
+  "100": "S",
+  "54.9": "D",
+  "55": "D",
+  "67.9": "D",
+  "68": "C",
+  "73.9": "C",
+  "74": "C",
+  "79.9": "C",
+  "80": "B",
+  "84.9": "B",
+  "85": "B",
+  "89.9": "B",
+  "90": "A",
+  "95.9": "A",
+  "96": "S",
+  "None": ""
+ },
+ "score_to_grade_max_B": {
+  "0": "D",
+  "100": "B",
+  "54.9": "D",
+  "55": "D",
+  "67.9": "D",
+  "68": "C",
+  "73.9": "C",
+  "74": "C",
+  "79.9": "C",
+  "80": "B",
+  "84.9": "B",
+  "85": "B",
+  "89.9": "B",
+  "90": "B",
+  "95.9": "B",
+  "96": "B",
+  "None": ""
+ },
+ "score_to_plus_grade": {
+  "0": [
+   "F",
+   "Critical"
+  ],
+  "100": [
+   "A+",
+   "Outstanding"
+  ],
+  "54.9": [
+   "F",
+   "Critical"
+  ],
+  "55": [
+   "D",
+   "Rough"
+  ],
+  "67.9": [
+   "D",
+   "Rough"
+  ],
+  "68": [
+   "C",
+   "Acceptable"
+  ],
+  "73.9": [
+   "C",
+   "Acceptable"
+  ],
+  "74": [
+   "C+",
+   "Fair"
+  ],
+  "79.9": [
+   "C+",
+   "Fair"
+  ],
+  "80": [
+   "B",
+   "Good"
+  ],
+  "84.9": [
+   "B",
+   "Good"
+  ],
+  "85": [
+   "B+",
+   "Very Good"
+  ],
+  "89.9": [
+   "B+",
+   "Very Good"
+  ],
+  "90": [
+   "A",
+   "Excellent"
+  ],
+  "95.9": [
+   "A",
+   "Excellent"
+  ],
+  "96": [
+   "A+",
+   "Outstanding"
+  ],
+  "None": [
+   "",
+   ""
+  ]
+ }
+}
