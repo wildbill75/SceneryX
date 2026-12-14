@@ -84,6 +84,12 @@ class OooiReplayTest(unittest.TestCase):
     def test_two_legs_with_resume_snap(self):
         self._check("two_legs_with_resume_snap")
 
+    def test_msfs_pause_clock_frozen(self):
+        self._check("msfs_pause_clock_frozen")
+
+    def test_msfs_pause_clock_running(self):
+        self._check("msfs_pause_clock_running")
+
     def test_every_scenario_is_tested(self):
         self.assertEqual(set(self.golden), set(oooi_replay.SCENARIOS))
 

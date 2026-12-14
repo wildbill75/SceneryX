@@ -329,6 +329,30 @@ def _two_legs_with_resume_snap():
     yield from flight_profile("EGLL", "LFPG", block_gate_min=3)
 
 
+def _cruise_pause(kind):
+    """LFPG-LSZH with a 15-minute MSFS pause in cruise, as the SimConnect client reports it.
+
+    kind "frozen": MSFS stops its clock during the pause (Zulu frozen).
+    kind "running": MSFS keeps its clock running during the pause (MSFS 2024 behaviour).
+    kind None: same flight without the pause (reference for the tests).
+    """
+    def steps():
+        paused_wall = 0.0
+        done = False
+        for st, ov in flight_profile("LFPG", "LSZH"):
+            if kind and not done and ov.get("on_ground") is False and ov.get("agl_ft", 0) > 20000:
+                done = True
+                for _ in range(30):
+                    paused_wall += 30.0
+                    yield (0 if kind == "frozen" else 30), dict(
+                        ov, is_paused=True, zulu_clock_frozen=(kind == "frozen"), ground_speed_kts=0.0,
+                        native_pause_accum_sec=paused_wall, _wall_sec=30)
+            if paused_wall:
+                ov = dict(ov, native_pause_accum_sec=paused_wall)
+            yield st, ov
+    return steps
+
+
 SCENARIOS = {
     "two_legs_sim_time": {"steps": _two_legs},
     "pause_and_sim_rate_x4": {"steps": _paused_and_x4, "state": {"route": ("LFPG", "LSZH")}},
@@ -342,6 +366,8 @@ SCENARIOS = {
     "break_native_pause_and_x8": {"steps": _break_native_pause_and_x8},
     "x2_fine_ticks_and_post_resume": {"steps": _x2_fine_ticks_and_post_resume, "state": {"route": ("LFPG", "EGLL")}},
     "two_legs_with_resume_snap": {"steps": _two_legs_with_resume_snap},
+    "msfs_pause_clock_frozen": {"steps": _cruise_pause("frozen"), "state": {"route": ("LFPG", "LSZH")}},
+    "msfs_pause_clock_running": {"steps": _cruise_pause("running"), "state": {"route": ("LFPG", "LSZH")}},
     "custom_time_mode": {"steps": _rejected_takeoff_then_flight,
                          "state": {"route": ("LFPG", "EGLL"), "time_mode": "CUSTOM"}},
 }

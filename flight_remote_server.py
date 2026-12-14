@@ -5626,11 +5626,58 @@ def _rotation_compensate_native_pause(
     ref_dt,
     state,
     telem,
+    is_sim_clock=False,
+    delta_sim_sec=0.0,
 ):
-    """Shifts the schedule forward for native MSFS pauses longer than 5 seconds."""
+    """Shifts the schedule forward for native MSFS pauses longer than 5 seconds.
+
+    The shift equals the time the punctuality clock kept running during the pause:
+    - sim clock (connected): the sim seconds that elapsed while MSFS was paused. When MSFS freezes
+      its clock (Zulu stops), nothing is lost and nothing is shifted; when the clock keeps running
+      during the pause (MSFS 2024), the schedule moves by that amount so punctuality stays neutral.
+    - system clock: the wall-clock pause time counted by the SimConnect client.
+    """
     # 4. Live Punctuality Calculation (Per-leg + Active + Cumulative + Hero Countdown)
     # Passive MSFS ESC / Native Sim Pause Auto-Compensation (> 5s intervals shifted forward cleanly, never alters MSFS clock!)
     raw_native_p_accum = telem.get("native_pause_accum_sec")
+    if is_sim_clock:
+        # Keep the wall-clock accumulator in step so a later switch to the system clock adds nothing twice.
+        if raw_native_p_accum is not None:
+            try:
+                state["last_native_pause_accum_sec"] = float(raw_native_p_accum)
+            except (TypeError, ValueError):
+                pass
+        if not bool(telem.get("is_paused")):
+            return
+        try:
+            ran_sec = max(0.0, float(delta_sim_sec or 0.0))
+        except (TypeError, ValueError):
+            ran_sec = 0.0
+        if (
+            ran_sec <= 0.0
+            or state.get("on_break")
+            or not state.get("schedule_anchored")
+            or _is_leg_completed_unlocked(state, act_flt_idx)
+        ):
+            return
+        pend_sim = float(state.get("native_pause_pending_sec") or 0.0) + ran_sec
+        if pend_sim >= 5.0:
+            state["native_pause_pending_sec"] = 0.0
+            is_air_nat = bool(
+                (cur_oooi.get("phase") in ("AIRBORNE", "TAXI_IN"))
+                or cur_oooi.get("off_min") is not None
+            )
+            _shift_schedule_forward_unlocked(
+                state,
+                act_flt_idx,
+                pend_sim,
+                shift_std=(not is_air_nat),
+                ref_dt=ref_dt,
+            )
+            state["total_paused_sec"] = float(state.get("total_paused_sec") or 0.0) + pend_sim
+        else:
+            state["native_pause_pending_sec"] = pend_sim
+        return
     if raw_native_p_accum is not None:
         try:
             nat_acc = float(raw_native_p_accum)
@@ -6603,6 +6650,8 @@ def _refresh_rotation_clock_and_oooi_unlocked(
         ref_dt=ref_dt,
         state=state,
         telem=telem,
+        is_sim_clock=is_sim_clock,
+        delta_sim_sec=delta_sim_sec,
     )
 
     (
