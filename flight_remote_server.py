@@ -14,7 +14,9 @@ import threading
 import socketserver
 from datetime import datetime, timezone, timedelta
 from http.server import HTTPServer, SimpleHTTPRequestHandler
-from typing import Optional, Dict, Any, Tuple
+from typing import Optional, Dict, Any, List, Tuple
+
+import local_api_security as _las
 
 try:
     import psutil as _psutil
@@ -1031,6 +1033,8 @@ def build_telemetry_metar_enrichment(
 
 SERVER_PORT = 8383
 _server_instance: Optional[HTTPServer] = None
+_server_instance_v6: Optional[HTTPServer] = None
+_server_thread_v6: Optional[threading.Thread] = None
 _server_thread: Optional[threading.Thread] = None
 _telemetry_poller_thread: Optional[threading.Thread] = None
 _telemetry_poller_stop = threading.Event()
@@ -8174,26 +8178,24 @@ def _panel_telemetry_background_loop():
 
 import socket
 
-class DualStackThreadingServer(socketserver.ThreadingMixIn, HTTPServer):
-    """Serveur HTTP multi-thread avec support Dual-Stack IPv4 et IPv6."""
+
+class LoopbackThreadingServer(socketserver.ThreadingMixIn, HTTPServer):
+    """Multi-threaded HTTP server bound to the IPv4 loopback only (never reachable from the LAN)."""
     daemon_threads = True
     allow_reuse_address = True
     request_queue_size = 128
 
-    def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True):
-        try:
-            self.address_family = socket.AF_INET6
-            super().__init__(server_address, RequestHandlerClass, bind_and_activate=False)
-            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-            if bind_and_activate:
-                self.server_bind()
-                self.server_activate()
-        except Exception:
-            self.address_family = socket.AF_INET
-            super().__init__(server_address, RequestHandlerClass, bind_and_activate)
+
+class LoopbackV6ThreadingServer(LoopbackThreadingServer):
+    """Same server on the IPv6 loopback (::1) so that `http://localhost:8383` works when localhost resolves to ::1."""
+    address_family = socket.AF_INET6
 
 
-ThreadingSimpleServer = DualStackThreadingServer
+# Backward-compatible aliases (the server used to be dual-stack on all interfaces; it is now loopback only).
+DualStackThreadingServer = LoopbackThreadingServer
+ThreadingSimpleServer = LoopbackThreadingServer
+
+MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024  # > MAX_DUTY_CARD_PNG_BYTES (12 MB) once base64-encoded
 
 
 import urllib.parse
@@ -8214,20 +8216,49 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Origin", _las.cors_allow_origin(self.headers.get("Origin") if self.headers else None))
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, Range")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With, Accept, Origin, Range, " + _las.TOKEN_HEADER)
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Connection", "close")
         super().end_headers()
 
+    def _guard(self, method: str) -> bool:
+        """Applies local_api_security policy; answers 403 and returns False when the request is refused."""
+        allowed, reason = _las.evaluate_request(method, self.path, self.headers)
+        if allowed:
+            return True
+        try:
+            print(
+                f"[RemoteServer] Blocked {method} {urllib.parse.urlparse(self.path).path} "
+                f"({reason}; origin={self.headers.get('Origin')!r})"
+            )
+        except Exception:
+            pass
+        self._send_json(403, {"status": "error", "error": "forbidden", "reason": reason})
+        return False
+
+    def _body_length(self) -> int:
+        """Content-Length bounded to MAX_REQUEST_BODY_BYTES (raises ValueError, handled by callers' try/except)."""
+        length = self._body_length()
+        if length < 0 or length > MAX_REQUEST_BODY_BYTES:
+            raise ValueError("Request body too large")
+        return length
+
     def do_OPTIONS(self):
+        if not _las.host_is_loopback(self.headers.get("Host")):
+            self.close_connection = True
+            self._send_json(403, {"status": "error", "error": "forbidden", "reason": "bad_host"})
+            return
         self.close_connection = True
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
 
     def do_GET(self):
+        if not self._guard("GET"):
+            return
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
         if clean_path in ("/api/telemetry", "/telemetry"):
@@ -8430,6 +8461,8 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(404, {"error": "Not found", "path": self.path})
 
     def do_DELETE(self):
+        if not self._guard("DELETE"):
+            return
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path.rstrip("/")
         if clean_path in ("/api/dispatch/persistence", "/dispatch/persistence"):
@@ -8452,6 +8485,8 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(404, {"error": "Not found", "path": self.path})
 
     def do_POST(self):
+        if not self._guard("POST"):
+            return
         parsed = urllib.parse.urlparse(self.path)
         clean_path = parsed.path
         if clean_path in ("/api/smart_lod/toggle", "/smart_lod/toggle"):
@@ -8462,7 +8497,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._handle_smart_lod_toggle(params)
         elif clean_path in ("/api/smart_lod/set_lod", "/smart_lod/set_lod"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8470,7 +8505,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._handle_smart_lod_set_lod(params)
         elif clean_path in ("/api/smart_lod/reset_override", "/smart_lod/reset_override", "/api/smart_lod/reset_to_profile", "/smart_lod/reset_to_profile"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8482,7 +8517,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._handle_smart_lod_reset_to_profile(params)
         elif clean_path in ("/api/smart_lod/axis_config", "/smart_lod/axis_config"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8507,7 +8542,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"error": str(e)})
         elif clean_path in ("/api/smart_lod/cloud_recovery", "/smart_lod/cloud_recovery"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8516,7 +8551,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             _request_immediate_telemetry_snapshot_refresh(run_inline_if_no_poller=True)
         elif clean_path in ("/api/smart_lod/apply_live_graphics", "/smart_lod/apply_live_graphics"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8525,7 +8560,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             _request_immediate_telemetry_snapshot_refresh(run_inline_if_no_poller=True)
         elif clean_path in ("/api/smart_lod/save_pins", "/smart_lod/save_pins"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8534,7 +8569,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             _request_immediate_telemetry_snapshot_refresh(run_inline_if_no_poller=True)
         elif clean_path in ("/api/panel/ui_prefs", "/panel/ui_prefs"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8544,7 +8579,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(200, {"success": True, "panel_sections": saved_sec})
         elif clean_path in ("/api/gsx/state", "/gsx/state"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8556,7 +8591,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             _request_immediate_telemetry_snapshot_refresh(run_inline_if_no_poller=True)
         elif clean_path in ("/api/dispatch/estimate_points", "/dispatch/estimate_points"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8589,7 +8624,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(200, res)
         elif clean_path in ("/api/dispatch/sync_ofp", "/dispatch/sync_ofp"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8603,7 +8638,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                 self._send_json(400, {"status": "error", "message": "Missing valid ofp_briefing payload."})
         elif clean_path in ("/api/dispatch/pause", "/dispatch/pause", "/api/rotation/pause", "/rotation/pause"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body) if body else {}
             except Exception:
@@ -8637,7 +8672,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(200, res)
         elif clean_path in ("/api/dispatch/persistence", "/dispatch/persistence"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body) if body else {}
             except Exception:
@@ -8659,7 +8694,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             self._send_json(200, res)
         elif clean_path in ("/api/dispatch/generate_leg_ofp", "/dispatch/generate_leg_ofp", "/api/dispatch/next_leg_ofp", "/dispatch/next_leg_ofp"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8675,7 +8710,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
             _request_immediate_telemetry_snapshot_refresh(run_inline_if_no_poller=True)
         elif clean_path in ("/api/pilot_hub/community_profile", "/pilot_hub/community_profile"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8708,7 +8743,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "status": "error", "message": str(e)})
         elif clean_path in ("/api/pilot_hub/save_duty_card", "/pilot_hub/save_duty_card"):
             try:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 body = self.rfile.read(length).decode("utf-8") if length > 0 else "{}"
                 params = json.loads(body)
             except Exception:
@@ -8835,7 +8870,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
         import os
         base_dir = os.path.normpath(os.path.join(os.path.dirname(__file__), "web", "in_game_panel"))
         file_path = os.path.normpath(os.path.join(base_dir, rel_path.lstrip("/\\")))
-        if not file_path.startswith(base_dir) or not os.path.exists(file_path) or os.path.isdir(file_path):
+        if not (file_path == base_dir or file_path.startswith(base_dir + os.sep)) or not os.path.exists(file_path) or os.path.isdir(file_path):
             self._send_json(404, {"error": "File not found", "path": rel_path})
             return
         content_type = "text/plain"
@@ -9500,7 +9535,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
 
             if new_state is None:
                 # Read optional body or toggle current state
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 if length > 0:
                     try:
                         body = self.rfile.read(length).decode("utf-8")
@@ -9700,7 +9735,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
                     enabled = query_params["enabled"][0].lower() in ("1", "true", "yes", "on")
 
             if enabled is None:
-                length = int(self.headers.get("Content-Length", 0))
+                length = self._body_length()
                 if length > 0:
                     try:
                         body = self.rfile.read(length).decode("utf-8")
@@ -9717,7 +9752,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
 
             lod_ctrl.set_cloud_recovery(enabled)
             _CACHED_LOD_STATUS = lod_ctrl.get_status()
-            _CACHED_ACTIVE_HIGHLIGHTS = _read_active_settings_highlights()
+            _CACHED_ACTIVE_HIGHLIGHTS = _compute_active_highlights_snapshot()
             calc_q = int(lod_ctrl.current_cloud_quality)
             calc_label = flight_lod_controller.CLOUD_QUALITY_LABELS.get(calc_q, "HIGH")
             print(f"[RemoteServer] Cloud Recovery Toggle: set_cloud_recovery({enabled}) -> cloud_quality={calc_q} ({calc_label})")
@@ -9934,13 +9969,20 @@ def start_remote_server(port: int = SERVER_PORT) -> bool:
             )
             _telemetry_poller_thread.start()
 
-        try:
-            _server_instance = DualStackThreadingServer(("::", port), RemoteApiHandler)
-        except Exception:
-            _server_instance = DualStackThreadingServer(("", port), RemoteApiHandler)
+        # Security: loopback only. Never bind "::" / "" (reachable from the LAN).
+        _server_instance = LoopbackThreadingServer(("127.0.0.1", port), RemoteApiHandler)
         _server_thread = threading.Thread(target=_server_instance.serve_forever, daemon=True, name="SceneryXRemoteServer")
         _server_thread.start()
-        print(f"[RemoteServer] Micro-serveur In-Game multi-thread démarré sur port {port} (Dual-Stack IPv4/IPv6)")
+        global _server_instance_v6, _server_thread_v6
+        try:
+            _server_instance_v6 = LoopbackV6ThreadingServer(("::1", port), RemoteApiHandler)
+            _server_thread_v6 = threading.Thread(target=_server_instance_v6.serve_forever, daemon=True, name="SceneryXRemoteServerV6")
+            _server_thread_v6.start()
+        except Exception as _v6_err:
+            _server_instance_v6 = None
+            _server_thread_v6 = None
+            print(f"[RemoteServer] IPv6 loopback listener unavailable (IPv4 only): {_v6_err}")
+        print(f"[RemoteServer] Micro-serveur In-Game multi-thread démarré sur 127.0.0.1:{port} (loopback uniquement)")
         return True
     except Exception as e:
         print(f"[RemoteServer] Erreur lors du démarrage du micro-serveur: {e}")
@@ -9959,6 +10001,15 @@ def stop_remote_server():
     _telemetry_poller_stop.set()
     _TELEMETRY_SNAPSHOT_EVENT.set()
     _LATEST_TELEMETRY_BYTES = None
+    global _server_instance_v6, _server_thread_v6
+    if _server_instance_v6:
+        try:
+            _server_instance_v6.shutdown()
+            _server_instance_v6.server_close()
+        except Exception:
+            pass
+        _server_instance_v6 = None
+        _server_thread_v6 = None
     if _server_instance:
         try:
             _server_instance.shutdown()

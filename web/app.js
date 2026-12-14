@@ -1,3 +1,45 @@
+// SceneryX local API guard (v2.0.3): the desktop window proves itself to the loopback REST server
+// (127.0.0.1:8383) with a per-process token obtained through the pywebview bridge. Web pages opened
+// in a browser cannot know it, so they cannot trigger destructive routes.
+(function installLocalApiTokenFetch() {
+    if (window.__scxLocalApiFetchPatched || typeof window.fetch !== 'function') return;
+    window.__scxLocalApiFetchPatched = true;
+    const nativeFetch = window.fetch.bind(window);
+    let tokenPromise = null;
+    const getToken = () => {
+        if (!tokenPromise) {
+            tokenPromise = (async () => {
+                for (let i = 0; i < 60; i++) {
+                    try {
+                        if (window.pywebview && window.pywebview.api && window.pywebview.api.get_local_api_token) {
+                            const t = await window.pywebview.api.get_local_api_token();
+                            if (t) return String(t);
+                        }
+                    } catch (e) { /* bridge not ready yet */ }
+                    await new Promise((r) => setTimeout(r, 250));
+                }
+                tokenPromise = null;
+                return '';
+            })();
+        }
+        return tokenPromise;
+    };
+    window.fetch = async function (input, init) {
+        try {
+            const url = typeof input === 'string' ? input : (input && input.url) || '';
+            if (url.indexOf('http://127.0.0.1:8383/') === 0) {
+                const token = await getToken();
+                if (token) {
+                    const headers = new Headers((init && init.headers) || (typeof input !== 'string' && input && input.headers) || {});
+                    headers.set('X-SceneryX-Token', token);
+                    init = Object.assign({}, init || {}, { headers });
+                }
+            }
+        } catch (e) { /* fall through to a plain fetch */ }
+        return nativeFetch(input, init);
+    };
+})();
+
 function getPricingBadgeLabel(type, isPlural = false) {
     const tLower = (type || '').toLowerCase();
     if (tLower.includes('payware')) {

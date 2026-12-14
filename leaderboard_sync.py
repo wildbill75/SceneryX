@@ -680,6 +680,25 @@ def reset_pilot_logbook(
                 for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
                 if r and r[0]
             }
+            # Safety net: keep a consistent copy of the logbook before wiping it (last 5 kept).
+            try:
+                _bak_path = f"{target_db}.bak_reset_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+                _bak_conn = sqlite3.connect(_bak_path)
+                try:
+                    conn.backup(_bak_conn)
+                finally:
+                    _bak_conn.close()
+                _old_baks = sorted(
+                    f for f in os.listdir(os.path.dirname(target_db))
+                    if f.startswith(os.path.basename(target_db) + ".bak_reset_")
+                )
+                for _old in _old_baks[:-5]:
+                    try:
+                        os.remove(os.path.join(os.path.dirname(target_db), _old))
+                    except Exception:
+                        pass
+            except Exception as _bak_err:
+                print(f"[LogbookReset] Backup before reset failed (continuing): {_bak_err}")
             conn.execute("BEGIN IMMEDIATE")
             try:
                 for tbl in _CAREER_WIPE_TABLES:
