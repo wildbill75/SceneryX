@@ -1518,7 +1518,7 @@ class Api:
 
     @classmethod
     def _compute_scan_dirs_fingerprint(cls, scan_paths_cfg):
-        """Ultra-fast (~3-6ms) top-level directory entry + mtime fingerprint to skip redundant startup disk scans when 0 sceneries changed."""
+        """Fast top-level directory entry + mtime fingerprint (plus each package's manifest/layout dates) to skip redundant startup disk scans when 0 sceneries changed."""
         import hashlib
         h = hashlib.sha1()
         try:
@@ -1536,7 +1536,17 @@ class Api:
                             for e in it:
                                 try:
                                     st = e.stat(follow_symlinks=False)
-                                    entries.append((e.name.lower(), st.st_mtime_ns))
+                                    mt = st.st_mtime_ns
+                                    # A package updated in place (files replaced inside the folder) does not
+                                    # always change the folder date: fold in manifest.json / layout.json too.
+                                    if e.is_dir():
+                                        for mf in ("manifest.json", "manifest.json.disabled", "layout.json", "layout.json.disabled"):
+                                            try:
+                                                mst = os.stat(os.path.join(e.path, mf))
+                                                mt ^= (mst.st_mtime_ns + mst.st_size)
+                                            except OSError:
+                                                pass
+                                    entries.append((e.name.lower(), mt))
                                 except Exception:
                                     entries.append((e.name.lower(), 0))
                         entries.sort()
