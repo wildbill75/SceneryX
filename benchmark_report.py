@@ -1020,7 +1020,7 @@ def render_flat_matte_html_report(
             f'<div style="font-size:11px; font-weight:800; color:#F8FAFC; text-transform:uppercase; letter-spacing:0.6px; margin-bottom:8px;">'
             f'PER-PHASE LOD, P95 LATENCY &amp; PEAK I/O BREAKDOWN</div>'
             f'<div style="background:#0B1120; border:1px solid #1E293B; border-radius:6px; overflow-x:auto;">'
-            f'<table class="flat-table"><thead><tr><th>Phase</th><th>Duration</th><th>MainThread (Avg / P95)</th><th>Avg TLOD / OLOD</th><th>Peak Rig VRAM</th><th>Peak Disk / Cache I/O</th></tr></thead>'
+            f'<table class="flat-table"><thead><tr><th>Phase</th><th>Duration</th><th>Frame Time (Avg / P95)</th><th>Avg TLOD / OLOD</th><th>Peak Rig VRAM</th><th>Peak Disk / Cache I/O</th></tr></thead>'
             f'<tbody>{"".join(phase_detail_rows)}</tbody></table></div></div>'
         )
 
@@ -2152,7 +2152,7 @@ def render_flat_matte_html_report(
 
             const gridOpt = {{ color: '#1E293B' }};
 
-            // 1. FPS & MainThread Chart
+            // 1. FPS & frame time Chart
             const chartFps = new Chart(document.getElementById('fpsChart').getContext('2d'), {{
                 type: 'line',
                 data: {{
