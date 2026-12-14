@@ -21632,6 +21632,11 @@ async function checkAvailablePatchOnStartup() {
     try {
         const raw = await window.pywebview.api.check_available_patch();
         const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && !res.has_patch && res.update_check_error) {
+            console.warn('[Updater]', res.update_check_error);
+            showToast('Update check failed: a new version was announced but could not be verified. Please try again later.', 'warning', 6000);
+            return;
+        }
         if (!res || !res.has_patch) return;
 
         const activeLang = String(

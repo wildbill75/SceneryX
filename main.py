@@ -8255,7 +8255,13 @@ class Api:
                             release = updater_security.select_release(mdata, self._normalize_version_tag)
                         except updater_security.UpdateManifestError as man_err:
                             print(f"[Updater] Patch {rem_ver} not offered: {man_err}")
-                            return json.dumps({"has_patch": False, "current_version": current_ver}, ensure_ascii=False)
+                            # Surface it in the UI instead of failing silently (an incomplete
+                            # version.json on Updates/patches used to block every update unnoticed).
+                            return json.dumps({
+                                "has_patch": False,
+                                "current_version": current_ver,
+                                "update_check_error": f"Update {rem_ver} was announced but cannot be verified ({man_err}).",
+                            }, ensure_ascii=False)
                         best_ver = release["version"]
                         download_url = release["download_url"]
                         readme_url = release["readme_url"]
