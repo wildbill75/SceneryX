@@ -3457,14 +3457,26 @@ function openPrivacyConsentModal() {
     const cr = document.getElementById('privacy-consent-crash');
     if (lb) lb.checked = false;
     if (cr) cr.checked = false;
-    if (backdrop) backdrop.classList.remove('hidden');
+    if (backdrop) {
+        backdrop.classList.remove('hidden');
+        backdrop.style.zIndex = '5999';
+    }
     modal.classList.remove('hidden');
     modal.classList.add('flex');
-    if (window.windowManager) {
-        window.windowManager.bringToFront(modal);
-        window.windowManager.registerModal(modal);
+    modal._hasBeenDragged = false;
+    modal.style.left = '50%';
+    modal.style.top = '50%';
+    modal.style.transform = 'translate(-50%, -50%)';
+    modal.style.zIndex = '6000';
+    const done = new Promise(resolve => { _sxPrivacyConsentResolve = resolve; });
+    try {
+        if (window.windowManager && typeof window.windowManager.bringToFront === 'function') {
+            window.windowManager.bringToFront(modal);
+        }
+    } catch (e) {
+        console.error('Privacy window layering:', e);
     }
-    return new Promise(resolve => { _sxPrivacyConsentResolve = resolve; });
+    return done;
 }
 
 async function savePrivacyConsentChoices() {
@@ -3655,7 +3667,7 @@ function openLegalModal(tabName = 'eula') {
         modal.style.zIndex = '7000';
         if (window.windowManager) {
             window.windowManager.bringToFront(modal);
-            window.windowManager.registerModal(modal);
+            if (typeof window.windowManager.registerModal === 'function') window.windowManager.registerModal(modal);
         }
     }
     const body = document.getElementById('legal-modal-body');
@@ -24081,6 +24093,13 @@ class WindowManager {
         if (modalEl.id === 'disclaimer-modal') {
             modalEl.style.zIndex = '6000';
             const backdrop = document.getElementById('disclaimer-backdrop');
+            if (backdrop) backdrop.style.zIndex = '5999';
+            return;
+        }
+        if (modalEl.id === 'privacy-consent-modal') {
+            // Same layer as the disclaimer: above its own backdrop (5999), below the legal viewer (7000)
+            modalEl.style.zIndex = '6000';
+            const backdrop = document.getElementById('privacy-consent-backdrop');
             if (backdrop) backdrop.style.zIndex = '5999';
             return;
         }
