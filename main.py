@@ -6907,8 +6907,12 @@ class Api:
             return json.dumps([])
 
         cache_key = f"{icao_clean}_{name_clean.lower()}"
-        if cache_key in self._payware_store_cache:
-            return json.dumps(self._payware_store_cache[cache_key])
+        cached = self._payware_store_cache.get(cache_key)
+        if cached and (time.time() - cached[0]) < cached[1]:
+            return json.dumps(cached[2])
+
+        import threading as _thr
+        _fetch_state = _thr.local()  # per store worker: did a network request fail?
 
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
@@ -6927,6 +6931,8 @@ class Api:
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     return resp.read().decode('utf-8', errors='ignore')
             except Exception:
+                # Remember the failure: "store unreachable" must not be shown as "not sold there".
+                _fetch_state.failed = True
                 return ''
 
         BLACKLIST_KEYWORDS = [
@@ -7450,13 +7456,21 @@ class Api:
             ("Contrail Web Shop", check_contrail, "", "market")
         ]
 
+        def _run_store(fn, code):
+            _fetch_state.failed = False
+            try:
+                return fn(code), bool(getattr(_fetch_state, "failed", False))
+            except Exception:
+                return (False, "", None, "", ""), True
+
         results = []
         with ThreadPoolExecutor(max_workers=8) as ex:
-            futures = {ex.submit(fn, icao_clean): (name, desc, st_type) for name, fn, desc, st_type in stores_def}
+            futures = {ex.submit(_run_store, fn, icao_clean): (name, desc, st_type) for name, fn, desc, st_type in stores_def}
             for fut in futures:
                 name, desc, st_type = futures[fut]
+                unreachable = False
                 try:
-                    res = fut.result()
+                    res, unreachable = fut.result()
                     found = res[0]
                     final_url = res[1]
                     price = res[2] if len(res) > 2 else None
@@ -7464,11 +7478,13 @@ class Api:
                     developer = res[4] if len(res) > 4 else ""
                 except Exception:
                     found, final_url, price, curr, developer = False, "", None, "", ""
+                    unreachable = True
                 results.append({
                     "name": name,
                     "url": final_url,
                     "desc": desc,
                     "found": found,
+                    "unreachable": bool(unreachable and not found),
                     "type": st_type,
                     "price": price,
                     "currency": curr,
@@ -7483,7 +7499,9 @@ class Api:
 
         results.sort(key=sort_key)
 
-        self._payware_store_cache[cache_key] = results
+        # Cache for 6 h; only 10 min when a store could not be reached, so it is retried soon.
+        ttl = 600 if any(r.get("unreachable") for r in results) else 6 * 3600
+        self._payware_store_cache[cache_key] = (time.time(), ttl, results)
         return json.dumps(results)
 
     def export_collection_json(self, airports_json_str):
