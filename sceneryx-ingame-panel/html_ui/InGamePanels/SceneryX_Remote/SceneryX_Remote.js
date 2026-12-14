@@ -148,7 +148,7 @@ if (typeof checkAutoload === "function") {
             cloud_rec_tip: "Automatically reduces Volumetric Clouds by 1 tier if FPS drops critically, and restores or boosts when headroom allows",
             cloud_rec_toggle_tip: "Enable / disable Automatic Cloud Recovery protection",
             sec_perf: "PERFORMANCE MONITOR",
-            sec_perf_tip: "Real-time frame rate, CPU main thread timing, and 30-second stability trend",
+            sec_perf_tip: "Real-time frame rate, frame time, and 30-second stability trend",
             pacing_tip: "Frame pacing stability indicator (OPTIMAL, ACCEPTABLE, or STUTTER RISK)",
             pacing_optimal: "OPTIMAL",
             pacing_acceptable: "ACCEPTABLE",

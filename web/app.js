@@ -37888,7 +37888,7 @@ class OnboardingTourController {
                 titleKey: 'onboarding.v2_telemetry_benchmark_title',
                 bodyKey: 'onboarding.v2_telemetry_benchmark_body',
                 defaultTitle: 'Performance Telemetry & HTML Benchmark Reports',
-                defaultBody: 'Automatically records phase-by-phase FPS, VRAM, and MainThread timings (Gate, Taxi, Climb, Cruise, Approach) with smart VR and Frame Generation detection, plus exportable HTML Benchmark Reports featuring concrete optimization fixes.',
+                defaultBody: 'Automatically records phase-by-phase FPS, VRAM, and frame time (Gate, Taxi, Climb, Cruise, Approach) with smart VR and Frame Generation detection, plus exportable HTML Benchmark Reports featuring concrete optimization fixes.',
                 preferredPlacement: 'bottom',
                 async beforeEnter() {
                     if (window.onboardingTour) window.onboardingTour._cleanupOpenedModals();
@@ -37935,7 +37935,7 @@ class OnboardingTourController {
                             },
                             cards_list: [
                                 { title: "Average FPS", val_html: "58.4 <span class='text-xs font-normal text-slate-400'>FPS (1% Low: 46.8)</span>", sub: "Target 60 • Ultra 4K" },
-                                { title: "Average CPU MainThread", val_html: "12.8 <span class='text-xs font-normal text-slate-400'>ms</span>", sub: "Optimal < 16.6ms • 0 Bound" },
+                                { title: "Average Frame Time", val_html: "12.8 <span class='text-xs font-normal text-slate-400'>ms</span>", sub: "Optimal < 16.6ms • 0 Bound" },
                                 { title: "Average GPU VRAM", val_html: "9.4 <span class='text-xs font-normal text-slate-400'>/ 16.0 GB</span>", sub: "Peak: 11.2 GB • 58% Alloc" },
                                 { title: "Average Physical RAM", val_html: "18.2 <span class='text-xs font-normal text-slate-400'>/ 32.0 GB</span>", sub: "Stable Footprint" },
                                 { title: "Flight Duration", val_html: "1h 05m", sub: "LPMA ➔ LPFR • Cruise FL280" },
