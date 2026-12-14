@@ -4935,7 +4935,7 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     width: 70%;
     height: 1px;
     background: #263244;
-    margin: 10px 0 10px 0;
+    margin: 16px 0 12px 0;
     flex-shrink: 0;
 }
 
