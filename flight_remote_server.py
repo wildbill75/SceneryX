@@ -17,6 +17,7 @@ from http.server import HTTPServer, SimpleHTTPRequestHandler
 from typing import Optional, Dict, Any, List, Tuple
 
 import local_api_security as _las
+import sx_log
 
 try:
     import psutil as _psutil
@@ -2190,6 +2191,8 @@ def _save_active_rotation_to_disk_unlocked(state: Dict[str, Any], path_override:
 
 
 def _reset_rotation_state_unlocked():
+    for _k in ("native_pause_anchor", "native_pause_rewind", "native_pause_carry_sec"):
+        _DISPATCH_ROTATION_STATE.pop(_k, None)
     _DISPATCH_ROTATION_STATE.update({
         "has_rotation": False,
         "rotation_id": "",
@@ -5632,9 +5635,9 @@ def _rotation_compensate_native_pause(
     """Shifts the schedule forward for native MSFS pauses longer than 5 seconds.
 
     The shift equals the time the punctuality clock kept running during the pause:
-    - sim clock (connected): the sim seconds that elapsed while MSFS was paused. When MSFS freezes
-      its clock (Zulu stops), nothing is lost and nothing is shifted; when the clock keeps running
-      during the pause (MSFS 2024), the schedule moves by that amount so punctuality stays neutral.
+    - sim clock (connected): the rotation clock is held during the pause and MSFS is set back to the
+      start of the pause at the resume (_rotation_freeze_clock_during_pause), so nothing moves; only
+      when the MSFS clock could not be set back does the schedule move by the time it ran.
     - system clock: the wall-clock pause time counted by the SimConnect client.
     """
     # 4. Live Punctuality Calculation (Per-leg + Active + Cumulative + Hero Countdown)
@@ -5647,12 +5650,14 @@ def _rotation_compensate_native_pause(
                 state["last_native_pause_accum_sec"] = float(raw_native_p_accum)
             except (TypeError, ValueError):
                 pass
-        if not bool(telem.get("is_paused")):
-            return
-        try:
-            ran_sec = max(0.0, float(delta_sim_sec or 0.0))
-        except (TypeError, ValueError):
-            ran_sec = 0.0
+        # time a pause cost when the MSFS clock could not be put back (see _rotation_freeze_clock_during_pause)
+        carry_sec = float(state.pop("native_pause_carry_sec", 0.0) or 0.0)
+        ran_sec = carry_sec
+        if bool(telem.get("is_paused")):
+            try:
+                ran_sec += max(0.0, float(delta_sim_sec or 0.0))
+            except (TypeError, ValueError):
+                pass
         if (
             ran_sec <= 0.0
             or state.get("on_break")
@@ -6382,6 +6387,116 @@ def _punctuality_progress_and_connector_pills(
     return leg_progress_pct
 
 
+# ---------------------------------------------------------------------------
+# MSFS pause: SceneryX stops the clock, then puts the MSFS clock back at the resume.
+# MSFS 2024 keeps its clock running in every pause mode (SU3 and later). While MSFS is paused,
+# the rotation clock sees the time of the start of the pause; at the resume SceneryX sets the
+# MSFS Zulu clock back to that time, so the schedule never has to move. If the sim clock cannot be
+# set (no SimConnect client, or the clock is not back after PAUSE_REWIND_CONFIRM_SEC), the schedule
+# moves by the time the clock ran instead (see _rotation_compensate_native_pause).
+# ---------------------------------------------------------------------------
+PAUSE_REWIND_MIN_SEC = 60.0
+PAUSE_REWIND_CONFIRM_SEC = 20.0
+PAUSE_REWIND_TOLERANCE_SEC = 150.0
+
+
+def _frozen_clock_view(telem: Dict[str, Any], anchor: Dict[str, Any], extra_sec: float = 0.0) -> Dict[str, Any]:
+    """Copy of the telemetry with the sim clock held at the start of the pause (+ extra_sec)."""
+    view = dict(telem)
+    view["zulu_time_sec"] = (float(anchor["zulu_sec"]) + float(extra_sec)) % 86400.0
+    if anchor.get("abs_sec") is not None:
+        view["absolute_time_sec"] = float(anchor["abs_sec"]) + float(extra_sec)
+    for k in ("zulu_year", "zulu_month", "zulu_day"):
+        if anchor.get(k) is not None:
+            view[k] = anchor[k]
+    return view
+
+
+def _request_sim_clock_rewind(zulu_sec: float) -> bool:
+    """Asks MSFS to set its Zulu clock to zulu_sec (minute precision). Sent from a short thread so the
+    rotation lock is never held during a SimConnect call; returns False when no client can do it."""
+    client = _get_simconnect_client()
+    if client is None or not hasattr(client, "set_sim_zulu_time"):
+        return False
+    total_min = int(float(zulu_sec) // 60) % 1440
+
+    def _send():
+        try:
+            client.set_sim_zulu_time(total_min // 60, total_min % 60)
+        except Exception as e:
+            sx_log.swallowed("flight_remote_server._request_sim_clock_rewind", e)
+
+    threading.Thread(target=_send, name="sx-pause-clock-rewind", daemon=True).start()
+    return True
+
+
+def _rotation_freeze_clock_during_pause(state: Dict[str, Any], telem: Dict[str, Any]) -> Dict[str, Any]:
+    """Returns the telemetry the rotation clock should use for this tick (see the block comment above)."""
+    if not (state.get("has_rotation") and state.get("legs")):
+        return telem
+    if not telem.get("connected") or telem.get("zulu_time_sec") is None:
+        return telem
+    if state.get("on_break"):
+        # SceneryX's own PAUSE button has its own clock handling
+        state.pop("native_pause_anchor", None)
+        state.pop("native_pause_rewind", None)
+        return telem
+    now_mono = float(telem["_test_mono_ts"]) if telem.get("_test_mono_ts") is not None else time.time()
+    cur_z = float(telem["zulu_time_sec"]) % 86400.0
+
+    if bool(telem.get("is_paused")):
+        state.pop("native_pause_rewind", None)
+        anchor = state.get("native_pause_anchor")
+        if not anchor:
+            anchor = {
+                "zulu_sec": cur_z,
+                "abs_sec": telem.get("absolute_time_sec"),
+                "zulu_year": telem.get("zulu_year"),
+                "zulu_month": telem.get("zulu_month"),
+                "zulu_day": telem.get("zulu_day"),
+            }
+            state["native_pause_anchor"] = anchor
+        anchor["last_paused_sec"] = cur_z
+        return _frozen_clock_view(telem, anchor)
+
+    anchor = state.pop("native_pause_anchor", None)
+    if anchor:
+        # time the MSFS clock ran while paused (the resume tick's own progress is normal flying time)
+        ran = (float(anchor.get("last_paused_sec", anchor["zulu_sec"])) - float(anchor["zulu_sec"])) % 86400.0
+        since_last = (cur_z - float(anchor.get("last_paused_sec", anchor["zulu_sec"]))) % 86400.0
+        if ran > 7200.0 or since_last > 7200.0:
+            ran, since_last = 0.0, 0.0  # a manual multi-hour clock change, not a pause
+        same_day = (
+            telem.get("zulu_day") == anchor.get("zulu_day")
+            and float(anchor["zulu_sec"]) + ran + since_last < 86400.0
+        )
+        if ran >= PAUSE_REWIND_MIN_SEC and same_day and _request_sim_clock_rewind(float(anchor["zulu_sec"]) + since_last):
+            held = dict(anchor, zulu_sec=float(anchor["zulu_sec"]) + since_last)
+            if anchor.get("abs_sec") is not None:
+                held["abs_sec"] = float(anchor["abs_sec"]) + since_last
+            state["native_pause_rewind"] = {"anchor": held, "ran_sec": ran, "resumed_ts": now_mono}
+            return _frozen_clock_view(telem, held)
+        if ran > 0.0:
+            state["native_pause_carry_sec"] = float(state.get("native_pause_carry_sec") or 0.0) + ran
+        return telem
+
+    rewind = state.get("native_pause_rewind")
+    if rewind:
+        elapsed = max(0.0, now_mono - float(rewind["resumed_ts"]))
+        expected = (float(rewind["anchor"]["zulu_sec"]) + elapsed) % 86400.0
+        diff = abs(((cur_z - expected + 43200.0) % 86400.0) - 43200.0)
+        if diff <= PAUSE_REWIND_TOLERANCE_SEC:
+            state.pop("native_pause_rewind", None)
+            state["total_paused_sec"] = float(state.get("total_paused_sec") or 0.0) + float(rewind["ran_sec"])
+            return telem
+        if elapsed > PAUSE_REWIND_CONFIRM_SEC:
+            state.pop("native_pause_rewind", None)
+            state["native_pause_carry_sec"] = float(state.get("native_pause_carry_sec") or 0.0) + float(rewind["ran_sec"])
+            return telem
+        return _frozen_clock_view(telem, rewind["anchor"], elapsed)
+    return telem
+
+
 def _refresh_rotation_clock_and_oooi_unlocked(
     state: Dict[str, Any],
     sim_telem: Optional[Dict[str, Any]] = None,
@@ -6397,6 +6512,7 @@ def _refresh_rotation_clock_and_oooi_unlocked(
     sys_utc_min = sys_now.hour * 60 + sys_now.minute
 
     telem = sim_telem if isinstance(sim_telem, dict) else _get_live_simconnect_data()
+    telem = _rotation_freeze_clock_during_pause(state, telem)
     ref_dt, is_sim_clock, sim_zulu_min, sim_date_str = _resolve_sim_zulu_clock(telem, sys_now)
     raw_ac_title = str(telem.get("aircraft") or "").strip()
     has_ac_title = bool(raw_ac_title and raw_ac_title.lower() not in ("none", "not detected"))
