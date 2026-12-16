@@ -61631,7 +61631,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
         const isActiveFocus = (focusedIdx === activeFltIdxForArr);
         if (actualOutHhmm) {
             estDepHhmm = actualOutHhmm;
-            estDepLbl = 'OUT';
+            estDepLbl = 'ACT';
             estDepDelta = _circMinDiffLocal(_parseHhmmMinLocal(actualOutHhmm), schedDepMinVal);
         } else if (isActiveFocus && livePunctRaw && !['TAXI_OUT', 'AIRBORNE', 'TAXI_IN', 'COMPLETED'].includes(livePhaseNow)) {
             const eDep = String(livePunctRaw.est_time_hhmm || livePunctRaw.projected_eobt_hhmm || '').trim();
@@ -61642,7 +61642,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
         }
         if (actualInHhmm) {
             estArrHhmm = actualInHhmm;
-            estArrLbl = 'IN';
+            estArrLbl = 'ACT';
             const srvInD = (srvLegForTime && srvLegForTime.punctuality && Number.isFinite(Number(srvLegForTime.punctuality.delta_min)))
                 ? Number(srvLegForTime.punctuality.delta_min)
                 : null;

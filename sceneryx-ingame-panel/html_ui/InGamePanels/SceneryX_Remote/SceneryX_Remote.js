@@ -2767,10 +2767,10 @@ if (typeof checkAutoload === "function") {
                     ? ((isFinalLeg ? "ROTATION COMPLETE - IN " : "ARRIVED - IN ") + inStr + "Z")
                     : (isFinalLeg ? "ROTATION COMPLETE" : "ARRIVED");
             }
-            estLabel = "IN";
+            estLabel = "ACT";
             estHhmm = inStr;
             schedHhmm = schedStaHhmm;
-            estLine = inStr ? ("IN " + inStr + "Z") : "ARRIVED";
+            estLine = inStr ? ("ACT " + inStr + "Z") : "ARRIVED";
             if (typeof lp.delta_min === "number" && lp.status && lp.status !== "PENDING") {
                 deltaMin = lp.delta_min;
             }
@@ -2828,7 +2828,7 @@ if (typeof checkAutoload === "function") {
             estHhmm = lp.est_gate_hhmm || lp.eta_hhmm || schedStaHhmm || "";
             if (!heroText) heroText = "TAXI OUT";
             estLabel = "EST GATE";
-            estLine = estHhmm ? ("EST GATE " + estHhmm + "Z") : (oooi.out_hhmm ? ("OUT " + oooi.out_hhmm + "Z") : "");
+            estLine = estHhmm ? ("EST GATE " + estHhmm + "Z") : (oooi.out_hhmm ? ("ACT " + oooi.out_hhmm + "Z") : "");
             if (typeof lp.delta_min === "number" && lp.status && lp.status !== "PENDING") {
                 deltaMin = lp.delta_min;
             }
@@ -3846,7 +3846,7 @@ if (typeof checkAutoload === "function") {
         let arrTimeEl = document.getElementById("active-leg-arr-time");
         if (arrTimeEl) arrTimeEl.textContent = sanitizeCoherentText(arrTimeStr);
 
-        // Estimated / actual row under each airport (active leg: EST or OUT/IN live, completed leg: actual OUT/IN, future leg: none)
+        // Estimated / actual row under each airport (active leg: EST or ACT live, completed leg: ACT, future leg: none)
         let estDepHhmm = "";
         let estArrHhmm = "";
         let estDepLbl = "EST";
@@ -3854,13 +3854,13 @@ if (typeof checkAutoload === "function") {
         if (isViewingCompletedLeg) {
             estDepHhmm = String(focusOooi.out_hhmm || focusOooi.actual_out_zulu || "").trim();
             estArrHhmm = String(focusOooi.in_hhmm || focusOooi.actual_in_zulu || "").trim();
-            estDepLbl = "OUT";
-            estArrLbl = "IN";
+            estDepLbl = "ACT";
+            estArrLbl = "ACT";
         } else if (isViewingActiveLeg && !rot.sim_clock_pending) {
             estDepHhmm = String(hero.estDepOut || "");
             estArrHhmm = String(hero.estArrOut || "");
-            estDepLbl = hero.estDepIsActual ? "OUT" : "EST";
-            estArrLbl = hero.estArrIsActual ? "IN" : "EST";
+            estDepLbl = hero.estDepIsActual ? "ACT" : "EST";
+            estArrLbl = hero.estArrIsActual ? "ACT" : "EST";
         }
         setRouteEstRow("dep", estDepLbl, estDepHhmm, focusStd, zuluLocalOffsetJs(depTimeStr));
         setRouteEstRow("arr", estArrLbl, estArrHhmm, focusSta, zuluLocalOffsetJs(arrTimeStr));
