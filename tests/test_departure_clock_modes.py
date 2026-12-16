@@ -1,11 +1,11 @@
 """The departure clock the pilot picks (REAL / SIM) must win over an older SimBrief OFP.
 
-Replays the test flight of 16 Dec 2026: MSFS clock at 12:18Z while the real UTC is 17:39Z.
-SceneryX first follows the MSFS clock (STD 12:48Z) and the leg is sent to SimBrief with that STD.
-When the pilot then picks REAL, the schedule must move to real UTC + 30 min (18:09Z) and stay there,
-even though the OFP still says 12:48Z; the OFP is flagged as planned for another time until the leg
-is sent to SimBrief again. SYNC TO SIM CLOCK goes back to the MSFS clock, and the pilot can also set
-the MSFS clock to the real UTC instead.
+Replays the test flights of 16 Dec 2026: MSFS clock at 12:18Z while the real UTC is 17:39Z.
+REAL is the default and stays REAL in the cockpit: STD 18:09Z (real UTC + 30 min), sent as such to
+SimBrief, with a warning offering SYNC TO SIM CLOCK or setting the MSFS clock to the real UTC.
+When an OFP was made for the MSFS clock (12:48Z) and the pilot then picks REAL, the schedule must move
+to 18:09Z and stay there; the OFP is flagged as planned for another time until the leg is sent to
+SimBrief again. SYNC TO SIM CLOCK goes back to the MSFS clock.
 """
 import copy
 import os
@@ -99,10 +99,21 @@ class DepartureClockModes(unittest.TestCase):
     def _leg0(self):
         return fr._DISPATCH_ROTATION_STATE["legs"][0]
 
-    def _plan_on_sim_clock_and_dispatch(self):
-        """What happened before the pilot picked REAL: the schedule followed the MSFS clock and the
-        leg was sent to SimBrief with STD 12:48Z."""
+    def test_real_is_the_default_and_stays_real_in_the_cockpit(self):
         fr.update_dispatch_rotation_state(_payload("REAL"))
+        for _ in range(3):
+            self._tick()
+        st = fr._DISPATCH_ROTATION_STATE
+        self.assertEqual(st["time_mode"], "REAL")
+        self.assertEqual(self._leg0()["effective_std_hhmm"], "18:09")
+        self.assertEqual(st["clock_mismatch"]["code"], "SIM_DIFFERS_FROM_REAL")
+        self.assertTrue(st["clock_mismatch"]["can_set_sim_clock"])
+        self.assertEqual(fr.compute_next_leg_simbrief_eobt(0)["dep_hhmm"], "18:09")
+
+    def _plan_on_sim_clock_and_dispatch(self):
+        """The schedule on the MSFS clock (what the 2.0.3 exe did by itself) and the leg sent to
+        SimBrief with STD 12:48Z."""
+        fr.update_dispatch_rotation_state(_payload("SIM", force=True))
         self._tick()
         self.assertEqual(fr._DISPATCH_ROTATION_STATE["time_mode"], "SIM")
         self.assertEqual(self._leg0()["effective_std_hhmm"], "12:48")

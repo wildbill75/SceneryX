@@ -5670,42 +5670,17 @@ def _rotation_detect_clock_mismatch(
         if time_mode == "REAL":
             diff_real = _circular_min_diff(sim_zulu_min, sys_utc_min)
             if abs(diff_real) > 10:
-                if not state.get("user_pinned_real_clock"):
-                    # v2.0.1 Option 1: Auto-sync to MSFS simulator time pre-departure when MSFS loads a non-real clock
-                    state["time_mode"] = "SIM"
-                    time_mode = "SIM"
-                    state["auto_synced_to_sim_hhmm"] = _fmt_hhmm(sim_zulu_min)
-                    l0_sb = legs[0].get("simbrief_std_min")
-                    sb_already_matches_sim = (
-                        l0_sb is not None
-                        and -45 <= _circular_min_diff(int(l0_sb), int(sim_zulu_min)) <= 90
-                    )
-                    anchor_min_sim = int(l0_sb) if sb_already_matches_sim else ((sim_zulu_min + DEFAULT_EOBT_BUFFER_MIN) % 1440)
-                    _anchor_rotation_legs_unlocked(
-                        state,
-                        base_utc_min=anchor_min_sim,
-                        ref_dt=ref_dt,
-                        source_mode="SIM",
-                        turnaround_min=turn_min,
-                        anchored=True,
-                        sim_clock_pending=False,
-                    )
-                    if sb_already_matches_sim:
-                        legs[0]["simbrief_std_min"] = int(l0_sb)
-                        legs[0]["simbrief_std_hhmm"] = _fmt_hhmm(int(l0_sb))
-                    else:
-                        _set_aside_mismatched_ofp_departures_unlocked(state)
-                    _save_active_rotation_to_disk_unlocked(state)
-                else:
-                    mismatch = {
-                        "has_mismatch": True,
-                        "severity": "warning",
-                        "code": "SIM_DIFFERS_FROM_REAL",
-                        "diff_min": diff_real,
-                        "message": f"MSFS clock ({_fmt_hhmm(sim_zulu_min)}Z) differs from Real UTC ({_fmt_hhmm(sys_utc_min)}Z)",
-                        "can_sync_to_sim": True,
-                        "can_set_sim_clock": True,
-                    }
+                # REAL is the default and stays REAL: SceneryX never switches to the MSFS clock by itself.
+                # The pilot chooses: SYNC TO SIM CLOCK, or set the MSFS clock to the real UTC.
+                mismatch = {
+                    "has_mismatch": True,
+                    "severity": "warning",
+                    "code": "SIM_DIFFERS_FROM_REAL",
+                    "diff_min": diff_real,
+                    "message": f"MSFS clock ({_fmt_hhmm(sim_zulu_min)}Z) differs from Real UTC ({_fmt_hhmm(sys_utc_min)}Z)",
+                    "can_sync_to_sim": True,
+                    "can_set_sim_clock": True,
+                }
         elif time_mode == "CUSTOM":
             l0_std = legs[0].get("scheduled_std_min")
             if l0_std is not None:
