@@ -47,33 +47,23 @@
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.css",
-      "size": 111341,
-      "date": 134417589425295824
+      "size": 110481,
+      "date": 134419170376665024
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.html",
-      "size": 73718,
-      "date": 134418933258417056
+      "size": 73461,
+      "date": 134419170376665024
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.js",
-      "size": 275461,
-      "date": 134418933258417056
-    },
-    {
-      "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.size115.css",
-      "size": 35308,
-      "date": 134417589425295824
-    },
-    {
-      "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.size130.css",
-      "size": 35015,
-      "date": 134417589425295824
+      "size": 275556,
+      "date": 134419170376665024
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.size150.css",
-      "size": 34208,
-      "date": 134417589425295824
+      "size": 33929,
+      "date": 134419170376665024
     },
     {
       "path": "html_ui/Textures/Menu/toolbar/ICON_TOOLBAR_SCENERYX-OFF.svg",

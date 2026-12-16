@@ -1,4 +1,4 @@
-"""The in-game panel text sizes (A- / A+) stay in step with the panel CSS."""
+"""The in-game panel 150% text size (used in VR) stays in step with the panel CSS."""
 import json
 import os
 import re

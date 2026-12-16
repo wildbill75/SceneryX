@@ -1,14 +1,14 @@
-"""Build the larger text sizes of the in-game panel.
+"""Build the larger text size of the in-game panel (150%, used in VR).
 
 The panel CSS is written in pixels for a 100% size. For each larger size this script writes a small
 stylesheet that repeats every rule holding a pixel size (text, spacing, corners, widths, heights) with
 the values multiplied, so the whole panel grows evenly. Borders stay as they are.
 
 The files are plain pixels (no CSS variables, no calc), the safest form for the Coherent UI engine
-of MSFS 2020 and 2024. The panel JS loads the one the pilot chose with the A- / A+ buttons.
+of MSFS 2020 and 2024. The panel JS loads it whenever the panel is shown in VR; 2D stays at 100%.
 
 Source: sceneryx-ingame-panel/html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.css
-Output: SceneryX_Remote.size115.css, .size130.css, .size150.css next to it.
+Output: SceneryX_Remote.size150.css next to it.
 
 Run it after editing the panel CSS, then tools/sync_ingame_panel.py:
     python tools/build_panel_text_sizes.py
@@ -21,7 +21,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC_DIR = os.path.join(ROOT, "sceneryx-ingame-panel", "html_ui", "InGamePanels", "SceneryX_Remote")
 SRC_CSS = os.path.join(SRC_DIR, "SceneryX_Remote.css")
-SIZES = (115, 130, 150)
+SIZES = (150,)
 
 SCALED_PROPS = {
     "font-size", "line-height", "letter-spacing",

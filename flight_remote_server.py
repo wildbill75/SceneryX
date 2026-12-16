@@ -1156,6 +1156,7 @@ _ACTIVE_ROTATION_PERSIST_KEYS = (
     "end_of_leg_fuel_kg", "saved_fuel_kg",
     "restored_from_disk",
     "schedule_revision", "active_ofp", "ofp_by_leg", "leg_overrides", "desktop_rotation_blob",
+    "ofp_std_set_aside_keys",
 )
 
 
@@ -2191,7 +2192,7 @@ def _save_active_rotation_to_disk_unlocked(state: Dict[str, Any], path_override:
 
 
 def _reset_rotation_state_unlocked():
-    for _k in ("native_pause_anchor", "native_pause_rewind", "native_pause_carry_sec"):
+    for _k in ("native_pause_anchor", "native_pause_rewind", "native_pause_carry_sec", "ofp_std_set_aside_keys"):
         _DISPATCH_ROTATION_STATE.pop(_k, None)
     _DISPATCH_ROTATION_STATE.update({
         "has_rotation": False,
@@ -3536,6 +3537,94 @@ def _apply_adaptive_out_anchor_unlocked(
     }
 
 
+OFP_STD_MATCH_TOLERANCE_MIN = 5
+OFP_STD_SET_ASIDE_MAX_KEYS = 16
+
+
+def _ofp_std_key(ofp: Optional[Dict[str, Any]]) -> str:
+    """Identifies one SimBrief OFP and the departure time it was planned for."""
+    if not isinstance(ofp, dict):
+        return ""
+    out = str(ofp.get("sched_out_utc") or "").strip().upper().rstrip("Z").strip()[:5]
+    if ":" not in out:
+        return ""
+    try:
+        gen = int(ofp.get("time_generated") or 0)
+    except (TypeError, ValueError):
+        gen = 0
+    return "|".join((
+        str(ofp.get("orig_icao") or "").strip().upper(),
+        str(ofp.get("dest_icao") or "").strip().upper(),
+        out,
+        str(gen),
+    ))
+
+
+def _set_aside_mismatched_ofp_departures_unlocked(state: Dict[str, Any], extra_ofps=()) -> None:
+    """Called when the pilot puts the schedule on another clock (REAL / SIM / CUSTOM, SYNC TO SIM).
+
+    An OFP planned for another departure time must no longer move the schedule back: its key goes to
+    state["ofp_std_set_aside_keys"] and its leg shows the time it was planned for (ofp_std_stale_hhmm)
+    until the leg is sent to SimBrief again. An OFP that matches the new schedule is followed as before.
+    """
+    legs = state.get("legs") or []
+    if not legs:
+        return
+    keys = [k for k in (state.get("ofp_std_set_aside_keys") or []) if isinstance(k, str)]
+    cands = []
+    for k_idx, ofp in (state.get("ofp_by_leg") or {}).items():
+        cands.append((k_idx, ofp))
+    for ofp in (state.get("active_ofp"), _LATEST_SIMBRIEF_OFP_BRIEFING) + tuple(extra_ofps or ()):
+        cands.append((None, ofp))
+    oooi_map = state.get("oooi_by_leg") or {}
+    changed = False
+    for k_idx, ofp in cands:
+        key = _ofp_std_key(ofp)
+        if not key:
+            continue
+        orig, dest, out_hhmm = key.split("|")[:3]
+        idx = -1
+        if k_idx is not None:
+            try:
+                idx = int(k_idx)
+            except (TypeError, ValueError):
+                idx = -1
+        if not (0 <= idx < len(legs)) or str(legs[idx].get("dep_icao") or "").upper() != orig or str(legs[idx].get("arr_icao") or "").upper() != dest:
+            idx = next(
+                (
+                    i for i, lg in enumerate(legs)
+                    if str(lg.get("dep_icao") or "").upper() == orig
+                    and str(lg.get("arr_icao") or "").upper() == dest
+                    and not _is_leg_completed_unlocked(state, i)
+                ),
+                -1,
+            )
+        if idx < 0 or _is_leg_completed_unlocked(state, idx):
+            continue
+        leg_oooi = oooi_map.get(str(idx)) if isinstance(oooi_map, dict) else None
+        if isinstance(leg_oooi, dict) and (leg_oooi.get("out_min") is not None or leg_oooi.get("off_min") is not None):
+            continue
+        lg = legs[idx]
+        sb_min = _parse_hhmm_to_min_opt(out_hhmm)
+        leg_std = lg.get("effective_std_min") if lg.get("effective_std_min") is not None else lg.get("scheduled_std_min")
+        if sb_min is None or leg_std is None:
+            continue
+        if abs(_circular_min_diff(int(sb_min), int(leg_std))) > OFP_STD_MATCH_TOLERANCE_MIN:
+            if key not in keys:
+                keys.append(key)
+                changed = True
+            lg["ofp_std_stale_hhmm"] = _fmt_hhmm(int(sb_min))
+            lg.pop("simbrief_std_min", None)
+            lg.pop("simbrief_std_hhmm", None)
+        else:
+            if key in keys:
+                keys.remove(key)
+                changed = True
+            lg.pop("ofp_std_stale_hhmm", None)
+    if changed:
+        state["ofp_std_set_aside_keys"] = keys[-OFP_STD_SET_ASIDE_MAX_KEYS:]
+
+
 def _apply_simbrief_ofp_block_time_unlocked(
     state: Dict[str, Any],
     leg_idx: int,
@@ -3581,6 +3670,11 @@ def _apply_simbrief_ofp_block_time_unlocked(
     raw_sb_out = str(ofp_dict.get("sched_out_utc") or "").strip().upper().rstrip("Z").strip()
     if ":" in raw_sb_out:
         sb_std_min = _parse_hhmm_to_min_opt(raw_sb_out[:5])
+    if sb_std_min is not None and _ofp_std_key(ofp_dict) in (state.get("ofp_std_set_aside_keys") or []):
+        # The pilot moved the schedule to another clock after this OFP was made: keep the block time only.
+        sb_std_min = None
+    elif sb_std_min is not None:
+        lg.pop("ofp_std_stale_hhmm", None)
     if sb_std_min is not None:
         sb_std_hhmm = _fmt_hhmm(sb_std_min)
         sb_sta_min = (sb_std_min + new_blk) % 1440
@@ -4506,8 +4600,14 @@ def compute_next_leg_simbrief_eobt(
     lg = legs[idx] if legs else {}
 
     ref_dt, is_sim_clock, sim_zulu_min, _ = _resolve_sim_zulu_clock(sim_telem, now_utc)
-    cur_zulu_min = sim_zulu_min if is_sim_clock and sim_zulu_min is not None else (ref_dt.hour * 60 + ref_dt.minute)
     time_mode = str(st.get("time_mode") or "REAL").strip().upper()
+    if idx == 0 and time_mode == "REAL" and is_sim_clock and sim_zulu_min is not None:
+        # REAL departure clock: leg 1 is planned on the real UTC, even when MSFS runs another time.
+        sys_now = now_utc if isinstance(now_utc, datetime) else datetime.now(timezone.utc)
+        if abs(_circular_min_diff(int(sim_zulu_min), sys_now.hour * 60 + sys_now.minute)) > 10:
+            ref_dt = sys_now
+            is_sim_clock, sim_zulu_min = False, None
+    cur_zulu_min = sim_zulu_min if is_sim_clock and sim_zulu_min is not None else (ref_dt.hour * 60 + ref_dt.minute)
 
     sched_std_min = lg.get("scheduled_std_min")
     if sched_std_min is None and lg.get("sched_dep_hh") and lg.get("sched_dep_mm"):
@@ -5593,6 +5693,8 @@ def _rotation_detect_clock_mismatch(
                     if sb_already_matches_sim:
                         legs[0]["simbrief_std_min"] = int(l0_sb)
                         legs[0]["simbrief_std_hhmm"] = _fmt_hhmm(int(l0_sb))
+                    else:
+                        _set_aside_mismatched_ofp_departures_unlocked(state)
                     _save_active_rotation_to_disk_unlocked(state)
                 else:
                     mismatch = {
@@ -5600,9 +5702,9 @@ def _rotation_detect_clock_mismatch(
                         "severity": "warning",
                         "code": "SIM_DIFFERS_FROM_REAL",
                         "diff_min": diff_real,
-                        "message": "Sim clock differs from Real UTC",
+                        "message": f"MSFS clock ({_fmt_hhmm(sim_zulu_min)}Z) differs from Real UTC ({_fmt_hhmm(sys_utc_min)}Z)",
                         "can_sync_to_sim": True,
-                        "can_set_sim_clock": False,
+                        "can_set_sim_clock": True,
                     }
         elif time_mode == "CUSTOM":
             l0_std = legs[0].get("scheduled_std_min")
@@ -7046,6 +7148,7 @@ def sync_dispatch_rotation_to_sim_clock(
             anchored=True,
             sim_clock_pending=False,
         )
+        _set_aside_mismatched_ofp_departures_unlocked(_DISPATCH_ROTATION_STATE)
         _refresh_rotation_clock_and_oooi_unlocked(_DISPATCH_ROTATION_STATE, sim_telem=sim_telem, now_utc=now_utc)
         _save_active_rotation_to_disk_unlocked(_DISPATCH_ROTATION_STATE)
     return {"status": "ok", "rotation": get_dispatch_rotation_telemetry_snapshot(sim_telem=sim_telem, now_utc=now_utc)}
@@ -7416,7 +7519,11 @@ def discard_active_rotation(path_override: Optional[str] = None, db_path: Option
 
 
 def set_sim_clock_to_custom_std(now_utc: Optional[datetime] = None) -> Dict[str, Any]:
-    """Attempts to set MSFS Zulu clock via SimConnect to Custom Leg 1 STD - 30m (boarding window). Locked once departed."""
+    """Attempts to set the MSFS Zulu clock via SimConnect before the first departure. Locked once departed.
+
+    REAL mode: MSFS goes to the real UTC, so the schedule (real UTC + 30 min) and the sim clock agree.
+    CUSTOM mode: MSFS goes to Leg 1 STD - 30 min (boarding window).
+    """
     with _DISPATCH_ROTATION_LOCK:
         legs = _DISPATCH_ROTATION_STATE.get("legs") or []
         if not legs:
@@ -7427,10 +7534,14 @@ def set_sim_clock_to_custom_std(now_utc: Optional[datetime] = None) -> Dict[str,
                 "code": "LEG_ALREADY_DEPARTED",
                 "message": "Sim clock sync is locked once the flight has pushed back or is airborne.",
             }
-        l0_std = legs[0].get("scheduled_std_min")
-        if l0_std is None:
-            return {"status": "error", "message": "No Custom STD anchored."}
-        target_min = (int(l0_std) - DEFAULT_EOBT_BUFFER_MIN) % 1440
+        if str(_DISPATCH_ROTATION_STATE.get("time_mode") or "REAL").strip().upper() == "REAL":
+            sys_now = now_utc if isinstance(now_utc, datetime) else datetime.now(timezone.utc)
+            target_min = sys_now.hour * 60 + sys_now.minute
+        else:
+            l0_std = legs[0].get("scheduled_std_min")
+            if l0_std is None:
+                return {"status": "error", "message": "No Custom STD anchored."}
+            target_min = (int(l0_std) - DEFAULT_EOBT_BUFFER_MIN) % 1440
     try:
         import sys as _sys
         fpt = _sys.modules.get("flight_perf_tracker")
@@ -8012,7 +8123,7 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
                     for fk in (
                         "original_scheduled_std_min", "original_scheduled_sta_min",
                         "original_scheduled_std_hhmm", "original_scheduled_sta_hhmm",
-                        "simbrief_std_min", "simbrief_std_hhmm",
+                        "simbrief_std_min", "simbrief_std_hhmm", "ofp_std_stale_hhmm",
                         "effective_std_min", "effective_sta_min",
                         "effective_std_hhmm", "effective_sta_hhmm",
                         "scheduled_std_min", "scheduled_sta_min", "scheduled_std_hhmm", "scheduled_sta_hhmm",
@@ -8175,6 +8286,12 @@ def update_dispatch_rotation_state(payload: Optional[Dict[str, Any]]) -> Dict[st
                     _anchor_rotation_legs_unlocked(
                         _DISPATCH_ROTATION_STATE, r_base, sys_now, "REAL", turn_m, anchored=True, sim_clock_pending=False,
                     )
+            if bool(payload.get("force_reanchor", False)):
+                # The pilot picked another departure clock: an OFP planned for another time no longer wins.
+                _set_aside_mismatched_ofp_departures_unlocked(
+                    _DISPATCH_ROTATION_STATE,
+                    extra_ofps=(payload.get("active_ofp"),) if isinstance(payload.get("active_ofp"), dict) else (),
+                )
 
         _refresh_rotation_clock_and_oooi_unlocked(_DISPATCH_ROTATION_STATE)
 

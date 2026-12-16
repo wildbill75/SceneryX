@@ -1084,49 +1084,16 @@ if (typeof checkAutoload === "function") {
     }
 
     // =========================================================
-    // TEXT SIZE (A- / A+): the whole panel grows evenly by loading one of the
-    // SceneryX_Remote.sizeNNN.css files made by tools/build_panel_text_sizes.py.
-    // One choice is kept for VR and one for 2D (VR starts at 130%, 2D at 100%).
+    // TEXT SIZE: fixed per display. In VR the whole panel is drawn at 150% by
+    // SceneryX_Remote.size150.css (made by tools/build_panel_text_sizes.py); 2D stays at 100%.
     // =========================================================
-    const SCX_TEXT_SIZES = [100, 115, 130, 150];
-    const SCX_TEXT_SIZE_KEYS = { vr: "scx_panel_text_size_vr_v1", desk: "scx_panel_text_size_2d_v1" };
-    const SCX_TEXT_SIZE_DEFAULTS = { vr: 130, desk: 100 };
+    const SCX_TEXT_SIZES = [100, 150];
+    const SCX_TEXT_SIZE_BY_MODE = { vr: 150, desk: 100 };
     let scxTextSize = 100;
     let scxTextSizeMode = "";
 
     function textSizeModeKey() {
         return currentIsVr ? "vr" : "desk";
-    }
-
-    function loadTextSize(modeKey) {
-        let raw = null;
-        try {
-            if (typeof window !== "undefined" && window.localStorage) {
-                raw = window.localStorage.getItem(SCX_TEXT_SIZE_KEYS[modeKey]);
-            }
-        } catch (e) {}
-        if (!raw) {
-            try {
-                if (typeof GetStoredData === "function") {
-                    raw = GetStoredData(SCX_TEXT_SIZE_KEYS[modeKey]);
-                }
-            } catch (e) {}
-        }
-        let n = parseInt(raw, 10);
-        return SCX_TEXT_SIZES.indexOf(n) !== -1 ? n : SCX_TEXT_SIZE_DEFAULTS[modeKey];
-    }
-
-    function persistTextSize(modeKey, size) {
-        try {
-            if (typeof window !== "undefined" && window.localStorage) {
-                window.localStorage.setItem(SCX_TEXT_SIZE_KEYS[modeKey], String(size));
-            }
-        } catch (e) {}
-        try {
-            if (typeof SetStoredData === "function") {
-                SetStoredData(SCX_TEXT_SIZE_KEYS[modeKey], String(size));
-            }
-        } catch (e) {}
     }
 
     function applyTextSize(size, opts) {
@@ -1147,13 +1114,6 @@ if (typeof checkAutoload === "function") {
             let href = "SceneryX_Remote.size" + s + ".css";
             if (link.getAttribute("href") !== href) link.setAttribute("href", href);
         }
-        let idx = SCX_TEXT_SIZES.indexOf(s);
-        let up = document.getElementById("scx-text-size-up");
-        let down = document.getElementById("scx-text-size-down");
-        if (up) up.className = idx >= SCX_TEXT_SIZES.length - 1 ? "scx-text-size-btn is-disabled" : "scx-text-size-btn";
-        if (down) down.className = idx <= 0 ? "scx-text-size-btn is-disabled" : "scx-text-size-btn";
-        let box = document.getElementById("scx-text-size");
-        if (box) box.setAttribute("title", "Text size " + s + "%");
         if (changed && !opts.skipFit) {
             setTimeout(function () {
                 try { scheduleMsfsHeightFit("text-size"); } catch (e) {}
@@ -1166,18 +1126,8 @@ if (typeof checkAutoload === "function") {
         let modeKey = textSizeModeKey();
         if (modeKey === scxTextSizeMode) return;
         scxTextSizeMode = modeKey;
-        applyTextSize(loadTextSize(modeKey));
+        applyTextSize(SCX_TEXT_SIZE_BY_MODE[modeKey]);
     }
-
-    window.onScxTextSizeStep = function (dir, e) {
-        if (e && e.stopPropagation) e.stopPropagation();
-        if (e && e.preventDefault) e.preventDefault();
-        let idx = SCX_TEXT_SIZES.indexOf(scxTextSize);
-        let next = SCX_TEXT_SIZES[Math.max(0, Math.min(SCX_TEXT_SIZES.length - 1, idx + (dir > 0 ? 1 : -1)))];
-        if (next === scxTextSize) return;
-        persistTextSize(scxTextSizeMode || textSizeModeKey(), next);
-        applyTextSize(next);
-    };
 
     function updateEfbTabStatusDots(opts) {
         if (opts && opts.flightActive !== undefined) {
@@ -2362,6 +2312,36 @@ if (typeof checkAutoload === "function") {
             isSyncSimClockInFlight = false;
             if (btn) btn.textContent = "SYNC TO SIM";
         };
+        xhr.send("{}");
+    };
+
+    // Sets the MSFS clock before the first departure: to the real UTC in REAL mode,
+    // to the boarding window of the custom STD in CUSTOM mode.
+    let isSetSimClockInFlight = false;
+    window.onSetDispatchSimClock = function (e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        if (isSetSimClockInFlight) return;
+        isSetSimClockInFlight = true;
+        let btn = document.getElementById("dispatch-vr-set-sim-clock-btn");
+        let idleTxt = btn ? btn.textContent : "SET MSFS CLOCK";
+        if (btn) btn.textContent = "SETTING...";
+        let done = function () {
+            isSetSimClockInFlight = false;
+            if (btn) btn.textContent = idleTxt;
+        };
+        let xhr = new XMLHttpRequest();
+        xhr.open("POST", getApiBase() + "/dispatch/set_sim_clock?_=" + Date.now(), true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.timeout = 4000;
+        xhr.onload = function () {
+            done();
+            pollTelemetry();
+        };
+        xhr.onerror = done;
+        xhr.ontimeout = done;
         xhr.send("{}");
     };
 
@@ -3714,6 +3694,19 @@ if (typeof checkAutoload === "function") {
                 syncBtnEl.className = "dispatch-vr-sync-btn hidden";
             }
         }
+        let setClockBtnEl = document.getElementById("dispatch-vr-set-sim-clock-btn");
+        if (setClockBtnEl) {
+            if (isViewingActiveLeg && canSyncToSim && mismatchObj.can_set_sim_clock) {
+                let isRealMode = String(rot.time_mode || "REAL").toUpperCase() === "REAL";
+                setClockBtnEl.className = "dispatch-vr-sync-btn";
+                if (!isSetSimClockInFlight) setClockBtnEl.textContent = isRealMode ? "MSFS TO REAL UTC" : "SET MSFS CLOCK";
+                setClockBtnEl.setAttribute("data-scx-tip", isRealMode
+                    ? "Set the MSFS clock to the real UTC so the sim and the schedule agree"
+                    : "Set the MSFS clock to the boarding window of the custom STD");
+            } else {
+                setClockBtnEl.className = "dispatch-vr-sync-btn hidden";
+            }
+        }
 
         let canReadyNow = isViewingActiveLeg && (rot.can_ready_now !== false) && !rot.sim_clock_pending && !isOnBreakNow;
         let readyBtnEl = document.getElementById("dispatch-vr-ready-now-btn");
@@ -4338,6 +4331,9 @@ if (typeof checkAutoload === "function") {
                 if (timesEl) {
                     let eteTxt = String(selectedOfp.ete_str || "--");
                     let outTxt = String(selectedOfp.sched_out_utc || "");
+                    // OFP planned for another departure time (the pilot changed the clock since): say so.
+                    let shownLeg = (Array.isArray(rot.legs) && rot.legs[targetIdx]) ? rot.legs[targetIdx] : null;
+                    if (outTxt && shownLeg && shownLeg.ofp_std_stale_hhmm) outTxt += " (OLD STD, SEND LEG AGAIN)";
                     timesEl.textContent = outTxt ? ("ETE " + eteTxt + " | " + outTxt) : ("ETE " + eteTxt);
                 }
 
