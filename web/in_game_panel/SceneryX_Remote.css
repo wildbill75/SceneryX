@@ -4826,7 +4826,8 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
 /* Route stage: SCHEDULED / ESTIMATED-or-ACTUAL time rows under each airport, with delay in minutes.
    Fixed slots so SCHED and EST line up exactly:
    DEP  = [label 44px + 8px][time][delta slot 56px]
-   ARR  = [delta slot 56px][label 44px + 8px][time]  (time flush right under the airport code) */
+   ARR  = [delta slot 56px][label 44px + 8px][time]  (time flush right under the airport code)
+   Labels are right-aligned in their slot so SCHED, EST and ACT all end at the same point, next to the time. */
 .alh-trow {
     display: flex;
     flex-direction: row;
@@ -4862,6 +4863,7 @@ ingame-ui#SceneryX_Remote:not(.minimized) .ingameUiWrapper {
     flex: 0 0 auto;
     width: 44px;
     margin-right: 8px;
+    text-align: right;
     font-family: 'Consolas', monospace;
     font-size: 10px;
     font-weight: 800;

@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <title>SCENERY X</title>
     <link rel="stylesheet" href="/SCSS/common.css" />
-    <link rel="stylesheet" href="SceneryX_Remote.css?v=171" />
+    <link rel="stylesheet" href="SceneryX_Remote.css?v=174" />
     <script type="text/javascript" src="/JS/coherent.js"></script>
     <script type="text/javascript" src="/JS/common.js"></script>
     <script type="text/javascript" src="/JS/buttons.js"></script>
@@ -17,7 +17,7 @@
     <link rel="import" href="/templates/tabMenu/tabMenu.html" />
     <link rel="import" href="/templates/ingameUi/ingameUi.html" />
     <link rel="import" href="/templates/ingameUiHeader/ingameUiHeader.html" />
-    <script type="text/javascript" src="SceneryX_Remote.js?v=171"></script>
+    <script type="text/javascript" src="SceneryX_Remote.js?v=174"></script>
 </head>
 <body class="border-box">
     <ingamepanel-sceneryx>
@@ -99,6 +99,7 @@
                                 </div>
                                 <div class="alh-hdr-right alh-toolbar-actions">
                                     <button type="button" id="dispatch-vr-sync-sim-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSyncDispatchSimClock && window.onSyncDispatchSimClock(event)">SYNC TO SIM</button>
+                                    <button type="button" id="dispatch-vr-set-sim-clock-btn" class="dispatch-vr-sync-btn hidden" onclick="window.onSetDispatchSimClock && window.onSetDispatchSimClock(event)">SET MSFS CLOCK</button>
                                     <button type="button" id="dispatch-vr-ready-now-btn" class="dispatch-vr-ready-btn hidden" onclick="window.onDispatchReadyNowClick && window.onDispatchReadyNowClick(event)">READY NOW</button>
                                     <button type="button" id="dispatch-vr-pause-btn" class="dispatch-vr-pause-btn hidden" onclick="window.onDispatchPauseOrResumeClick && window.onDispatchPauseOrResumeClick(event)">PAUSE</button>
                                     <button type="button" id="dispatch-vr-back-active-btn" class="dispatch-vr-back-btn hidden" onclick="window.onBackToActiveLegClick && window.onBackToActiveLegClick(event)">BACK TO ACTIVE LEG</button>

@@ -49614,6 +49614,9 @@ async function refreshDispatchLiveClockStateJS(rerender = true, fromPeriodicTick
                             rLg.original_scheduled_std_hhmm = origDepHhmm;
                             rLg.original_scheduled_sta_hhmm = origArrHhmm;
                             if (blg.simbrief_std_hhmm) rLg.simbrief_std_hhmm = String(blg.simbrief_std_hhmm);
+                            else delete rLg.simbrief_std_hhmm;
+                            if (blg.ofp_std_stale_hhmm) rLg.ofp_std_stale_hhmm = String(blg.ofp_std_stale_hhmm);
+                            else delete rLg.ofp_std_stale_hhmm;
                         }
                         let solar = null;
                         if (rLg.arr_lat !== undefined && rLg.arr_lon !== undefined && Number.isFinite(parseFloat(rLg.arr_lat)) && Number.isFinite(parseFloat(rLg.arr_lon))) {
@@ -53617,7 +53620,9 @@ function renderDispatchState3TimePopover() {
     const popLeg0Srv = (liveClock && Array.isArray(liveClock.legs) && liveClock.legs[0]) ? liveClock.legs[0] : null;
     const popLeg0Oooi = (popLeg0Srv && popLeg0Srv.oooi) ? popLeg0Srv.oooi : null;
     const popLeg0Ofp = (rot && rot._ofpBriefingByLeg && rot._ofpBriefingByLeg['0']) ? rot._ofpBriefingByLeg['0'] : null;
-    const popLeg0OfpStd = (popLeg0Ofp && popLeg0Ofp.sched_out_utc) ? String(popLeg0Ofp.sched_out_utc).trim().replace(/Z$/i, '') : '';
+    // An OFP planned for another departure time (the pilot changed the clock since) no longer sets the STD.
+    const popLeg0OfpStale = String((popLeg0Srv && popLeg0Srv.ofp_std_stale_hhmm) || '').trim();
+    const popLeg0OfpStd = (!popLeg0OfpStale && popLeg0Ofp && popLeg0Ofp.sched_out_utc) ? String(popLeg0Ofp.sched_out_utc).trim().replace(/Z$/i, '') : '';
     const popSchedStd0 = popLeg0OfpStd || (popLeg0Srv && (popLeg0Srv.simbrief_std_hhmm || popLeg0Srv.original_scheduled_std_hhmm)) || (schedule[0] && (schedule[0].origDepHhmm || schedule[0].depHhmm)) || depTime.hhmm;
     const popActualOut0 = (popLeg0Oooi && popLeg0Oooi.out_hhmm) ? String(popLeg0Oooi.out_hhmm).trim() : '';
 
@@ -53651,9 +53656,14 @@ function renderDispatchState3TimePopover() {
                <div class="text-[11px] font-sans font-bold text-[#F59E0B] leading-snug">${escapeHtml(mismatch.message || 'Sim clock differs from scheduled clock')}</div>
                <div class="flex items-center gap-1.5">
                    ${mismatch.can_sync_to_sim ? `<button type="button" onclick="syncDispatchRotationToSimClockUI(event)" title="Re-anchor rotation schedule to current MSFS SimConnect Zulu clock (+30m)" class="sx-btn-flat sx-btn-flat-primary flex-1 h-7 px-2 text-[10px] font-mono font-extrabold uppercase">SYNC TO SIM CLOCK</button>` : ''}
-                   ${mismatch.can_set_sim_clock ? `<button type="button" onclick="setSimClockToCustomStdUI(event)" title="Set MSFS SimConnect Zulu clock to match Custom STD pre-departure window" class="sx-btn-flat flex-1 h-7 px-2 text-[10px] font-mono font-bold uppercase">SET SIM CLOCK</button>` : ''}
+                   ${mismatch.can_set_sim_clock ? (depTime.mode === 'REAL'
+                       ? `<button type="button" onclick="setSimClockToCustomStdUI(event)" title="Set the MSFS clock to the real UTC so the sim and the schedule agree" class="sx-btn-flat flex-1 h-7 px-2 text-[10px] font-mono font-bold uppercase">SET MSFS TO REAL UTC</button>`
+                       : `<button type="button" onclick="setSimClockToCustomStdUI(event)" title="Set MSFS SimConnect Zulu clock to match Custom STD pre-departure window" class="sx-btn-flat flex-1 h-7 px-2 text-[10px] font-mono font-bold uppercase">SET SIM CLOCK</button>`) : ''}
                </div>
            </div>`
+        : '';
+    const staleOfpHtml = popLeg0OfpStale
+        ? `<div id="dispatch-ofp-stale-note" class="p-2 rounded-[4px] bg-[#131C2B] border border-[#263449] text-[11px] font-sans font-bold text-[#F59E0B] leading-snug">SimBrief OFP planned for ${escapeHtml(popLeg0OfpStale)}Z. Send the leg to SimBrief again to match ${escapeHtml(popSchedStd0)}Z.</div>`
         : '';
 
     const staggerNote = focusedIdx > 0
@@ -53674,6 +53684,7 @@ function renderDispatchState3TimePopover() {
         </div>
         ${customInputRow}
         ${mismatchHtml}
+        ${staleOfpHtml}
         ${staggerNote}
     `;
 }
@@ -61420,7 +61431,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
     const srvLegForTime = liveLegsForTime[focusedIdx] || null;
     const srvOooiForTime = (srvLegForTime && srvLegForTime.oooi) ? srvLegForTime.oooi : null;
     const focusedOfpForTime = (rot && rot._ofpBriefingByLeg && rot._ofpBriefingByLeg[String(focusedIdx)]) ? rot._ofpBriefingByLeg[String(focusedIdx)] : null;
-    const ofpSchedOutClean = (focusedOfpForTime && focusedOfpForTime.sched_out_utc)
+    const ofpSchedOutClean = (focusedOfpForTime && focusedOfpForTime.sched_out_utc && !(srvLegForTime && srvLegForTime.ofp_std_stale_hhmm))
         ? String(focusedOfpForTime.sched_out_utc).trim().toUpperCase().replace(/Z$/, '').slice(0, 5)
         : '';
     const _parseHhmmMinLocal = (s) => {
@@ -61631,7 +61642,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
         const isActiveFocus = (focusedIdx === activeFltIdxForArr);
         if (actualOutHhmm) {
             estDepHhmm = actualOutHhmm;
-            estDepLbl = 'OUT';
+            estDepLbl = 'ACT';
             estDepDelta = _circMinDiffLocal(_parseHhmmMinLocal(actualOutHhmm), schedDepMinVal);
         } else if (isActiveFocus && livePunctRaw && !['TAXI_OUT', 'AIRBORNE', 'TAXI_IN', 'COMPLETED'].includes(livePhaseNow)) {
             const eDep = String(livePunctRaw.est_time_hhmm || livePunctRaw.projected_eobt_hhmm || '').trim();
@@ -61642,7 +61653,7 @@ function renderDispatchBoardingTray(renderOpts = null) {
         }
         if (actualInHhmm) {
             estArrHhmm = actualInHhmm;
-            estArrLbl = 'IN';
+            estArrLbl = 'ACT';
             const srvInD = (srvLegForTime && srvLegForTime.punctuality && Number.isFinite(Number(srvLegForTime.punctuality.delta_min)))
                 ? Number(srvLegForTime.punctuality.delta_min)
                 : null;
@@ -61662,7 +61673,8 @@ function renderDispatchBoardingTray(renderOpts = null) {
             }
         }
     }
-    const _gridLbl = (t) => `<span class="w-[44px] mr-2 shrink-0 text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">${t}</span>`;
+    // Labels right-aligned in their 44px slot: SCHED, EST and ACT all end next to their time.
+    const _gridLbl = (t) => `<span class="w-[44px] mr-2 shrink-0 text-right text-[10px] font-mono font-bold uppercase tracking-wider text-[#94A3B8]">${t}</span>`;
     const _gridDelta = (d, right) => `<span class="w-[56px] shrink-0 ${right ? 'pr-2 text-right' : 'pl-2 text-left'} text-[12px] font-mono font-black tabular-nums ${_dCls(d)}">${escapeHtml(_dTxt(d))}</span>`;
     const _estRowHtml = (lbl, hhmm, delta, icao, lon, right, rowId) => {
         if (!hhmm) return '';

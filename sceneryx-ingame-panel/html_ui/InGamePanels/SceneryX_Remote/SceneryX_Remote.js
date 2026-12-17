@@ -1083,6 +1083,52 @@ if (typeof checkAutoload === "function") {
         } catch (e) {}
     }
 
+    // =========================================================
+    // TEXT SIZE: fixed per display. In VR the whole panel is drawn at 150% by
+    // SceneryX_Remote.size150.css (made by tools/build_panel_text_sizes.py); 2D stays at 100%.
+    // =========================================================
+    const SCX_TEXT_SIZES = [100, 150];
+    const SCX_TEXT_SIZE_BY_MODE = { vr: 150, desk: 100 };
+    let scxTextSize = 100;
+    let scxTextSizeMode = "";
+
+    function textSizeModeKey() {
+        return currentIsVr ? "vr" : "desk";
+    }
+
+    function applyTextSize(size, opts) {
+        opts = opts || {};
+        let s = SCX_TEXT_SIZES.indexOf(size) !== -1 ? size : 100;
+        let changed = (s !== scxTextSize);
+        scxTextSize = s;
+        let link = document.getElementById("scx-text-size-css");
+        if (s === 100) {
+            if (link && link.parentNode) link.parentNode.removeChild(link);
+        } else {
+            if (!link) {
+                link = document.createElement("link");
+                link.id = "scx-text-size-css";
+                link.rel = "stylesheet";
+                document.head.appendChild(link);
+            }
+            let href = "SceneryX_Remote.size" + s + ".css";
+            if (link.getAttribute("href") !== href) link.setAttribute("href", href);
+        }
+        if (changed && !opts.skipFit) {
+            setTimeout(function () {
+                try { scheduleMsfsHeightFit("text-size"); } catch (e) {}
+                try { notifyHeight(true); } catch (e) {}
+            }, 80);
+        }
+    }
+
+    function syncTextSizeWithMode() {
+        let modeKey = textSizeModeKey();
+        if (modeKey === scxTextSizeMode) return;
+        scxTextSizeMode = modeKey;
+        applyTextSize(SCX_TEXT_SIZE_BY_MODE[modeKey]);
+    }
+
     function updateEfbTabStatusDots(opts) {
         if (opts && opts.flightActive !== undefined) {
             lastFlightDotActive = !!opts.flightActive;
@@ -1630,6 +1676,7 @@ if (typeof checkAutoload === "function") {
 
         let prevIsVr = currentIsVr;
         currentIsVr = !!data.is_vr;
+        syncTextSizeWithMode();
         let modeSwitched = (prevIsVr !== currentIsVr);
         let gfxChangedFromBackend = false;
 
@@ -2268,6 +2315,36 @@ if (typeof checkAutoload === "function") {
         xhr.send("{}");
     };
 
+    // Sets the MSFS clock before the first departure: to the real UTC in REAL mode,
+    // to the boarding window of the custom STD in CUSTOM mode.
+    let isSetSimClockInFlight = false;
+    window.onSetDispatchSimClock = function (e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        if (isSetSimClockInFlight) return;
+        isSetSimClockInFlight = true;
+        let btn = document.getElementById("dispatch-vr-set-sim-clock-btn");
+        let idleTxt = btn ? btn.textContent : "SET MSFS CLOCK";
+        if (btn) btn.textContent = "SETTING...";
+        let done = function () {
+            isSetSimClockInFlight = false;
+            if (btn) btn.textContent = idleTxt;
+        };
+        let xhr = new XMLHttpRequest();
+        xhr.open("POST", getApiBase() + "/dispatch/set_sim_clock?_=" + Date.now(), true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.timeout = 4000;
+        xhr.onload = function () {
+            done();
+            pollTelemetry();
+        };
+        xhr.onerror = done;
+        xhr.ontimeout = done;
+        xhr.send("{}");
+    };
+
     let isReadyNowInFlight = false;
     window.onDispatchReadyNowClick = function (e) {
         if (e) {
@@ -2670,10 +2747,10 @@ if (typeof checkAutoload === "function") {
                     ? ((isFinalLeg ? "ROTATION COMPLETE - IN " : "ARRIVED - IN ") + inStr + "Z")
                     : (isFinalLeg ? "ROTATION COMPLETE" : "ARRIVED");
             }
-            estLabel = "IN";
+            estLabel = "ACT";
             estHhmm = inStr;
             schedHhmm = schedStaHhmm;
-            estLine = inStr ? ("IN " + inStr + "Z") : "ARRIVED";
+            estLine = inStr ? ("ACT " + inStr + "Z") : "ARRIVED";
             if (typeof lp.delta_min === "number" && lp.status && lp.status !== "PENDING") {
                 deltaMin = lp.delta_min;
             }
@@ -2731,7 +2808,7 @@ if (typeof checkAutoload === "function") {
             estHhmm = lp.est_gate_hhmm || lp.eta_hhmm || schedStaHhmm || "";
             if (!heroText) heroText = "TAXI OUT";
             estLabel = "EST GATE";
-            estLine = estHhmm ? ("EST GATE " + estHhmm + "Z") : (oooi.out_hhmm ? ("OUT " + oooi.out_hhmm + "Z") : "");
+            estLine = estHhmm ? ("EST GATE " + estHhmm + "Z") : (oooi.out_hhmm ? ("ACT " + oooi.out_hhmm + "Z") : "");
             if (typeof lp.delta_min === "number" && lp.status && lp.status !== "PENDING") {
                 deltaMin = lp.delta_min;
             }
@@ -3617,6 +3694,19 @@ if (typeof checkAutoload === "function") {
                 syncBtnEl.className = "dispatch-vr-sync-btn hidden";
             }
         }
+        let setClockBtnEl = document.getElementById("dispatch-vr-set-sim-clock-btn");
+        if (setClockBtnEl) {
+            if (isViewingActiveLeg && canSyncToSim && mismatchObj.can_set_sim_clock) {
+                let isRealMode = String(rot.time_mode || "REAL").toUpperCase() === "REAL";
+                setClockBtnEl.className = "dispatch-vr-sync-btn";
+                if (!isSetSimClockInFlight) setClockBtnEl.textContent = isRealMode ? "MSFS TO REAL UTC" : "SET MSFS CLOCK";
+                setClockBtnEl.setAttribute("data-scx-tip", isRealMode
+                    ? "Set the MSFS clock to the real UTC so the sim and the schedule agree"
+                    : "Set the MSFS clock to the boarding window of the custom STD");
+            } else {
+                setClockBtnEl.className = "dispatch-vr-sync-btn hidden";
+            }
+        }
 
         let canReadyNow = isViewingActiveLeg && (rot.can_ready_now !== false) && !rot.sim_clock_pending && !isOnBreakNow;
         let readyBtnEl = document.getElementById("dispatch-vr-ready-now-btn");
@@ -3749,7 +3839,7 @@ if (typeof checkAutoload === "function") {
         let arrTimeEl = document.getElementById("active-leg-arr-time");
         if (arrTimeEl) arrTimeEl.textContent = sanitizeCoherentText(arrTimeStr);
 
-        // Estimated / actual row under each airport (active leg: EST or OUT/IN live, completed leg: actual OUT/IN, future leg: none)
+        // Estimated / actual row under each airport (active leg: EST or ACT live, completed leg: ACT, future leg: none)
         let estDepHhmm = "";
         let estArrHhmm = "";
         let estDepLbl = "EST";
@@ -3757,13 +3847,13 @@ if (typeof checkAutoload === "function") {
         if (isViewingCompletedLeg) {
             estDepHhmm = String(focusOooi.out_hhmm || focusOooi.actual_out_zulu || "").trim();
             estArrHhmm = String(focusOooi.in_hhmm || focusOooi.actual_in_zulu || "").trim();
-            estDepLbl = "OUT";
-            estArrLbl = "IN";
+            estDepLbl = "ACT";
+            estArrLbl = "ACT";
         } else if (isViewingActiveLeg && !rot.sim_clock_pending) {
             estDepHhmm = String(hero.estDepOut || "");
             estArrHhmm = String(hero.estArrOut || "");
-            estDepLbl = hero.estDepIsActual ? "OUT" : "EST";
-            estArrLbl = hero.estArrIsActual ? "IN" : "EST";
+            estDepLbl = hero.estDepIsActual ? "ACT" : "EST";
+            estArrLbl = hero.estArrIsActual ? "ACT" : "EST";
         }
         setRouteEstRow("dep", estDepLbl, estDepHhmm, focusStd, zuluLocalOffsetJs(depTimeStr));
         setRouteEstRow("arr", estArrLbl, estArrHhmm, focusSta, zuluLocalOffsetJs(arrTimeStr));
@@ -4241,6 +4331,9 @@ if (typeof checkAutoload === "function") {
                 if (timesEl) {
                     let eteTxt = String(selectedOfp.ete_str || "--");
                     let outTxt = String(selectedOfp.sched_out_utc || "");
+                    // OFP planned for another departure time (the pilot changed the clock since): say so.
+                    let shownLeg = (Array.isArray(rot.legs) && rot.legs[targetIdx]) ? rot.legs[targetIdx] : null;
+                    if (outTxt && shownLeg && shownLeg.ofp_std_stale_hhmm) outTxt += " (OLD STD, SEND LEG AGAIN)";
                     timesEl.textContent = outTxt ? ("ETE " + eteTxt + " | " + outTxt) : ("ETE " + eteTxt);
                 }
 
@@ -5541,6 +5634,7 @@ if (typeof checkAutoload === "function") {
             }
         });
 
+        syncTextSizeWithMode();
         loadActiveEfbTabFromStorage();
         setActiveEfbTab(activeEfbTab, { skipPersist: true, skipNotify: true, skipFit: true });
         applyPanelLanguage();
