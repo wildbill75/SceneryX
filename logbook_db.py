@@ -443,6 +443,11 @@ _MIGRATION_FLIGHTS_COLUMNS: Tuple[Tuple[str, str], ...] = (
     ("weather_tags", "TEXT"),
     ("foqa_flags_json", "TEXT"),
     ("foqa_details_json", "TEXT"),
+    # Resume (SceneryX closed or MSFS restarted during the leg)
+    ("resumed", "INTEGER NOT NULL DEFAULT 0"),
+    ("resume_gap_sec", "INTEGER"),
+    ("landing_unobserved", "INTEGER NOT NULL DEFAULT 0"),
+    ("leaderboard_excluded", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 _INITIALIZED_PATHS: set = set()
@@ -715,6 +720,33 @@ def record_dispatched_flight(
         "diverted": bool(diverted),
         "punctuality_status": punct_status,
     }
+
+
+def mark_flight_resumed(
+    flight_id: int,
+    gap_sec: int = 0,
+    landing_unobserved: bool = False,
+    db_path: Optional[str] = None,
+) -> bool:
+    """Flags a leg that was picked up again after SceneryX was closed or MSFS restarted.
+
+    A leg whose landing nobody watched (no touchdown rate) is kept out of the online ranking
+    (``leaderboard_excluded``); it stays in the local logbook and counts locally.
+    """
+    with _LOGBOOK_LOCK:
+        conn = _connect(db_path)
+        try:
+            cur = conn.execute(
+                "UPDATE flights SET resumed = 1, resume_gap_sec = ?, landing_unobserved = ?, leaderboard_excluded = ? WHERE id = ?",
+                (max(0, int(gap_sec or 0)), 1 if landing_unobserved else 0, 1 if landing_unobserved else 0, int(flight_id)),
+            )
+            conn.commit()
+            changed = cur.rowcount > 0
+        finally:
+            conn.close()
+    if changed:
+        invalidate_analytics_caches()
+    return changed
 
 
 def list_flights(

@@ -50836,6 +50836,112 @@ if (!window._dispatchLiveClockPoller) {
     }, 5000);
 }
 
+// ============================================================================
+// FLIGHT RESUME: banner shown when SceneryX picked a leg in progress up again
+// (SceneryX was restarted while MSFS kept flying). The backend does the work; this only tells the pilot
+// and lets them abandon the leg (nothing is written to the logbook in that case).
+// ============================================================================
+function _scxFlightResumeIsFr() {
+    const lang = String(
+        (typeof currentSettings !== 'undefined' && currentSettings && currentSettings.language) ||
+        (typeof currentLang !== 'undefined' && currentLang) || 'en'
+    ).trim().toLowerCase();
+    return lang.startsWith('fr');
+}
+
+function _scxCloseFlightResumeBanner() {
+    const el = document.getElementById('scx-flight-resume-banner');
+    if (el) el.remove();
+}
+
+function _scxShowFlightResumeBanner(notice) {
+    _scxCloseFlightResumeBanner();
+    const fr = _scxFlightResumeIsFr();
+    const route = `${notice.dep_icao || '?'} \u2192 ${notice.arr_icao || '?'}`;
+    const gapMin = Math.max(0, Math.round(Number(notice.gap_sec || 0) / 60));
+    let msg = fr
+        ? `Vol repris : ${route}. Suivi interrompu pendant ${gapMin} min.`
+        : `Flight resumed: ${route}. Tracking was interrupted for ${gapMin} min.`;
+    if (notice.landing_unobserved) {
+        msg += fr
+            ? ' L\u2019atterrissage a eu lieu pendant l\u2019interruption : le vol sera enregistr\u00e9 sans note d\u2019atterrissage et hors classement en ligne.'
+            : ' The landing happened during the interruption: the flight will be logged without a landing grade and kept off the online ranking.';
+    }
+    const labelAbandon = fr ? 'Abandonner' : 'Abandon';
+    const labelConfirm = fr ? 'Confirmer l\u2019abandon' : 'Confirm abandon';
+    const labelOk = 'OK';
+    const wrap = document.createElement('div');
+    wrap.id = 'scx-flight-resume-banner';
+    wrap.className = 'fixed bottom-28 left-1/2 -translate-x-1/2 z-[99998] max-w-[92vw] px-4 py-3 rounded-lg border border-slate-700/60 bg-slate-900 text-slate-200 shadow-2xl flex items-center gap-3 text-xs select-none';
+    const text = document.createElement('span');
+    text.className = 'leading-relaxed';
+    text.textContent = msg;
+    const btnAbandon = document.createElement('button');
+    btnAbandon.type = 'button';
+    btnAbandon.className = 'px-3 py-1.5 rounded-md border border-slate-700/60 bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors whitespace-nowrap';
+    btnAbandon.textContent = labelAbandon;
+    let armed = false;
+    btnAbandon.addEventListener('click', async () => {
+        if (!armed) {
+            armed = true;
+            btnAbandon.textContent = labelConfirm;
+            return;
+        }
+        try {
+            if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.abandon_flight_resume === 'function') {
+                await window.pywebview.api.abandon_flight_resume();
+            }
+            await refreshDispatchLiveClockStateJS(true);
+        } catch (e) {
+            console.warn('[FlightResume] Abandon error:', e);
+        }
+        _scxCloseFlightResumeBanner();
+    });
+    const btnOk = document.createElement('button');
+    btnOk.type = 'button';
+    btnOk.className = 'px-3 py-1.5 rounded-md border border-slate-700/60 bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors';
+    btnOk.textContent = labelOk;
+    btnOk.addEventListener('click', async () => {
+        try {
+            if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.dismiss_flight_resume_notice === 'function') {
+                await window.pywebview.api.dismiss_flight_resume_notice();
+            }
+        } catch (e) {
+            console.warn('[FlightResume] Dismiss error:', e);
+        }
+        _scxCloseFlightResumeBanner();
+    });
+    wrap.appendChild(text);
+    wrap.appendChild(btnAbandon);
+    wrap.appendChild(btnOk);
+    document.body.appendChild(wrap);
+}
+
+async function pollFlightResumeStateJS() {
+    if (!window.pywebview || !window.pywebview.api || typeof window.pywebview.api.get_flight_resume_state !== 'function') return;
+    try {
+        const raw = await window.pywebview.api.get_flight_resume_state();
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const notice = res && res.notice;
+        if (!notice || notice.id === window._scxLastFlightResumeNoticeId) return;
+        window._scxLastFlightResumeNoticeId = notice.id;
+        if (res.rotation && Array.isArray(res.rotation.legs) && res.rotation.legs.length > 0) {
+            await _hydrateDesktopRotationFromBackendSnap(
+                res.rotation,
+                (res.desktop_rotation_blob && typeof res.desktop_rotation_blob === 'object') ? res.desktop_rotation_blob : null
+            );
+        }
+        _scxShowFlightResumeBanner(notice);
+    } catch (e) {
+        console.warn('[FlightResume] State poll notice:', e);
+    }
+}
+window.pollFlightResumeStateJS = pollFlightResumeStateJS;
+
+if (!window._flightResumePoller) {
+    window._flightResumePoller = setInterval(pollFlightResumeStateJS, 4000);
+}
+
 async function setDispatchDepartureTimeMode(mode) {
     const norm = ['REAL', 'SIM', 'CUSTOM'].includes(mode) ? mode : 'REAL';
     const st = window.dispatchDepartureTimeState;
