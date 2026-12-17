@@ -10309,6 +10309,40 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "restorable": False, "message": str(e)}, ensure_ascii=False)
 
+    def get_flight_resume_state(self):
+        """Flight resume: whether SceneryX picked a leg in progress up again (SceneryX restarted / MSFS restarted)."""
+        if IS_LITE:
+            return json.dumps({"status": "locked", "is_lite": True, "notice": None, "pending": None}, ensure_ascii=False)
+        try:
+            import flight_remote_server
+            import flight_resume
+            res = {"status": "ok", **flight_resume.get_status()}
+            if res.get("notice"):
+                res["rotation"] = flight_remote_server.get_dispatch_rotation_telemetry_snapshot()
+                with flight_remote_server._DISPATCH_ROTATION_LOCK:
+                    blob = flight_remote_server._DISPATCH_ROTATION_STATE.get("desktop_rotation_blob")
+                    res["desktop_rotation_blob"] = dict(blob) if isinstance(blob, dict) else None
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "notice": None, "pending": None, "message": str(e)}, ensure_ascii=False)
+
+    def dismiss_flight_resume_notice(self):
+        """The pilot read the 'flight resumed' banner."""
+        try:
+            import flight_resume
+            flight_resume.dismiss_notice()
+            return json.dumps({"status": "ok"}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def abandon_flight_resume(self):
+        """The pilot does not want the resumed leg: forget it (nothing is written to the logbook)."""
+        try:
+            import flight_resume
+            return json.dumps(flight_resume.abandon(), ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     def dispatch_pause_rotation(self, mode="timer_only"):
         """Unified PAUSE ROTATION controller: Ground ('timer_only' | 'full_sim' | 'save_end_duty') or Airborne ('full_sim')."""
         try:

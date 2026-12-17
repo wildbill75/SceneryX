@@ -298,6 +298,18 @@ def compute_local_pilot_profile(
     completed_rotations = max(0, int(kpis.get("complete_rotations") or 0))
     career_points = max(0, int(round(float(career.get("total_points") or 0))))
 
+    # Resumed legs whose landing nobody watched stay in the local logbook but are not sent to the ranking.
+    excluded = [fl for fl in flights if isinstance(fl, dict) and fl.get("leaderboard_excluded")]
+    excluded_rot_ids = {str(fl.get("rotation_id") or "").strip() for fl in excluded}
+    excluded_rot_ids.discard("")
+    if excluded:
+        total_flights = max(0, total_flights - len(excluded))
+        for fl in excluded:
+            fid = int(fl.get("id") or 0)
+            fp_rec = flight_pts_map.get(fid) if fid in flight_pts_map else None
+            pts = fp_rec.get("flight_points") if isinstance(fp_rec, dict) else fl.get("flight_points")
+            career_points = max(0, career_points - int(round(float(pts or 0))))
+
     avg_foqa = career.get("avg_foqa_pct")
     if avg_foqa is None:
         avg_foqa = kpis.get("avg_leg_score")
@@ -348,6 +360,8 @@ def compute_local_pilot_profile(
     best_rot_pts = 0
     best_rot_route: Optional[str] = None
     for rid, fl_list in flights_by_rot.items():
+        if rid in excluded_rot_ids:
+            continue
         rmeta = rotations.get(rid) or {}
         planned = max(len(fl_list), int(rmeta.get("planned_legs") or (fl_list[0].get("planned_legs") if fl_list else 1) or 1))
         if planned <= 1 and len(fl_list) <= 1:

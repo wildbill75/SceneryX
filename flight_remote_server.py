@@ -2357,6 +2357,12 @@ def cleanup_active_rotation_on_exit(path_override: Optional[str] = None) -> Dict
       - If 0 completed legs OR all legs completed OR no rotation: DELETE active_rotation.json.
       - If 1 <= completed_legs < total_legs: persist atomically with on_break=True so next launch resumes cleanly in ON HOLD.
     """
+    try:
+        # A leg in progress is kept for "resume": checkpoint it BEFORE the unfinished OOOI is wiped below.
+        import flight_resume
+        flight_resume.write_now()
+    except Exception as _fr_err:
+        sx_log.swallowed("flight_remote_server.cleanup_active_rotation_on_exit.flight_resume", _fr_err)
     with _DISPATCH_ROTATION_LOCK:
         legs = _DISPATCH_ROTATION_STATE.get("legs") or []
         if not _DISPATCH_ROTATION_STATE.get("has_rotation") or not legs:
@@ -4026,7 +4032,8 @@ def _validate_real_flight_for_logbook(
     if air_sec < min_air_sec:
         return False, f"airborne_too_short({air_sec:.0f}s<{min_air_sec:.0f}s)", 0.0
 
-    if require_touchdown_fpm:
+    # A resumed leg that landed while SceneryX was not watching has no touchdown rate: accepted, flagged, and kept off the ranking.
+    if require_touchdown_fpm and not oooi.get("landing_unobserved"):
         valid_td_fpm = _extract_valid_negative_td_fpm(oooi, foqa_telem)
         if valid_td_fpm is None:
             return False, "missing_valid_touchdown_fpm", 0.0
@@ -4247,6 +4254,15 @@ def _finalize_completed_leg_to_logbook_unlocked(
     except Exception as e:
         print(f"[FOQA] Scoring evaluation notice: {e}")
 
+    if isinstance(foqa_result, dict) and oooi.get("resumed"):
+        # Resumed leg (SceneryX was closed or MSFS restarted in flight): say so in the debrief too
+        foqa_result["resumed"] = True
+        foqa_result["resume_gap_sec"] = int(float(oooi.get("resume_gap_sec") or 0.0))
+        foqa_result["landing_unobserved"] = bool(oooi.get("landing_unobserved"))
+        state.setdefault("foqa_result_by_leg", {})[str(leg_idx)] = dict(foqa_result)
+        lg["foqa_result"] = dict(foqa_result)
+        state["last_completed_foqa_result"] = dict(foqa_result)
+
     rot_complete_flag = bool(duty_summary and duty_summary.get("duty_status") == "COMPLETE")
 
     # Mini-Batch 16D: Automatic Gate IN Benchmark Snapshot & Multi-Leg Buffer Rollover!
@@ -4334,6 +4350,16 @@ def _finalize_completed_leg_to_logbook_unlocked(
     }
     res = logbook_db.record_dispatched_flight(entry, db_path=db_path, sync_visits=sync_visits)
     oooi["logbook_recorded"] = True
+    if oooi.get("resumed") and res.get("id"):
+        try:
+            logbook_db.mark_flight_resumed(
+                int(res["id"]),
+                gap_sec=int(float(oooi.get("resume_gap_sec") or 0.0)),
+                landing_unobserved=bool(oooi.get("landing_unobserved")),
+                db_path=db_path,
+            )
+        except Exception as _rs_err:
+            sx_log.swallowed("flight_remote_server._finalize_completed_leg_to_logbook.mark_resumed", _rs_err)
 
     # Batch 15B-1: Award & persist verified Post-Flight Points (+ multi-leg completion bonus if complete)
     points_result = None
@@ -7527,6 +7553,11 @@ def discard_active_rotation(path_override: Optional[str] = None, db_path: Option
         _delete_saved_rotation_hold_file(state=_DISPATCH_ROTATION_STATE)
         delete_last_dispatch_selection()
         _reset_rotation_state_unlocked()
+    try:
+        import flight_resume
+        flight_resume.discard()
+    except Exception as _fr_err:
+        sx_log.swallowed("flight_remote_server.discard_active_rotation.flight_resume", _fr_err)
     return {"status": "ok", "has_rotation": False}
 
 
@@ -8504,8 +8535,16 @@ def get_dispatch_rotation_telemetry_snapshot(
                 except Exception:
                     live_fuel_kg_snap = None
 
+        try:
+            import flight_resume
+            flight_resume_status = flight_resume.get_status()
+        except Exception as _fr_err:
+            sx_log.swallowed("flight_remote_server.snapshot.flight_resume", _fr_err)
+            flight_resume_status = {"notice": None, "pending": None}
+
         return {
             "has_rotation": True,
+            "flight_resume": flight_resume_status,
             "total_legs": total,
             "completed_legs_count": completed_legs_cnt,
             "focused_leg_index": int(_DISPATCH_ROTATION_STATE.get("focused_leg_index", 0)),
@@ -9123,6 +9162,11 @@ def _panel_telemetry_background_loop():
                 refresh_dispatch_rotation_live_clock()
             except Exception:
                 pass
+            try:
+                import flight_resume
+                flight_resume.tick()
+            except Exception as _fr_err:
+                sx_log.swallowed("flight_remote_server.poller.flight_resume", _fr_err)
             if tick_count % 10 == 0:
                 try:
                     import flight_memory_engine
