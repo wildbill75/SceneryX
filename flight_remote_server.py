@@ -8237,7 +8237,7 @@ class RemoteApiHandler(SimpleHTTPRequestHandler):
 
     def _body_length(self) -> int:
         """Content-Length bounded to MAX_REQUEST_BODY_BYTES (raises ValueError, handled by callers' try/except)."""
-        length = self._body_length()
+        length = int(self.headers.get("Content-Length") or 0)
         if length < 0 or length > MAX_REQUEST_BODY_BYTES:
             raise ValueError("Request body too large")
         return length
