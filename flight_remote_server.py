@@ -3273,6 +3273,14 @@ def _shift_schedule_forward_unlocked(
                 lg["scheduled_sta_min"] = arr_m
                 lg["effective_sta_hhmm"] = arr_hhmm
                 lg["scheduled_sta_hhmm"] = arr_hhmm
+    if not shift_std and not _is_leg_completed_unlocked(state, s_idx):
+        # Airborne pause: the clock ran while the aircraft did not fly. The in-flight ETA leaves it out
+        # of the time flown since takeoff (see _punctuality_live_estimates).
+        oooi_map = state.get("oooi_by_leg")
+        if isinstance(oooi_map, dict):
+            ent = oooi_map.get(str(s_idx))
+            if isinstance(ent, dict) and ent.get("off_min") is not None:
+                ent["air_paused_sec"] = float(ent.get("air_paused_sec") or 0.0) + delta_s
     state["schedule_revision"] = int(state.get("schedule_revision", 0) or 0) + 1
 
 
@@ -5950,6 +5958,8 @@ def _punctuality_estimate_active_leg(
             air_sec_m = float(cur_oooi.get("airborne_sec") or 0.0) / 60.0
             if off_m is not None:
                 diff_off = float(max(0, _circular_min_diff(eff_zulu_min, int(off_m))))
+                # minus the pauses during the flight, when the clock ran while the aircraft stood still
+                diff_off = max(0.0, diff_off - float(cur_oooi.get("air_paused_sec") or 0.0) / 60.0)
                 elapsed_airborne_min = air_sec_m if (air_sec_m > 0.0 and abs(air_sec_m - diff_off) <= 2.0) else diff_off
             elif air_sec_m > 0.0:
                 elapsed_airborne_min = air_sec_m
@@ -6507,14 +6517,32 @@ def _request_sim_clock_rewind(zulu_sec: float) -> bool:
     return True
 
 
+def _skip_paused_clock_run_unlocked(state: Dict[str, Any], ran_sec: float) -> None:
+    """The MSFS clock ran ran_sec during a pause and could not be set back: move the active leg's last
+    clock readings forward by that much, so the next tick does not count it as flying or taxi time."""
+    legs = state.get("legs") or []
+    oooi_map = state.get("oooi_by_leg")
+    if not legs or not isinstance(oooi_map, dict) or ran_sec <= 0.0:
+        return
+    act = max(0, min(len(legs) - 1, int(state.get("active_flight_leg_index", 0) or 0)))
+    ent = oooi_map.get(str(act))
+    if not isinstance(ent, dict):
+        return
+    if ent.get("last_zulu_sec") is not None:
+        ent["last_zulu_sec"] = (float(ent["last_zulu_sec"]) + ran_sec) % 86400.0
+    if ent.get("last_abs_time_sec") is not None:
+        ent["last_abs_time_sec"] = float(ent["last_abs_time_sec"]) + ran_sec
+
+
 def _rotation_freeze_clock_during_pause(state: Dict[str, Any], telem: Dict[str, Any]) -> Dict[str, Any]:
     """Returns the telemetry the rotation clock should use for this tick (see the block comment above)."""
     if not (state.get("has_rotation") and state.get("legs")):
         return telem
     if not telem.get("connected") or telem.get("zulu_time_sec") is None:
         return telem
-    if state.get("on_break"):
-        # SceneryX's own PAUSE button has its own clock handling
+    if state.get("on_break") and str(state.get("pause_mode") or "").strip().lower() != "full_sim":
+        # SceneryX's HOLD TIMER (MSFS keeps running): the schedule is moved at the resume instead.
+        # Its PAUSE that also pauses MSFS (full_sim) is handled here like a native MSFS pause.
         state.pop("native_pause_anchor", None)
         state.pop("native_pause_rewind", None)
         return telem
@@ -6555,6 +6583,7 @@ def _rotation_freeze_clock_during_pause(state: Dict[str, Any], telem: Dict[str, 
             return _frozen_clock_view(telem, held)
         if ran > 0.0:
             state["native_pause_carry_sec"] = float(state.get("native_pause_carry_sec") or 0.0) + ran
+            _skip_paused_clock_run_unlocked(state, ran)
         return telem
 
     rewind = state.get("native_pause_rewind")
@@ -6569,6 +6598,7 @@ def _rotation_freeze_clock_during_pause(state: Dict[str, Any], telem: Dict[str, 
         if elapsed > PAUSE_REWIND_CONFIRM_SEC:
             state.pop("native_pause_rewind", None)
             state["native_pause_carry_sec"] = float(state.get("native_pause_carry_sec") or 0.0) + float(rewind["ran_sec"])
+            _skip_paused_clock_run_unlocked(state, float(rewind["ran_sec"]))
             return telem
         return _frozen_clock_view(telem, rewind["anchor"], elapsed)
     return telem
@@ -7353,7 +7383,14 @@ def resume_dispatch_rotation(
             except Exception:
                 pass
 
-        if was_mode in ("timer_only", "full_sim") and paused_at is not None and not restored_disk:
+        clock_held = bool(was_mode == "full_sim" and _DISPATCH_ROTATION_STATE.get("native_pause_anchor"))
+        if clock_held and not restored_disk:
+            # MSFS reported the pause, so the rotation clock was held (_rotation_freeze_clock_during_pause):
+            # once MSFS runs again its clock is set back to the start of the pause, or the schedule moves by
+            # the time it ran if it cannot be set back. Nothing to shift here.
+            act_lg = legs[act_flt_idx]
+            resumed_hhmm = str(act_lg.get("effective_std_hhmm") or act_lg.get("scheduled_std_hhmm") or "")
+        elif was_mode in ("timer_only", "full_sim") and paused_at is not None and not restored_disk:
             shifted_sec = max(0.0, now_ep - float(paused_at))
             if shifted_sec >= 1.0:
                 _shift_schedule_forward_unlocked(
