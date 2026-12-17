@@ -8,9 +8,12 @@ on Gate IN / Callsign Save / manual SYNC, and graceful offline cache fallback.
 
 from __future__ import annotations
 
+import sx_log
 import json
 import os
+import hashlib
 import re
+import secrets
 import threading
 import urllib.error
 import urllib.parse
@@ -18,6 +21,8 @@ import urllib.request
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+import privacy_consent
 
 SUPABASE_REST_URL = "https://gfpubgzndmxrnkcifzji.supabase.co/rest/v1/leaderboard_pilots"
 SUPABASE_API_KEY = "sb_publishable_ftwzmjsPGXXJmxNoCKDKig_IJiyGUUZ"
@@ -135,7 +140,7 @@ def _sync_legacy_community_handle(callsign: str) -> None:
         pass
 
 
-def load_local_identity(profile_path: Optional[str] = None) -> Dict[str, Any]:
+def _load_identity_full(profile_path: Optional[str] = None) -> Dict[str, Any]:
     """
     Loads or initializes persistent local pilot identity (`pilot_id` UUIDv4 + `callsign`).
     Generates UUIDv4 strictly ONCE on first run and reuses it forever so each pilot owns
@@ -160,6 +165,13 @@ def load_local_identity(profile_path: Optional[str] = None) -> Dict[str, Any]:
             data["pilot_id"] = pid
             changed = True
 
+        tok = str(data.get("delete_token") or "").strip()
+        if not re.fullmatch(r"[0-9a-f]{64}", tok):
+            # Secret that proves this PC owns its leaderboard row (only its SHA-256 is ever sent).
+            tok = secrets.token_hex(32)
+            data["delete_token"] = tok
+            changed = True
+
         cs = sanitize_callsign(data.get("callsign") or "")
         if not cs and profile_path is None:
             legacy_cs = _read_legacy_community_handle()
@@ -180,11 +192,23 @@ def load_local_identity(profile_path: Optional[str] = None) -> Dict[str, Any]:
 
         return {
             "pilot_id": pid,
+            "delete_token": tok,
             "callsign": sanitize_callsign(data.get("callsign") or ""),
             "pilot_handle": sanitize_callsign(data.get("callsign") or ""),
             "last_sync_utc": str(data.get("last_sync_utc") or ""),
             "last_sync_status": str(data.get("last_sync_status") or "NEVER_SYNCED"),
         }
+
+
+def load_local_identity(profile_path: Optional[str] = None) -> Dict[str, Any]:
+    """Public view of the local identity (the delete token never leaves this module)."""
+    ident = _load_identity_full(profile_path=profile_path)
+    ident.pop("delete_token", None)
+    return ident
+
+
+def _delete_token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def get_or_create_pilot_id(profile_path: Optional[str] = None) -> str:
@@ -208,9 +232,10 @@ def save_local_callsign(
         }
 
     with _PROFILE_LOCK:
-        ident = load_local_identity(profile_path=path)
+        ident = _load_identity_full(profile_path=path)
         payload = {
             "pilot_id": ident["pilot_id"],
+            "delete_token": ident["delete_token"],
             "callsign": clean,
             "last_sync_utc": ident["last_sync_utc"],
             "last_sync_status": ident["last_sync_status"],
@@ -231,9 +256,10 @@ def save_local_callsign(
 def _update_sync_metadata(status_str: str, sync_utc: str = "", profile_path: Optional[str] = None) -> None:
     path = get_leaderboard_profile_path(profile_path)
     with _PROFILE_LOCK:
-        ident = load_local_identity(profile_path=path)
+        ident = _load_identity_full(profile_path=path)
         payload = {
             "pilot_id": ident["pilot_id"],
+            "delete_token": ident["delete_token"],
             "callsign": ident["callsign"],
             "last_sync_utc": sync_utc or ident["last_sync_utc"],
             "last_sync_status": str(status_str or "SYNCED"),
@@ -525,16 +551,41 @@ def sync_leaderboard_profile(
     and refreshes the local standings cache. Strict 5s timeout — never raises on offline networks.
     """
     local_prof = compute_local_pilot_profile(db_path=db_path, profile_path=profile_path)
+    if not privacy_consent.leaderboard_allowed():
+        # GDPR: nothing is sent unless the pilot opted in to the global leaderboard.
+        return {
+            "status": "disabled",
+            "synced": False,
+            "error": "Leaderboard sharing is off (Settings > Privacy).",
+            "profile": local_prof,
+        }
     upsert_url = f"{SUPABASE_REST_URL}?on_conflict=pilot_id"
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # Ownership proof for the "Delete My Leaderboard Data" button: only the SHA-256 of the local
+    # secret is stored server-side; a database trigger keeps the first value (see docs/supabase_leaderboard_delete.sql).
+    full_ident = _load_identity_full(profile_path=profile_path)
+    payload = dict(local_prof)
+    payload["delete_token_hash"] = _delete_token_hash(full_ident["delete_token"])
     try:
-        status, resp_data = _supabase_http_json(
-            "POST",
-            upsert_url,
-            payload=local_prof,
-            extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
-            timeout=timeout,
-        )
+        try:
+            status, resp_data = _supabase_http_json(
+                "POST",
+                upsert_url,
+                payload=payload,
+                extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+                timeout=timeout,
+            )
+        except urllib.error.HTTPError as he:
+            if he.code != 400:
+                raise
+            # Database not migrated yet (no delete_token_hash column): sync as before.
+            status, resp_data = _supabase_http_json(
+                "POST",
+                upsert_url,
+                payload=local_prof,
+                extra_headers={"Prefer": "resolution=merge-duplicates,return=representation"},
+                timeout=timeout,
+            )
         if status in (200, 201, 204):
             _update_sync_metadata("SYNCED", sync_utc=now_iso, profile_path=profile_path)
             # Refresh cached default career_points standings best-effort
@@ -576,8 +627,10 @@ def sync_leaderboard_profile_async(
     cache_path: Optional[str] = None,
     force: bool = False,
 ) -> bool:
-    """Fires a non-blocking daemon thread to upsert the pilot's profile to Supabase."""
+    """Fires a non-blocking daemon thread to upsert the pilot's profile to Supabase (only if opted in)."""
     global _SYNC_INFLIGHT
+    if not privacy_consent.leaderboard_allowed():
+        return False
     with _SYNC_INFLIGHT_LOCK:
         if _SYNC_INFLIGHT and not force:
             return False
@@ -642,6 +695,20 @@ def reset_pilot_logbook(
     target_profile = get_leaderboard_profile_path(profile_path) if profile_path else os.path.join(target_appdata, "leaderboard_profile.json")
     target_cache = get_leaderboard_cache_path(cache_path) if cache_path else os.path.join(target_appdata, "leaderboard_cache.json")
 
+    # 0. Safety copy of the whole logbook before anything is wiped (restorable from logbook_backups\)
+    backup_info = None
+    try:
+        import logbook_backup
+        backup_info = logbook_backup.backup_logbook(
+            db_path=target_db,
+            backup_dir=os.path.join(os.path.dirname(target_db), "logbook_backups"),
+            reason="before-reset",
+        )
+    except Exception as e:
+        print(f"[LogbookReset] Backup before reset failed: {e}")
+        return {"ok": False, "status": "error",
+                "message": f"Reset cancelled: the logbook could not be backed up first ({e})."}
+
     # 1. Preserve persistent pilot_id & callsign before any cache wipe
     ident = load_local_identity(profile_path=target_profile)
 
@@ -695,8 +762,8 @@ def reset_pilot_logbook(
                 for _old in _old_baks[:-5]:
                     try:
                         os.remove(os.path.join(os.path.dirname(target_db), _old))
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("leaderboard_sync.reset_pilot_logbook", _sx_err)
             except Exception as _bak_err:
                 print(f"[LogbookReset] Backup before reset failed (continuing): {_bak_err}")
             conn.execute("BEGIN IMMEDIATE")
@@ -781,9 +848,62 @@ def reset_pilot_logbook(
         "preserved_pilot_id": ident["pilot_id"],
         "preserved_callsign": ident["callsign"],
         "reset_profile": reset_profile,
-        "supabase_sync_triggered": bool(sync_supabase),
+        "supabase_sync_triggered": bool(sync_supabase) and privacy_consent.leaderboard_allowed(),
+        "backup": backup_info,
         "sync_result": sync_result,
     }
+
+
+SUPABASE_DELETE_RPC_URL = SUPABASE_REST_URL.rsplit("/", 1)[0] + "/rpc/delete_leaderboard_pilot"
+
+
+def delete_leaderboard_profile(
+    profile_path: Optional[str] = None,
+    cache_path: Optional[str] = None,
+    timeout: float = HTTP_TIMEOUT_SEC,
+) -> Dict[str, Any]:
+    """
+    Right to erasure: asks Supabase to delete this PC's leaderboard row through the
+    delete_leaderboard_pilot() function, which only deletes a row when the secret matches the hash
+    stored with it (nobody else can delete it, and nothing can be mass-deleted).
+    On success the pilot gets a new random pilot_id and secret locally.
+    """
+    ident = _load_identity_full(profile_path=profile_path)
+    pid = ident["pilot_id"]
+    try:
+        status, resp = _supabase_http_json(
+            "POST", SUPABASE_DELETE_RPC_URL,
+            payload={"p_pilot_id": pid, "p_token": ident["delete_token"]},
+            timeout=timeout,
+        )
+    except urllib.error.HTTPError as e:
+        return {"status": "error", "deleted": False, "http_status": e.code,
+                "error": f"The leaderboard server refused the deletion (HTTP {e.code})."}
+    except Exception as e:
+        return {"status": "offline", "deleted": False,
+                "error": f"Could not reach the leaderboard server: {e}"}
+
+    if not (status == 200 and resp is True):
+        return {"status": "not_found", "deleted": False, "http_status": status,
+                "error": "No leaderboard entry could be deleted for this PC (none found, or it was created before this version)."}
+
+    path = get_leaderboard_profile_path(profile_path)
+    with _PROFILE_LOCK:
+        payload = {
+            "pilot_id": str(uuid.uuid4()),
+            "delete_token": secrets.token_hex(32),
+            "callsign": ident["callsign"],
+            "last_sync_utc": "",
+            "last_sync_status": "DELETED",
+        }
+        _atomic_write_json(path, payload)
+    try:
+        cpath = get_leaderboard_cache_path(cache_path)
+        if os.path.isfile(cpath):
+            os.remove(cpath)
+    except Exception as _sx_err:
+        sx_log.swallowed("leaderboard_sync.delete_leaderboard_profile", _sx_err)
+    return {"status": "ok", "deleted": True, "deleted_pilot_id": pid}
 
 
 def get_community_leaderboard(

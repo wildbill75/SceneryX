@@ -9,7 +9,7 @@ Provides:
    - CRUISE            : Cruise (>= 10,000 ft or cruise plateau on short hops)
    - APPROACH_LANDING  : Approach, Landing & Taxi In (Destination)
 2. FPS-Cap & Frame-Gen / VR-Reprojection Aware Bottleneck Detector:
-   - Recognizes LOCKED AT TARGET CAP (Nominal Frame Pacing) with ZERO false MainThread alarms
+   - Recognizes LOCKED AT TARGET CAP (Nominal Frame Pacing) with ZERO false frame time alarms
    - Accurately flags:
        * VRAM_SATURATION          (Rig VRAM peak >= 92%, critical >= 95%)
        * TRUE_CPU_MAINTHREAD      (Uncapped / below-cap native CPU mainthread bottleneck)
@@ -641,7 +641,7 @@ def extract_profile_frame_pacing_context(
                 break
 
     #    Mini-Batch 16E STEP B: Smart VR Baseline Detection (30 / 36 / 45 FPS) when VR cap is external/OFF
-    #    Prevents false-red CPU MainThread alarms on smooth ~30-34 FPS VR sessions!
+    #    Prevents false-red frame time alarms on smooth ~30-34 FPS VR sessions!
     if max_fps_cap is None and is_vr:
         if len(base_vals) >= 10:
             air_vals = [
@@ -810,7 +810,7 @@ def _evaluate_bottlenecks_for_slice(
             ),
         })
 
-    # --- 3. TRUE CPU MAINTHREAD BOTTLENECK (STRICTLY CALIBRATED AGAINST target_fps / budget_ms!) ---
+    # --- 3. CPU-BOUND: HIGH FRAME TIME WITH GPU HEADROOM (STRICTLY CALIBRATED AGAINST target_fps / budget_ms!) ---
     if not cap_locked and base_fps_avg is not None and mt_avg is not None:
         is_true_cpu_bottleneck = False
         is_cpu_stressed = False
@@ -833,33 +833,33 @@ def _evaluate_bottlenecks_for_slice(
         if is_true_cpu_bottleneck:
             codes.append("TRUE_CPU_MAINTHREAD")
             frame_pacing_verdict = "TRUE_CPU_MAINTHREAD_BOTTLENECK"
-            frame_pacing_label = f"TRUE CPU MAINTHREAD BOTTLENECK ({mt_avg:.1f} ms avg / {mt_p95 or mt_avg:.1f} ms p95)"
+            frame_pacing_label = f"CPU-BOUND: HIGH FRAME TIME WITH GPU HEADROOM ({mt_avg:.1f} ms avg / {mt_p95 or mt_avg:.1f} ms p95)"
             findings.append({
                 "code": "TRUE_CPU_MAINTHREAD",
-                "title": "TRUE CPU MAINTHREAD BOTTLENECK",
+                "title": "CPU-BOUND: HIGH FRAME TIME WITH GPU HEADROOM",
                 "severity": "CRITICAL" if (mt_p95 is not None and mt_p95 >= 50.0) else "HIGH",
                 "priority": 2,
                 "phase_id": phase_id,
                 "metric_summary": f"{base_fps_avg:.1f} Base FPS, {mt_avg:.1f} ms avg / {mt_p95 or mt_avg:.1f} ms p95",
                 "detail": (
-                    f"Native simulation throughput fell below target ({base_fps_avg:.1f} Base FPS, MainThread {mt_avg:.1f} ms avg, "
+                    f"Native simulation throughput fell below target ({base_fps_avg:.1f} Base FPS, frame time {mt_avg:.1f} ms avg, "
                     f"p95 {mt_p95 or mt_avg:.1f} ms) with GPU headroom remaining ({gpu_avg if gpu_avg is not None else '--'}% GPU)."
                 ),
             })
         elif is_cpu_stressed:
             codes.append("CPU_MAINTHREAD_STRESS")
             frame_pacing_verdict = "CPU_MAINTHREAD_STRESS"
-            frame_pacing_label = f"CPU MainThread Elevated ({base_fps_avg:.1f} Base FPS / {mt_avg:.1f} ms avg)"
+            frame_pacing_label = f"High frame time, likely CPU-bound ({base_fps_avg:.1f} Base FPS / {mt_avg:.1f} ms avg)"
             findings.append({
                 "code": "CPU_MAINTHREAD_STRESS",
-                "title": "CPU MAINTHREAD ELEVATED",
+                "title": "HIGH FRAME TIME (LIKELY CPU-BOUND)",
                 "severity": "HIGH",
                 "priority": 2,
                 "phase_id": phase_id,
                 "metric_summary": f"{base_fps_avg:.1f} Base FPS, {mt_avg:.1f} ms avg / {mt_p95 or mt_avg:.1f} ms p95",
                 "detail": (
                     f"Native framerate dipped below the {int(round(target_fps))} FPS target ({base_fps_avg:.1f} Base FPS, "
-                    f"MainThread {mt_avg:.1f} ms avg vs {budget_ms:.1f} ms budget)."
+                    f"frame time {mt_avg:.1f} ms avg vs {budget_ms:.1f} ms budget)."
                 ),
             })
 
@@ -1783,7 +1783,7 @@ def synthesize_flight_verdicts(
     16B + 16E Surgical Verdict Synthesizer:
     Produces 1 to 2 razor-sharp, flight-specific Verdict Objects with zero generic filler:
       1A. Terminal Gate / Apron Collapse vs Airborne Recovery (+ SQLite Historical A/B Delta)
-      1B. Approach / Landing & Taxi In CPU MainThread Drop vs Cruise (16E Arrival Priority!)
+      1B. Approach / Landing & Taxi In frame time Drop vs Cruise (16E Arrival Priority!)
       2.  VRAM Spillover & Unisolated Neighbor Pattern (or Texture Step-Down if already Isolated)
       3.  Secondary High-Signal Diagnostic (Smart LOD / FG Mismatch or verified Streaming I/O Stutter)
       4.  Healthy / Nominal Confirmation (1 single green card when all phases OPTIMAL & VRAM < 88%)
@@ -1929,7 +1929,7 @@ def synthesize_flight_verdicts(
                 scope_lbl = "Payware hub" if ab_result.get("scope") == "payware_hubs" else "airport"
                 sign = "+" if d_mt >= 0 else ""
                 ab_sentence = (
-                    f" Historical A/B ({n_runs} {scope_lbl} runs): Gate MainThread averaged "
+                    f" Historical A/B ({n_runs} {scope_lbl} runs): Gate frame time averaged "
                     f"{sign}{d_mt:.1f} ms higher ({w_mt:.1f} ms vs {wo_mt:.1f} ms) across flights with {suspect_name} enabled."
                 )
 
@@ -1944,7 +1944,7 @@ def synthesize_flight_verdicts(
             headline = f"TERMINAL GATE MAINTHREAD COLLAPSE VS AIRBORNE RECOVERY ({dep_icao or 'ORIGIN'})"
         else:
             phase_cmp = (
-                f"{ground_p['label']} suffered CPU MainThread saturation "
+                f"{ground_p['label']} suffered frame time saturation "
                 f"({g_fps:.1f} Base FPS / {g_mt:.1f} ms avg, {g_p95:.1f} ms p95)"
             )
             headline = f"TERMINAL GATE CPU MAINTHREAD BOTTLENECK ({dep_icao or 'ORIGIN'})"
@@ -1956,7 +1956,7 @@ def synthesize_flight_verdicts(
         if suspect_folder and ab_result and ab_result.get("has_comparative_ab") and (ab_result.get("delta_gate_mt_ms") or 0.0) >= 2.0:
             solution = (
                 f"Disable '{suspect_folder}' ({suspect_name}) before dense Payware hub departures "
-                f"(proven +{float(ab_result['delta_gate_mt_ms']):.1f} ms Gate MainThread cost) and lower Ground OLOD from {olod_int} to {target_olod}."
+                f"(proven +{float(ab_result['delta_gate_mt_ms']):.1f} ms Gate frame time cost) and lower Ground OLOD from {olod_int} to {target_olod}."
             )
             brief_fix = (
                 f"Disable {suspect_clean_name} at dense hubs (proven +{float(ab_result['delta_gate_mt_ms']):.1f} ms cost) "
@@ -1964,7 +1964,7 @@ def synthesize_flight_verdicts(
             )
         elif suspect_folder:
             solution = (
-                f"Run a 1-flight A/B disable test on '{suspect_folder}' ({suspect_name}) to isolate ramp SimObject MainThread cost, "
+                f"Run a 1-flight A/B disable test on '{suspect_folder}' ({suspect_name}) to isolate ramp SimObject frame time cost, "
                 f"and lower Ground OLOD from {olod_int} to {target_olod}."
             )
             brief_fix = (
@@ -1973,9 +1973,9 @@ def synthesize_flight_verdicts(
         else:
             solution = (
                 f"Lower Ground OLOD from {olod_int} to {target_olod} and trim AI/ground vehicle density at {dep_icao or 'dense hubs'} "
-                "to recover MainThread budget before takeoff."
+                "to recover frame time budget before takeoff."
             )
-            brief_fix = f"Lower Ground OLOD from {olod_int} to {target_olod} to recover gate MainThread headroom."
+            brief_fix = f"Lower Ground OLOD from {olod_int} to {target_olod} to recover gate frame time headroom."
 
         top_mods_brief = [n for n in clean_mod_names if n in ("Apron Life", "FSLTL Traffic", "GSX Pro", "AIG Traffic", "FS Traffic")][:2]
         mods_brief_str = f" with OLOD {olod_int} and {_join_clean_list(top_mods_brief)} active" if top_mods_brief else f" with OLOD {olod_int}"
@@ -1993,8 +1993,8 @@ def synthesize_flight_verdicts(
             "headline": headline,
             "measured_evidence": evidence,
             "concrete_solution": solution,
-            "brief_title": f"GATE / APRON ({dep_tag}) | CPU MainThread Drop ({g_fps:.1f} FPS / {g_mt:.1f} ms)",
-            "brief_cause": f"MainThread rose {delta_txt} at departure{mods_brief_str}{brief_ab}.",
+            "brief_title": f"GATE / APRON ({dep_tag}) | Frame Time Spike ({g_fps:.1f} FPS / {g_mt:.1f} ms)",
+            "brief_cause": f"Frame time rose {delta_txt} at departure{mods_brief_str}{brief_ab}.",
             "brief_fix": brief_fix,
             "suspect_mod_folder": suspect_folder,
             "historical_ab": ab_result,
@@ -2024,9 +2024,9 @@ def synthesize_flight_verdicts(
                 suspect_names = [n for n in clean_mod_names if n in ("Apron Life", "FSLTL Traffic", "AIG Traffic", "FS Traffic", "GSX Pro")][:2]
                 mods_tail = f", {_join_clean_list(suspect_names)} active" if suspect_names else ""
                 if ref_air is not None and delta_mt >= 1.5:
-                    cause_line = f"MainThread rose +{delta_mt:.1f} ms above cruise on arrival with OLOD {olod_int}{mods_tail}."
+                    cause_line = f"Frame time rose +{delta_mt:.1f} ms above cruise on arrival with OLOD {olod_int}{mods_tail}."
                 else:
-                    cause_line = f"MainThread reached {ap_mt_f:.1f} ms (vs {target_ms:.1f} ms target) on arrival with OLOD {olod_int}{mods_tail}."
+                    cause_line = f"Frame time reached {ap_mt_f:.1f} ms (vs {target_ms:.1f} ms target) on arrival with OLOD {olod_int}{mods_tail}."
 
                 if has_apron_life:
                     fix_line = f"Lower Smart LOD Ground/Approach OLOD from {olod_int} to {target_olod}, or disable Apron Life for 1 A/B test flight."
@@ -2035,7 +2035,7 @@ def synthesize_flight_verdicts(
                 else:
                     fix_line = f"Lower Smart LOD Ground/Approach OLOD from {olod_int} to {target_olod} to hold {int(round(target_fps))} FPS through landing and taxi-in."
 
-                arr_title = f"APPROACH / TAXI IN ({arr_tag}) | CPU MainThread Drop ({ap_fps_f:.1f} FPS / {ap_mt_f:.1f} ms)"
+                arr_title = f"APPROACH / TAXI IN ({arr_tag}) | Frame Time Spike ({ap_fps_f:.1f} FPS / {ap_mt_f:.1f} ms)"
                 arr_sev = "CRITICAL" if (ap_fps_f < target_fps * 0.82 or ap_mt_f >= 45.0) else "HIGH"
                 apron_folder = next((m.get("folder_name") for m in heavy_mods if isinstance(m, dict) and m.get("mod_key") == "apron_life"), None)
                 arrival_verdict = {

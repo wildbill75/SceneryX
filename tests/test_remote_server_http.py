@@ -106,6 +106,16 @@ class RemoteServerHardeningTests(unittest.TestCase):
         conn.close()
         self.assertEqual(r.status, 200)  # handler falls back to {} instead of reading 16 MB+
 
+    def test_json_body_reaches_the_handler(self):
+        # The in-game panel sends its actions (PAUSE in flight, panel sections...) as a JSON body.
+        status, _, body = req("POST", "/api/panel/ui_prefs", headers={"Content-Type": "application/json"},
+                              body=json.dumps({"panel_sections": {"perf": False}}))
+        self.assertEqual(status, 200, body)
+        self.assertIs(json.loads(body)["panel_sections"]["perf"], False)
+        status, _, body = req("POST", "/api/panel/ui_prefs", headers={"Content-Type": "application/json"},
+                              body=json.dumps({"panel_sections": {"perf": True}}))
+        self.assertIs(json.loads(body)["panel_sections"]["perf"], True)
+
     def test_panel_path_prefix_confusion(self):
         status, _, _ = req("GET", "/panel/../in_game_panel_evil/x")
         self.assertIn(status, (403, 404))

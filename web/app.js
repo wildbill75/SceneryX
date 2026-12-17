@@ -3364,6 +3364,7 @@ async function loadAirportsData() {
         const isAccepted = await checkFirstLaunchDisclaimer();
         if (isAccepted) {
             await new Promise(r => setTimeout(r, 200));
+            await checkPrivacyConsentOnStartup();
             if (typeof checkPostPatchChangelogOnStartup === 'function') {
                 await checkPostPatchChangelogOnStartup();
             }
@@ -3397,6 +3398,7 @@ async function loadAirportsData() {
         const isAccepted = await checkFirstLaunchDisclaimer();
         if (isAccepted) {
             await new Promise(r => setTimeout(r, 200));
+            await checkPrivacyConsentOnStartup();
             if (typeof checkPostPatchChangelogOnStartup === 'function') {
                 await checkPostPatchChangelogOnStartup();
             }
@@ -3426,6 +3428,133 @@ async function loadAirportsData() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// PRIVACY CONSENT (GDPR): leaderboard sharing and automatic crash reports are opt-in.
+// Asked once after the disclaimer; nothing is sent before the user answers.
+// ---------------------------------------------------------------------------
+const SX_PRIVACY_CONSENT_VERSION = 1;
+let _sxPrivacyConsentResolve = null;
+
+async function checkPrivacyConsentOnStartup() {
+    try {
+        if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.get_privacy_consent) return true;
+        const raw = await window.pywebview.api.get_privacy_consent();
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && res.answered) return true;
+        return await openPrivacyConsentModal();
+    } catch (e) {
+        console.warn('Privacy consent check failed:', e);
+        return true;
+    }
+}
+
+function openPrivacyConsentModal() {
+    const backdrop = document.getElementById('privacy-consent-backdrop');
+    const modal = document.getElementById('privacy-consent-modal');
+    if (!modal) return Promise.resolve(true);
+    const lb = document.getElementById('privacy-consent-leaderboard');
+    const cr = document.getElementById('privacy-consent-crash');
+    if (lb) lb.checked = false;
+    if (cr) cr.checked = false;
+    if (backdrop) {
+        backdrop.classList.remove('hidden');
+        backdrop.style.zIndex = '5999';
+    }
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    modal._hasBeenDragged = false;
+    modal.style.left = '50%';
+    modal.style.top = '50%';
+    modal.style.transform = 'translate(-50%, -50%)';
+    modal.style.zIndex = '6000';
+    const done = new Promise(resolve => { _sxPrivacyConsentResolve = resolve; });
+    try {
+        if (window.windowManager && typeof window.windowManager.bringToFront === 'function') {
+            window.windowManager.bringToFront(modal);
+        }
+    } catch (e) {
+        console.error('Privacy window layering:', e);
+    }
+    return done;
+}
+
+async function savePrivacyConsentChoices() {
+    const lb = document.getElementById('privacy-consent-leaderboard');
+    const cr = document.getElementById('privacy-consent-crash');
+    const payload = {
+        leaderboard_sharing: Boolean(lb && lb.checked),
+        auto_send_crash_reports: Boolean(cr && cr.checked)
+    };
+    try {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.save_privacy_consent) {
+            const raw = await window.pywebview.api.save_privacy_consent(JSON.stringify(payload));
+            const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            if (res && res.status === 'ok' && typeof currentSettings !== 'undefined' && currentSettings) {
+                currentSettings.leaderboard_sharing = payload.leaderboard_sharing;
+                currentSettings.auto_send_crash_reports = payload.auto_send_crash_reports;
+                currentSettings.privacy_consent_version = SX_PRIVACY_CONSENT_VERSION;
+            }
+        }
+    } catch (e) {
+        console.error('Could not save privacy choices:', e);
+    }
+    const backdrop = document.getElementById('privacy-consent-backdrop');
+    const modal = document.getElementById('privacy-consent-modal');
+    if (backdrop) backdrop.classList.add('hidden');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+    const chkLb = document.getElementById('cfg-privacy-leaderboard');
+    if (chkLb) chkLb.checked = payload.leaderboard_sharing;
+    const chkCr = document.getElementById('cfg-privacy-crash-reports');
+    if (chkCr) chkCr.checked = payload.auto_send_crash_reports;
+    if (_sxPrivacyConsentResolve) {
+        const r = _sxPrivacyConsentResolve;
+        _sxPrivacyConsentResolve = null;
+        r(true);
+    }
+}
+window.savePrivacyConsentChoices = savePrivacyConsentChoices;
+
+async function deleteMyLeaderboardData(event = null) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    const run = async () => {
+        let res = null;
+        try {
+            if (window.pywebview && window.pywebview.api && window.pywebview.api.delete_leaderboard_data) {
+                const raw = await window.pywebview.api.delete_leaderboard_data();
+                res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+            }
+        } catch (e) {
+            res = { status: 'error', error: String(e) };
+        }
+        const chkLb = document.getElementById('cfg-privacy-leaderboard');
+        if (chkLb) chkLb.checked = false;
+        if (typeof currentSettings !== 'undefined' && currentSettings) currentSettings.leaderboard_sharing = false;
+        if (res && res.deleted) {
+            showToast('Your leaderboard entry was deleted and sharing is now off.', 'success', 5000);
+        } else {
+            const why = (res && res.error) ? res.error : 'Unknown error.';
+            showToast(`Sharing is now off, but the online entry could not be deleted: ${escapeHtml(why)} Contact support to have it removed.`, 'warning', 9000);
+        }
+    };
+    if (typeof showCustomModal === 'function') {
+        showCustomModal({
+            title: 'Delete my leaderboard data',
+            message: 'This removes your callsign and career statistics from the global leaderboard and turns sharing off. Your local logbook is not touched.',
+            type: 'warning',
+            confirmText: 'Delete',
+            cancelText: 'Cancel',
+            showCancel: true,
+            onConfirm: run
+        });
+    } else {
+        await run();
+    }
+}
+window.deleteMyLeaderboardData = deleteMyLeaderboardData;
 
 async function checkFirstLaunchDisclaimer() {
     try {
@@ -3472,6 +3601,9 @@ async function agreeAndContinueApp() {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
     }
+
+    // Privacy choices (opt-in) are asked right after the terms, before anything can be sent.
+    await checkPrivacyConsentOnStartup();
 
     // Launch First-Launch Initial Scan with progress bar!
     await runInitialFirstLaunchScan();
@@ -3535,7 +3667,7 @@ function openLegalModal(tabName = 'eula') {
         modal.style.zIndex = '7000';
         if (window.windowManager) {
             window.windowManager.bringToFront(modal);
-            window.windowManager.registerModal(modal);
+            if (typeof window.windowManager.registerModal === 'function') window.windowManager.registerModal(modal);
         }
     }
     const body = document.getElementById('legal-modal-body');
@@ -15653,6 +15785,31 @@ function onResetPilotLogbookInputChange() {
     return isValid;
 }
 
+async function exportPilotLogbook(fmt = 'csv') {
+    if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.export_logbook) return;
+    try {
+        const raw = await window.pywebview.api.export_logbook(fmt);
+        const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!res || res.status === 'cancelled') return;
+        if (res.status === 'ok') {
+            const n = (res.counts && res.counts.flights) || 0;
+            showToast(`Logbook exported (${n} flights): ${escapeHtml((res.paths || [])[0] || '')}`, 'success', 6000);
+        } else {
+            showToast(`Logbook export failed: ${escapeHtml(res.message || 'unknown error')}`, 'warning', 6000);
+        }
+    } catch (e) {
+        showToast(`Logbook export failed: ${escapeHtml(String(e))}`, 'warning', 6000);
+    }
+}
+window.exportPilotLogbook = exportPilotLogbook;
+
+async function openLogbookBackupsFolder() {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api.open_logbook_backups_folder) {
+        await window.pywebview.api.open_logbook_backups_folder();
+    }
+}
+window.openLogbookBackupsFolder = openLogbookBackupsFolder;
+
 function openResetPilotLogbookModal(event = null) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     const backdrop = document.getElementById('reset-logbook-confirm-backdrop');
@@ -19326,13 +19483,19 @@ async function openSettingsModal() {
         refreshGateFinderBridgeStatus();
     }
 
+    // Privacy choices are opt-in: they only count once the consent screen was answered.
+    const privacyAnswered = Number(currentSettings.privacy_consent_version || 0) >= SX_PRIVACY_CONSENT_VERSION;
     const chkPrivacyCrash = document.getElementById('cfg-privacy-crash-reports');
     if (chkPrivacyCrash) {
-        chkPrivacyCrash.checked = currentSettings.auto_send_crash_reports !== false;
+        chkPrivacyCrash.checked = privacyAnswered && currentSettings.auto_send_crash_reports === true;
     }
     const chkPrivacyTelem = document.getElementById('cfg-privacy-telemetry-stats');
     if (chkPrivacyTelem) {
-        chkPrivacyTelem.checked = currentSettings.send_anonymous_telemetry !== false;
+        chkPrivacyTelem.checked = privacyAnswered && currentSettings.send_anonymous_telemetry === true;
+    }
+    const chkPrivacyLeaderboard = document.getElementById('cfg-privacy-leaderboard');
+    if (chkPrivacyLeaderboard) {
+        chkPrivacyLeaderboard.checked = privacyAnswered && currentSettings.leaderboard_sharing === true;
     }
 
     if (currentSettings.is_lite !== undefined) {
@@ -20009,6 +20172,14 @@ async function saveSettings() {
         const chkPrivacyTelem = document.getElementById('cfg-privacy-telemetry-stats');
         if (chkPrivacyTelem) {
             currentSettings.send_anonymous_telemetry = chkPrivacyTelem.checked;
+        }
+        const chkPrivacyLeaderboard = document.getElementById('cfg-privacy-leaderboard');
+        if (chkPrivacyLeaderboard) {
+            currentSettings.leaderboard_sharing = chkPrivacyLeaderboard.checked;
+        }
+        // Ticking any privacy box here is an explicit opt-in; leaving all unticked keeps the consent screen pending.
+        if ((chkPrivacyCrash && chkPrivacyCrash.checked) || (chkPrivacyTelem && chkPrivacyTelem.checked) || (chkPrivacyLeaderboard && chkPrivacyLeaderboard.checked)) {
+            currentSettings.privacy_consent_version = SX_PRIVACY_CONSENT_VERSION;
         }
 
         const sbInput = document.getElementById('cfg-simbrief-id');
@@ -21632,6 +21803,11 @@ async function checkAvailablePatchOnStartup() {
     try {
         const raw = await window.pywebview.api.check_available_patch();
         const res = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (res && !res.has_patch && res.update_check_error) {
+            console.warn('[Updater]', res.update_check_error);
+            showToast('Update check failed: a new version was announced but could not be verified. Please try again later.', 'warning', 6000);
+            return;
+        }
         if (!res || !res.has_patch) return;
 
         const activeLang = String(
@@ -22532,11 +22708,11 @@ function renderPaywareStoresList(stores, cleanIcao) {
                         </div>
                         <div class="min-w-0 pr-2">
                             <div class="text-xs font-bold text-slate-500">${st.name}</div>
-                            <div class="text-[11px] text-slate-600 font-normal leading-relaxed mt-0.5">No scenery found for ${cleanIcao}</div>
+                            <div class="text-[11px] text-slate-600 font-normal leading-relaxed mt-0.5">${st.unreachable ? 'Store could not be reached, try again later' : `No scenery found for ${cleanIcao}`}</div>
                         </div>
                     </div>
                     <div class="flex items-center gap-2 shrink-0 ml-2">
-                        <span class="text-[10px] font-mono text-slate-600">Unavailable</span>
+                        <span class="text-[10px] font-mono text-slate-600">${st.unreachable ? 'Offline' : 'Unavailable'}</span>
                         <i class="fa-regular fa-circle text-slate-700 text-base"></i>
                     </div>
                 </div>
@@ -23917,6 +24093,13 @@ class WindowManager {
         if (modalEl.id === 'disclaimer-modal') {
             modalEl.style.zIndex = '6000';
             const backdrop = document.getElementById('disclaimer-backdrop');
+            if (backdrop) backdrop.style.zIndex = '5999';
+            return;
+        }
+        if (modalEl.id === 'privacy-consent-modal') {
+            // Same layer as the disclaimer: above its own backdrop (5999), below the legal viewer (7000)
+            modalEl.style.zIndex = '6000';
+            const backdrop = document.getElementById('privacy-consent-backdrop');
             if (backdrop) backdrop.style.zIndex = '5999';
             return;
         }
@@ -37724,7 +37907,7 @@ class OnboardingTourController {
                 titleKey: 'onboarding.v2_telemetry_benchmark_title',
                 bodyKey: 'onboarding.v2_telemetry_benchmark_body',
                 defaultTitle: 'Performance Telemetry & HTML Benchmark Reports',
-                defaultBody: 'Automatically records phase-by-phase FPS, VRAM, and MainThread timings (Gate, Taxi, Climb, Cruise, Approach) with smart VR and Frame Generation detection, plus exportable HTML Benchmark Reports featuring concrete optimization fixes.',
+                defaultBody: 'Automatically records phase-by-phase FPS, VRAM, and frame time (Gate, Taxi, Climb, Cruise, Approach) with smart VR and Frame Generation detection, plus exportable HTML Benchmark Reports featuring concrete optimization fixes.',
                 preferredPlacement: 'bottom',
                 async beforeEnter() {
                     if (window.onboardingTour) window.onboardingTour._cleanupOpenedModals();
@@ -37771,7 +37954,7 @@ class OnboardingTourController {
                             },
                             cards_list: [
                                 { title: "Average FPS", val_html: "58.4 <span class='text-xs font-normal text-slate-400'>FPS (1% Low: 46.8)</span>", sub: "Target 60 • Ultra 4K" },
-                                { title: "Average CPU MainThread", val_html: "12.8 <span class='text-xs font-normal text-slate-400'>ms</span>", sub: "Optimal < 16.6ms • 0 Bound" },
+                                { title: "Average Frame Time", val_html: "12.8 <span class='text-xs font-normal text-slate-400'>ms</span>", sub: "Optimal < 16.6ms • 0 Bound" },
                                 { title: "Average GPU VRAM", val_html: "9.4 <span class='text-xs font-normal text-slate-400'>/ 16.0 GB</span>", sub: "Peak: 11.2 GB • 58% Alloc" },
                                 { title: "Average Physical RAM", val_html: "18.2 <span class='text-xs font-normal text-slate-400'>/ 32.0 GB</span>", sub: "Stable Footprint" },
                                 { title: "Flight Duration", val_html: "1h 05m", sub: "LPMA ➔ LPFR • Cruise FL280" },
@@ -75318,6 +75501,8 @@ async function syncPilotHubLeaderboardNow(event = null, opts = {}) {
         }
         if (syncRes && syncRes.synced) {
             _setCommunitySaveNote('Synced', 'success', 2500);
+        } else if (syncRes && syncRes.status === 'disabled') {
+            _setCommunitySaveNote('Sharing off | enable it in Settings > Privacy', 'muted', 4000);
         } else if (syncRes && syncRes.status === 'offline') {
             _setCommunitySaveNote('Offline | cached locally', 'muted', 3000);
         }

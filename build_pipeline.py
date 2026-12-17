@@ -407,6 +407,22 @@ def main():
     print(f"SHA-256 Checksum:  {installer_sha256}")
     print("=" * 75)
 
+    # Release manifest: write EVERY field the auto-updater needs (version, latest_version, sha256,
+    # installer_filename, download_url, readme_url) and check it with the exact test the app runs.
+    import release_manifest
+    try:
+        cfg = release_manifest.write_release_manifest(VERSION_FILE, version_tag, installer_sha256)
+    except Exception as e:
+        print(f"\n[FATAL] version.json could not be completed for {version_tag}: {e}")
+        print("The installer was built, but do NOT push version.json to Updates/patches until this is fixed.")
+        sys.exit(4)
+    if str(version_tag).upper().startswith("LITE"):
+        print(f"version.json:      lite_* fields updated for {version_tag} (LITE has no auto-update)")
+    else:
+        print(f"version.json:      ready, the app will offer {cfg['latest_version']}")
+        print(f"Upload installer to: patches/{cfg['latest_version']}/{cfg['installer_filename']} on Updates/patches")
+    print("=" * 75)
+
 
 if __name__ == "__main__":
     main()

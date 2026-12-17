@@ -1,0 +1,7 @@
+# Static checks that run in the GitHub check (see .github/workflows/tests.yml).
+# Only rules that find real bugs and pass today: syntax errors, undefined names
+# (the kind of bug behind get_gsx_profiles_dir), broken comparisons, repeated dict keys.
+extend-exclude = ["build", "sceneryx_deploy", "patches", "web", "html", "SVG"]
+
+[lint]
+select = ["E9", "F63", "F7", "F82", "F601"]

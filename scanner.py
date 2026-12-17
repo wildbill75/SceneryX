@@ -1,7 +1,9 @@
+import sx_log
 import os
 import sys
 import json
 import re
+import package_fs
 
 # Edition Configuration Flag (True = SceneryX Lite funnel edition, False = SceneryX Pro full edition)
 IS_LITE = False
@@ -556,7 +558,7 @@ def sanitize_content_xml_files(sim_version=None):
                     tree.remove(elem)
                     changed = True
                     continue
-                if re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', name.lower()) and is_content_xml_package_active(elem, is_2020=is_2020_xml):
+                if package_fs.is_copy_or_backup_name(name) and is_content_xml_package_active(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
@@ -570,10 +572,13 @@ def sanitize_content_xml_files(sim_version=None):
                         seen_exact.add(n)
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
-        except Exception:
-            pass
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
+        except Exception as _sx_err:
+            sx_log.swallowed("scanner.sanitize_content_xml_files", _sx_err)
 
 
 # Auto-migrate any existing legacy config files from local dev folder to %APPDATA%/SceneryX/
@@ -590,8 +595,8 @@ if not getattr(sys, 'frozen', False):
             try:
                 import shutil
                 shutil.copy2(local_path, target_path)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("scanner.<module>", _sx_err)
 
 COMMERCIAL_PAYWARE_VENDORS = {
     # Major Publishers & Stores
@@ -1028,7 +1033,7 @@ WORLD_UPDATES_MAP = {
 
     # World Update VI: DACH (Germany, Austria, Switzerland)
     'LOWK': 'World Update VI: DACH', 'EDHL': 'World Update VI: DACH',
-    'LSZR': 'World Update VI: DACH', 'EDDS': 'World Update VI: DACH',
+    'LSZR': 'World Update VI: DACH',
     'EDDB': 'World Update VI: DACH', 'EDDF': 'World Update VI: DACH',
     'LOWW': 'World Update VI: DACH', 'LSZH': 'World Update VI: DACH',
     'LOWI': 'World Update VI: DACH', 'LSZA': 'World Update VI: DACH',
@@ -1340,8 +1345,8 @@ def save_folder_size_cache(cache):
     try:
         with open(FOLDER_SIZE_CACHE_PATH, 'w', encoding='utf-8') as f:
             json.dump(cache, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("scanner.save_folder_size_cache", _sx_err)
 
 def _walk_follow_symlinks(root_path):
     """
@@ -2511,7 +2516,7 @@ def _auto_heal_split_gsx_companion(gsx_dir, file_entries):
         dis_ini = disabled_inis[0]
         old_fn = dis_ini['filename']
         new_fn = old_fn[:-9]
-        if not re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', new_fn.lower()):
+        if not package_fs.is_copy_or_backup_name(os.path.splitext(new_fn)[0]):
             old_p = os.path.join(gsx_dir, old_fn)
             new_p = os.path.join(gsx_dir, new_fn)
             try:
@@ -2521,8 +2526,8 @@ def _auto_heal_split_gsx_companion(gsx_dir, file_entries):
                     dis_ini['is_disabled'] = False
                     if 'path' in dis_ini:
                         dis_ini['path'] = new_p
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("scanner._auto_heal_split_gsx_companion", _sx_err)
     return file_entries
 
 def bundle_gsx_files(file_entries):
@@ -2543,7 +2548,7 @@ def bundle_gsx_files(file_entries):
         clean = fn[:-9] if fn.lower().endswith('.disabled') else fn
         stem = os.path.splitext(clean)[0].lower()
         norm_stem = _normalize_gsx_stem(stem)
-        is_copy = bool(re.search(r'[-_\s.(](copy|copie|backup|bak)(\b|\d*|\))', stem))
+        is_copy = package_fs.is_copy_or_backup_name(stem)
         is_dis = bool(e.get('is_disabled', fn.lower().endswith('.disabled')))
         is_handler = clean.lower().endswith('_handler.py')
         tokens = {
@@ -2926,8 +2931,8 @@ def audit_all_gsx_profiles(gsx_dir=None, installed_airports=None):
         audit_cache_file = os.path.join(USER_DATA_DIR, 'gsx_audit.json')
         with open(audit_cache_file, 'w', encoding='utf-8') as f:
             json.dump(audit_payload, f, indent=2)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("scanner.audit_all_gsx_profiles", _sx_err)
 
     return audit_payload
 
@@ -3293,8 +3298,8 @@ def switch_active_sim_workspace(target_sim):
             if os.path.isfile(canonical_p):
                 try:
                     shutil.copy2(canonical_p, get_sim_scoped_cache_path(canonical_p, old_sim))
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("scanner.switch_active_sim_workspace", _sx_err)
 
         # 2. Save outgoing simulator scan_paths and resolved_conflicts
         sp_by_sim = dict(st.get("scan_paths_by_sim") or {})
@@ -3332,14 +3337,14 @@ def switch_active_sim_workspace(target_sim):
                     shutil.copy2(scoped_p, canonical_p)
                     if canonical_p == OUTPUT_JSON_PATH:
                         cache_restored = True
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("scanner.switch_active_sim_workspace", _sx_err)
             else:
                 if os.path.isfile(canonical_p):
                     try:
                         os.remove(canonical_p)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("scanner.switch_active_sim_workspace", _sx_err)
 
         return saved, cache_restored
 
@@ -3456,15 +3461,15 @@ def save_settings(settings_data, partial=False):
                 try:
                     import shutil as _shutil
                     _shutil.copy2(SETTINGS_JSON_PATH, bak_path)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("scanner.save_settings", _sx_err)
             os.replace(tmp_path, SETTINGS_JSON_PATH)
         except Exception:
             try:
                 with open(SETTINGS_JSON_PATH, 'w', encoding='utf-8') as f:
                     json.dump(merged, f, indent=2, ensure_ascii=False)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("scanner.save_settings", _sx_err)
         return merged
 
 def load_airport_database():
@@ -4145,7 +4150,7 @@ def run_scan():
         for pkg_name, clean_f, is_dis in content_xml_packages:
             p_lower = pkg_name.lower()
             # Ignore uninstalled 3rd-party community packages and user backup copies left over in Content.xml
-            if 'community' in p_lower or re.search(r'[-_\s](copy|copie|backup)(\b|\d*)', p_lower):
+            if 'community' in p_lower or package_fs.is_copy_or_backup_name(p_lower):
                 continue
             # In MSFS 2024, genuine StreamedPackages (both Official Asobo/MS and Marketplace 3rd-party sceneries) are prefixed with fs20-/fs24-/asobo-/microsoft- in Content.xml
             if not p_lower.startswith(('fs20-', 'fs24-', 'asobo-', 'microsoft-')):
@@ -4323,8 +4328,8 @@ def run_scan():
                         )
                     if all(_is_pure_modellib_bgl(p) for p in bgl_entries):
                         continue
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("scanner.run_scan", _sx_err)
 
         tokens = re.split(r'[-_ ]+', fn_lower)
         # Never match ICAO on tokens that indicate aircraft models or liveries (e.g. fnxa320 -> FNXA)
@@ -4504,8 +4509,8 @@ def run_scan():
                         if tok_u in airports and tok.lower() not in EXCLUDE_WORDS and tok.lower() not in VENDOR_MAP:
                             if not any(ap_item[0]['ident'] == tok_u for ap_item in found_ap_list):
                                 found_ap_list.append((_resolve_ap_entry(tok_u), f"Layout BGL ({tok_u})"))
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("scanner.run_scan", _sx_err)
 
             # Physical directory scan fallback for multi-airport packs or packages without valid layout.json match
             if (is_bundle_candidate or not found_ap_list) and full_path and os.path.isdir(full_path):
@@ -5267,8 +5272,8 @@ def run_scan():
         if scoped_out != OUTPUT_JSON_PATH:
             with open(scoped_out, 'w', encoding='utf-8') as sf:
                 sf.write(compact_payload)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("scanner.run_scan", _sx_err)
 
     if not getattr(sys, 'frozen', False):
         local_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'installed_airports.json')
@@ -5276,8 +5281,8 @@ def run_scan():
             try:
                 with open(local_json, 'w', encoding='utf-8') as f:
                     f.write(compact_payload)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("scanner.run_scan", _sx_err)
 
     save_folder_size_cache(folder_size_cache)
     print(f"Scan complete: {len(detected_airports)} unique sceneries saved.")

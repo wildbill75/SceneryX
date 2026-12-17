@@ -122,6 +122,15 @@ The icons used in SceneryX are licensed under the Creative Commons Attribution 4
 
 ---
 
+### 5b. Plus Jakarta Sans and JetBrains Mono (fonts)
+**Component:** Interface typefaces, bundled locally in `web/fonts`  
+**License:** SIL Open Font License 1.1  
+**Copyright:** Plus Jakarta Sans: Copyright 2020 The Plus Jakarta Sans Project Authors. JetBrains Mono: Copyright 2020 The JetBrains Mono Project Authors.
+
+Both fonts are free to use, bundle and redistribute with software under the SIL Open Font License 1.1 (https://openfontlicense.org).
+
+---
+
 ### 6. Additional Open Source Python Packages
 The following Python modules and dependencies used in the SceneryX build are acknowledged with appreciation:
 - **psutil:** BSD 3-Clause License (Copyright (c) 2009, Jay Loden, Dave Daeschler, Giampaolo Rodola).

@@ -12,8 +12,8 @@
     },
     {
       "path": "manifest.json",
-      "size": 399,
-      "date": 134412992298021120
+      "size": 488,
+      "date": 134417357627722928
     },
     {
       "path": "html_ui/icons/toolbar/ICON_TOOLBAR_SCENERYX-OFF.svg",
@@ -57,8 +57,8 @@
     },
     {
       "path": "html_ui/InGamePanels/SceneryX_Remote/SceneryX_Remote.js",
-      "size": 271305,
-      "date": 134417315128783488
+      "size": 271293,
+      "date": 134417352773141856
     },
     {
       "path": "html_ui/Textures/Menu/toolbar/ICON_TOOLBAR_SCENERYX-OFF.svg",

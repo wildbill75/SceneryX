@@ -1,3 +1,4 @@
+import sx_log
 import os
 import re
 import json
@@ -29,17 +30,9 @@ BENCHMARKS_DIR_PATH = os.path.join(USER_DATA_DIR, "benchmarks")
 DEFAULT_TURNAROUND_BIZJET_MIN = 30
 DEFAULT_TURNAROUND_NARROWBODY_MIN = 45
 DEFAULT_TURNAROUND_WIDEBODY_MIN = 60
-WIDEBODY_TURNAROUND_ICAOS = frozenset({
-    "A306", "A310", "A332", "A333", "A338", "A339", "A342", "A343", "A345", "A346",
-    "A359", "A35K", "A388",
-    "B742", "B744", "B748", "B74S", "B762", "B763", "B764",
-    "B772", "B77L", "B77W", "B788", "B789", "B78X",
-    "DC10", "IL96", "L101", "MD11",
-})
-_WIDEBODY_FAMILY_GROUPS = frozenset({
-    "A300_FAM", "A330_FAM", "A350_FAM", "A380_FAM",
-    "B747_FAM", "B767_FAM", "B777_FAM", "B787_FAM", "MD11_FAM",
-})
+# Shared with flight_remote_server.py (single source: aircraft_rules.py)
+from aircraft_rules import WIDEBODY_TURNAROUND_ICAOS, WIDEBODY_FAMILY_GROUPS as _WIDEBODY_FAMILY_GROUPS
+from aircraft_rules import WIDEBODY_NAME_TOKENS as _WIDEBODY_NAME_TOKENS
 
 
 def get_default_turnaround_min(
@@ -63,7 +56,7 @@ def get_default_turnaround_min(
         if code in WIDEBODY_TURNAROUND_ICAOS:
             return DEFAULT_TURNAROUND_WIDEBODY_MIN
     nm = str(aircraft_name or "").upper()
-    if any(tok in nm for tok in ("A330", "A340", "A350", "A380", "747", "767", "777", "787", "MD-11", "MD11")):
+    if any(tok in nm for tok in _WIDEBODY_NAME_TOKENS):
         return DEFAULT_TURNAROUND_WIDEBODY_MIN
     return DEFAULT_TURNAROUND_NARROWBODY_MIN
 
@@ -510,8 +503,6 @@ AIRLINE_BRAND_SISTER_ICAOS = {
 
 # Stage-length heuristics per aircraft family group (in nautical miles)
 FAMILY_STAGE_LIMITS_NM = {
-    "TURBOPROP": (15, 750),
-    "REGIONAL_JET": (30, 1750),
     "A220_FAM": (40, 2500),
     "A320_FAM": (40, 2650),
     "B737_FAM": (40, 2750),
@@ -942,7 +933,6 @@ AIRLINE_EXACT_ICAOS_BY_ICAO = {
     "SIA": ["B38M", "A359", "A388", "B77W", "B78X", "B744"],
     "TGW": ["A320", "A20N", "A21N", "B788", "B789", "E290"],
     "CPA": ["A321", "A21N", "A333", "A359", "A35K", "B77W", "B744", "B748"],
-    "HKE": ["A320", "A321", "A20N", "A21N"],
     "ANA": ["A320", "A20N", "A21N", "B738", "A388", "B763", "B772", "B77W", "B788", "B789", "B78X", "DH8D"],
     "ANK": ["B738", "DH8D"],
     "JAL": ["B738", "A359", "A35K", "B763", "B77W", "B788", "B789", "E170", "E190", "AT46", "AT76"],
@@ -2457,8 +2447,8 @@ def _save_disk_weather_cache():
             serializable = {ic: item["data"] for ic, item in _WEATHER_MEM_CACHE.items() if isinstance(item, dict) and "data" in item}
             with open(WEATHER_CACHE_JSON_PATH, "w", encoding="utf-8") as f:
                 json.dump(serializable, f, separators=(",", ":"), ensure_ascii=False)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("dispatch_engine._save_disk_weather_cache", _sx_err)
 
 
 def get_cached_or_fetch_weather_batch(icaos, force_refresh=False, network_fetch=True):

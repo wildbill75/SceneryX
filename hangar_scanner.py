@@ -1,3 +1,4 @@
+import sx_log
 import os
 import re
 import json
@@ -2376,8 +2377,8 @@ def load_saved_simbrief_airframes() -> tuple[list[dict], str]:
                             "airframes": cleaned,
                         }, wf, indent=2, ensure_ascii=False)
                     os.replace(tmp_p, SAVED_SIMBRIEF_AIRFRAMES_PATH)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("hangar_scanner.load_saved_simbrief_airframes", _sx_err)
 
             return cleaned, synced_at
         except Exception:
@@ -2439,8 +2440,8 @@ def save_synced_simbrief_airframes(raw_items: list, merge: bool = True) -> dict:
                 with open(tmp_p, "w", encoding="utf-8") as f:
                     json.dump(payload, f, indent=2, ensure_ascii=False)
                 os.replace(tmp_p, SAVED_SIMBRIEF_AIRFRAMES_PATH)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("hangar_scanner.save_synced_simbrief_airframes", _sx_err)
 
     return {
         "status": "ok",
@@ -3170,8 +3171,8 @@ def _scan_package_manifest_fallback(pkg_path: str, pkg_name: str, is_community_r
                 if airplane_paths and not has_fsarchive and not has_base_aircraft_files:
                     if all(("/liveries/" in ap or ap.endswith("/livery.cfg") or "/texture." in ap) for ap in airplane_paths):
                         has_only_livery_paths = True
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("hangar_scanner._scan_package_manifest_fallback", _sx_err)
 
     # Also check direct .fsarchive presence on disk when layout.json wasn't parsed
     if not has_fsarchive:
@@ -3815,8 +3816,8 @@ def _scan_hangar_packages_locked(custom_scan_paths: list | None = None) -> dict:
         try:
             with open(HANGAR_CACHE_JSON_PATH, "w", encoding="utf-8") as f:
                 json.dump(raw_scan, f, indent=2)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("hangar_scanner._scan_hangar_packages_locked", _sx_err)
     _LAST_FP_CHECK_TS = time.time()
 
     return build_hangar_state_payload(raw_scan)
@@ -4715,10 +4716,11 @@ def _fetch_and_cache_single_airline_logo(cache_key: str, icao: str = "", iata: s
                         try:
                             if os.path.exists(tmp_path):
                                 os.remove(tmp_path)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("hangar_scanner._fetch_and_cache_single_airline_logo", _sx_err)
                     return "data:image/png;base64," + base64.b64encode(data).decode("ascii")
-        except Exception:
+        except Exception as _sx_err:
+            sx_log.swallowed("hangar_scanner._fetch_and_cache_single_airline_logo", _sx_err)
             continue
     return ""
 

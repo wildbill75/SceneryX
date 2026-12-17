@@ -7,6 +7,7 @@ la vitesse de lecture du Rolling Cache / Disque, la puissance GPU et les réglag
 avec compte-rendu textuel automatisé des goulets d'étranglement.
 """
 
+import sx_log
 import os
 import sys
 import time
@@ -308,12 +309,36 @@ def get_msfs_process():
 _gpu_telemetry_cache = None
 _gpu_telemetry_last_time = 0.0
 
+_nvsmi_unavailable_until = 0.0
+_GPU_TELEMETRY_FALLBACK = {
+    'vram_used_mb': 0, 'vram_total_mb': 0, 'vram_pct': 0.0,
+    'gpu_util_pct': 0, 'gpu_temp_c': 0, 'gpu_power_w': 0.0,
+    'gpu_clock_mhz': 0, 'gpu_mem_bus_pct': 0
+}
+
+
 def get_nvidia_gpu_telemetry():
     global _gpu_telemetry_cache, _gpu_telemetry_last_time
     now = time.time()
     if _gpu_telemetry_cache is not None and (now - _gpu_telemetry_last_time < 1.2):
         return _gpu_telemetry_cache
 
+    # 1. NVML read in-process (no new process every 1.2 s during the flight)
+    try:
+        import gpu_nvml
+        res = gpu_nvml.read_gpu_telemetry()
+    except Exception:
+        res = None
+    if res is not None:
+        _gpu_telemetry_cache = res
+        _gpu_telemetry_last_time = now
+        return res
+
+    # 2. Fallback: nvidia-smi. When no NVIDIA tool answers (AMD / Intel GPU), stop retrying for
+    #    60 s instead of trying to launch three executables every 1.2 s.
+    global _nvsmi_unavailable_until
+    if now < _nvsmi_unavailable_until:
+        return _gpu_telemetry_cache or dict(_GPU_TELEMETRY_FALLBACK)
     nvsmi_candidates = [
         'nvidia-smi',
         r'C:\Windows\System32\nvidia-smi.exe',
@@ -352,11 +377,8 @@ def get_nvidia_gpu_telemetry():
         except Exception:
             continue
 
-    fallback = {
-        'vram_used_mb': 0, 'vram_total_mb': 0, 'vram_pct': 0.0,
-        'gpu_util_pct': 0, 'gpu_temp_c': 0, 'gpu_power_w': 0.0,
-        'gpu_clock_mhz': 0, 'gpu_mem_bus_pct': 0
-    }
+    _nvsmi_unavailable_until = now + 60.0
+    fallback = dict(_GPU_TELEMETRY_FALLBACK)
     _gpu_telemetry_cache = fallback
     _gpu_telemetry_last_time = now
     return fallback
@@ -896,8 +918,9 @@ def get_simbrief_flight_plan(force_refresh=False):
     if (force_refresh or (is_stale and (now - _last_simbrief_attempt_ts > 180.0))) and ident:
         _last_simbrief_attempt_ts = now
         try:
+            import urllib.parse
             import urllib.request
-            param = f"userid={ident}" if ident.isdigit() else f"username={ident}"
+            param = f"userid={urllib.parse.quote(ident)}" if ident.isdigit() else f"username={urllib.parse.quote(ident)}"
             url = f"https://www.simbrief.com/api/xml.fetcher.php?{param}&json=1"
             req = urllib.request.Request(url, headers={'User-Agent': 'SceneryX/1.0'})
             with urllib.request.urlopen(req, timeout=2.5) as resp:
@@ -928,11 +951,11 @@ def get_simbrief_flight_plan(force_refresh=False):
                             st['latest_simbrief_flight'] = sb_obj
                             with open(settings_path, 'w', encoding='utf-8') as out_f:
                                 json.dump(st, out_f, indent=2, ensure_ascii=False)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("flight_perf_tracker.get_simbrief_flight_plan", _sx_err)
                         return sb_obj
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("flight_perf_tracker.get_simbrief_flight_plan", _sx_err)
 
     # Fallback 1 : flight_mode.simbrief_flight
     fm = st.get('flight_mode', {})
@@ -2985,8 +3008,8 @@ def _log_telemetry_error(context: str, exc: Exception):
         tb = traceback.format_exc()
         with open(log_path, "a", encoding="utf-8") as lf:
             lf.write(f"\n[{ts}] [{context}] {type(exc).__name__}: {exc}\n{tb}\n")
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_perf_tracker._log_telemetry_error", _sx_err)
     print(f"[Telemetry][ERROR] {context}: {exc}")
 
 
@@ -3131,8 +3154,8 @@ body {{ margin:0; padding:28px; background:#0B1120; color:#F8FAFC; font-family:I
         }
         with open(json_path, "w", encoding="utf-8") as jf:
             json.dump(fallback_json, jf, ensure_ascii=False)
-    except Exception:
-        pass
+    except Exception as _sx_err:
+        sx_log.swallowed("flight_perf_tracker._write_fallback_benchmark_html", _sx_err)
     return html_path
 
 
@@ -5614,8 +5637,8 @@ def repair_existing_html_report(html_path):
                         jdata['smart_lod_section'] = sl_sec
                         with open(json_path, 'w', encoding='utf-8') as jf:
                             json.dump(jdata, jf, ensure_ascii=False)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("flight_perf_tracker.repair_existing_html_report", _sx_err)
 
         if modified:
             with open(html_path, 'w', encoding='utf-8') as f:
@@ -6557,8 +6580,8 @@ class BlackboxSession:
             try:
                 if os.path.exists(p):
                     os.remove(p)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_perf_tracker._clear_checkpoint", _sx_err)
 
     def get_resumable_session(self):
         if self.is_running:
@@ -6660,8 +6683,8 @@ class BlackboxSession:
                 if csv_p and os.path.isfile(csv_p) and recorded_cnt < 6:
                     try:
                         os.remove(csv_p)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("flight_perf_tracker.end_resumable_session", _sx_err)
                 self._clear_checkpoint()
         except Exception:
             self._clear_checkpoint()
@@ -7452,8 +7475,8 @@ class BlackboxSession:
                     try:
                         with open(csv_path, 'a', newline='', encoding='utf-8') as f:
                             csv.writer(f).writerow(row)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("flight_perf_tracker._worker", _sx_err)
                 self._stop_event.wait(0.5)
                 continue
             else:
@@ -7487,8 +7510,8 @@ class BlackboxSession:
             try:
                 with open(csv_path, 'a', newline='', encoding='utf-8') as f:
                     csv.writer(f).writerow(row)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_perf_tracker._worker", _sx_err)
 
             # Full-resolution streaming pacing stats (exact 1% Low & Stutter Spikes > 50 ms even on 10h+ flights)
             stream_stats["total_samples"] += 1
@@ -7713,8 +7736,8 @@ class BlackboxSession:
             try:
                 if csv_path and os.path.exists(csv_path):
                     os.remove(csv_path)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("flight_perf_tracker._worker", _sx_err)
             self.current_csv_path = None
 
         self.is_running = False

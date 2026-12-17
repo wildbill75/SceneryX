@@ -1,3 +1,4 @@
+import sx_log
 import os
 import sys
 import time
@@ -6,16 +7,17 @@ import re
 import socket
 import threading
 import updater_security
+import package_fs
+import privacy_consent
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 
-# Force WebView2 / Chromium to use the dedicated high-performance GPU (e.g. NVIDIA RTX)
-# with hardware GPU rasterization, zero-copy textures, and accelerated 2D/WebGL canvas.
-os.environ.setdefault(
-    "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-    "--ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas --enable-oop-rasterization --force-high-performance-gpu --num-raster-threads=4"
-)
+# WebView2 / Chromium flags: hardware rasterization and accelerated canvas. The dedicated GPU
+# is no longer forced (it competed with MSFS); see webview_flags.py for the opt-in setting.
+import webview_flags
+webview_flags.apply()
 
 import webview
 from datetime import datetime
@@ -58,13 +60,14 @@ except Exception:
     pass
 
 ISOLATION_SNAPSHOT_FILE = os.path.join(USER_DATA_DIR, "flight_isolation_snapshot.json")
+# Journal of every scenery folder/file SceneryX moved aside instead of overwriting (see package_fs.py)
+package_fs.JOURNAL_PATH = os.path.join(USER_DATA_DIR, "moved_aside.jsonl")
 
 def save_isolation_snapshot(snapshot_data):
     """Atomically persists the flight mode isolation state for guaranteed 1-click lossless rollback."""
     try:
         os.makedirs(USER_DATA_DIR, exist_ok=True)
-        with open(ISOLATION_SNAPSHOT_FILE, 'w', encoding='utf-8') as f:
-            json.dump(snapshot_data, f, indent=2, ensure_ascii=False)
+        package_fs.write_text_atomic(ISOLATION_SNAPSHOT_FILE, json.dumps(snapshot_data, indent=2, ensure_ascii=False))
     except Exception as e:
         print(f"Error saving isolation snapshot: {e}")
 
@@ -346,6 +349,9 @@ def is_core_or_library_package(pkg_path_or_name):
         target_dir = p_str + '.disabled'
 
     if target_dir:
+        # content_type from manifest.json; stays '' when the manifest is missing or unreadable
+        # (it used to be undefined then, which crashed the SimObjects check below with UnboundLocalError)
+        ctype = ''
         # Check manifest.json content_type
         mpath = os.path.join(target_dir, 'manifest.json')
         if not os.path.exists(mpath):
@@ -555,8 +561,8 @@ def get_content_xml_paths(sim_version=None):
                 try:
                     import shutil
                     shutil.copy2(sub_xmls[0], main_limitless_xml)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("main.get_content_xml_paths", _sx_err)
             # Conversely, if main_limitless_xml exists, ensure all sub profile folders have it synchronized
             elif os.path.exists(main_limitless_xml):
                 for s_xml in sub_xmls:
@@ -564,8 +570,8 @@ def get_content_xml_paths(sim_version=None):
                         try:
                             import shutil
                             shutil.copy2(main_limitless_xml, s_xml)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("main.get_content_xml_paths", _sx_err)
 
             for s_xml in sub_xmls:
                 _add_path(s_xml)
@@ -670,7 +676,7 @@ def sanitize_msfs_content_xml(sim_version=None):
                     changed = True
                     continue
 
-                if re.search(r'[-_\s.](copy|copie|backup|bak)(\b|\d*)', name.lower()) and not _xml_is_disabled(elem, is_2020=is_2020_xml):
+                if package_fs.is_copy_or_backup_name(name) and not _xml_is_disabled(elem, is_2020=is_2020_xml):
                     tree.remove(elem)
                     changed = True
                     continue
@@ -691,55 +697,23 @@ def sanitize_msfs_content_xml(sim_version=None):
 
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
                 print(f"[Sanitize] Repaired & ensured immunity in {xml_path}")
         except Exception as e:
             print(f"[Sanitize] Error sanitizing {xml_path}: {e}")
 
-def safe_remove_path(p):
-    """Safely removes a file, symlink, junction or folder without affecting the junction target."""
-    if not p:
-        return
-    try:
-        if os.path.islink(p):
-            os.unlink(p)
-        elif hasattr(os.path, 'isjunction') and os.path.isjunction(p):
-            os.rmdir(p)
-        elif os.path.isfile(p):
-            os.remove(p)
-        elif os.path.isdir(p):
-            import shutil
-            shutil.rmtree(p)
-    except Exception as e:
-        print(f"Warning: safe_remove_path failed on {p}: {e}")
-
 def safe_rename_path(src, dst):
-    """Safely renames src to dst, handling existing symlinks, junctions, files, and directories to prevent WinError 183."""
-    if not src:
-        return False
-    src_exists = os.path.exists(src) or os.path.islink(src) or (hasattr(os.path, 'isjunction') and os.path.isjunction(src))
-    if not src_exists:
-        return False
-    if os.path.abspath(src).lower() == os.path.abspath(dst).lower():
-        return True
-
-    dst_exists = os.path.exists(dst) or os.path.islink(dst) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dst))
-    if dst_exists:
-        if os.path.islink(dst) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dst)):
-            safe_remove_path(dst)
-        elif os.path.isfile(dst):
-            os.remove(dst)
-        elif os.path.isdir(dst):
-            if os.path.islink(src) or (hasattr(os.path, 'isjunction') and os.path.isjunction(src)):
-                safe_remove_path(src)
-                return True
-            else:
-                safe_remove_path(dst)
-
+    """
+    Renames src to dst. If dst already exists (old .disabled copy, leftover of a crash, manual copy),
+    it is MOVED ASIDE to SceneryX_Backups (folders) or <name>.sxold-<date> (files), never deleted.
+    See package_fs.safe_rename.
+    """
     try:
-        os.rename(src, dst)
-        return True
+        return package_fs.safe_rename(src, dst)
     except Exception as e:
         print(f"Error renaming {src} to {dst}: {e}")
         raise
@@ -757,15 +731,9 @@ def disable_physical_package(p_path):
     clean_p = p_path[:-9] if p_path.endswith('.disabled') else p_path
     dis_p = clean_p + '.disabled'
 
-    clean_exists = os.path.exists(clean_p) or os.path.islink(clean_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(clean_p))
-    dis_exists = os.path.exists(dis_p) or os.path.islink(dis_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dis_p))
-
-    if clean_exists:
-        if not dis_exists:
-            safe_rename_path(clean_p, dis_p)
-        else:
-            safe_remove_path(dis_p)
-            safe_rename_path(clean_p, dis_p)
+    if package_fs.path_exists_any(clean_p):
+        # If an older xxx.disabled already exists it is kept aside (SceneryX_Backups), not deleted.
+        safe_rename_path(clean_p, dis_p)
 
     new_p = dis_p
     if os.path.exists(new_p):
@@ -773,8 +741,6 @@ def disable_physical_package(p_path):
             mf_norm = os.path.join(new_p, mf)
             mf_dis = os.path.join(new_p, mf + '.disabled')
             if os.path.exists(mf_norm):
-                if os.path.exists(mf_dis):
-                    safe_remove_path(mf_dis)
                 safe_rename_path(mf_norm, mf_dis)
     return new_p
 
@@ -785,14 +751,16 @@ def enable_physical_package(p_path):
     clean_p = p_path[:-9] if p_path.endswith('.disabled') else p_path
     dis_p = clean_p + '.disabled'
 
-    clean_exists = os.path.exists(clean_p) or os.path.islink(clean_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(clean_p))
-    dis_exists = os.path.exists(dis_p) or os.path.islink(dis_p) or (hasattr(os.path, 'isjunction') and os.path.isjunction(dis_p))
+    clean_exists = package_fs.path_exists_any(clean_p)
+    dis_exists = package_fs.path_exists_any(dis_p)
 
     if dis_exists:
         if not clean_exists:
             safe_rename_path(dis_p, clean_p)
         else:
-            safe_remove_path(dis_p)
+            # An active copy is already there: keep it active and leave the disabled copy untouched
+            # (it used to be deleted here). The duplicate stays visible to the user as a disabled package.
+            print(f"[Enable] {clean_p} is already active; keeping the separate disabled copy {dis_p} as is.")
 
     new_p = clean_p
     if os.path.exists(new_p):
@@ -801,8 +769,10 @@ def enable_physical_package(p_path):
             mf_norm = os.path.join(new_p, mf)
             if os.path.exists(mf_dis):
                 if os.path.exists(mf_norm):
-                    safe_remove_path(mf_norm)
-                safe_rename_path(mf_dis, mf_norm)
+                    # Both present: the live file wins, the old disabled one is kept as .sxold-<date>.
+                    package_fs.move_aside(mf_dis, reason="enable: manifest/layout already active")
+                else:
+                    safe_rename_path(mf_dis, mf_norm)
     return new_p
 
 def set_package_state_for_icao(p_path, target_icao, should_enable):
@@ -979,8 +949,8 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
                             import shutil
                             shutil.copy2(other_p, xml_path)
                             break
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("main.update_msfs_content_xml", _sx_err)
             if not os.path.exists(xml_path):
                 continue
         try:
@@ -1110,8 +1080,11 @@ def update_msfs_content_xml(keep_icaos=None, restore_flight_mode=False, flight_d
 
                 ET.indent(tree, space='  ')
                 xml_str = ET.tostring(tree, encoding='unicode')
-                with open(xml_path, 'w', encoding='utf-8') as f:
-                    f.write('<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n')
+                # Atomic write + one dated backup per run in %APPDATA%\SceneryX\content_xml_backups
+                package_fs.write_text_atomic(
+                    xml_path, '<?xml version="1.0" encoding="utf-8"?>\n' + xml_str.strip() + '\n',
+                    backup_dir=os.path.join(USER_DATA_DIR, "content_xml_backups"),
+                    backup_label=package_fs.label_for_path(xml_path))
                 print(f"Successfully updated MSFS Content.xml at {xml_path}")
         except Exception as e:
             print(f"Error updating Content.xml at {xml_path}: {e}")
@@ -1509,6 +1482,54 @@ class Api:
         except Exception:
             return 0.0
 
+    @staticmethod
+    def _daily_logbook_backup():
+        """One logbook copy per day in %APPDATA%\\SceneryX\\logbook_backups (14 kept)."""
+        try:
+            import logbook_backup
+            res = logbook_backup.backup_logbook(reason="daily")
+            if res.get("status") == "ok":
+                print(f"[Logbook] Daily backup written: {res.get('path')}")
+        except Exception as e:
+            print(f"[Logbook] Daily backup failed: {e}")
+
+    def export_logbook(self, fmt="csv"):
+        """Exports the pilot logbook (flights + rotations) to CSV or JSON through a save dialog."""
+        try:
+            import logbook_backup
+            fmt = "json" if str(fmt).lower() == "json" else "csv"
+            ext = "." + fmt
+            exports_dir = self.get_exports_dir()
+            default_fname = f"SceneryX_Logbook_{datetime.now().strftime('%Y-%m-%d')}{ext}"
+            try:
+                window = webview.windows[0] if getattr(webview, 'windows', None) else None
+                if window is not None:
+                    result = window.create_file_dialog(
+                        webview.SAVE_DIALOG, directory=exports_dir, save_filename=default_fname,
+                        file_types=(f'{fmt.upper()} Files (*{ext})', 'All files (*.*)'))
+                    if not result:
+                        return json.dumps({"status": "cancelled"})
+                    file_path = result[0] if isinstance(result, (list, tuple)) else result
+                else:
+                    file_path = self._get_fallback_export_file_path(default_fname)
+            except Exception:
+                file_path = self._get_fallback_export_file_path(default_fname)
+            if not str(file_path).lower().endswith(ext):
+                file_path = f"{file_path}{ext}"
+            return json.dumps(logbook_backup.export_logbook(file_path, fmt=fmt), ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def open_logbook_backups_folder(self):
+        try:
+            import logbook_backup
+            d = logbook_backup.default_backup_dir()
+            os.makedirs(d, exist_ok=True)
+            os.startfile(d)
+            return json.dumps({"status": "ok", "path": d}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
     @classmethod
     def _ensure_logbook_perf_indexes(cls):
         if cls._LOGBOOK_INDEXES_ENSURED:
@@ -1545,7 +1566,7 @@ class Api:
 
     @classmethod
     def _compute_scan_dirs_fingerprint(cls, scan_paths_cfg):
-        """Ultra-fast (~3-6ms) top-level directory entry + mtime fingerprint to skip redundant startup disk scans when 0 sceneries changed."""
+        """Fast top-level directory entry + mtime fingerprint (plus each package's manifest/layout dates) to skip redundant startup disk scans when 0 sceneries changed."""
         import hashlib
         h = hashlib.sha1()
         try:
@@ -1563,7 +1584,17 @@ class Api:
                             for e in it:
                                 try:
                                     st = e.stat(follow_symlinks=False)
-                                    entries.append((e.name.lower(), st.st_mtime_ns))
+                                    mt = st.st_mtime_ns
+                                    # A package updated in place (files replaced inside the folder) does not
+                                    # always change the folder date: fold in manifest.json / layout.json too.
+                                    if e.is_dir():
+                                        for mf in ("manifest.json", "manifest.json.disabled", "layout.json", "layout.json.disabled"):
+                                            try:
+                                                mst = os.stat(os.path.join(e.path, mf))
+                                                mt ^= (mst.st_mtime_ns + mst.st_size)
+                                            except OSError:
+                                                pass
+                                    entries.append((e.name.lower(), mt))
                                 except Exception:
                                     entries.append((e.name.lower(), 0))
                         entries.sort()
@@ -1592,6 +1623,7 @@ class Api:
         self._startup_scanned = False
         self._startup_auto_restore_notice = None
         threading.Thread(target=Api._ensure_logbook_perf_indexes, daemon=True).start()
+        threading.Thread(target=Api._daily_logbook_backup, daemon=True).start()
         if not IS_LITE:
             threading.Thread(target=self._auto_sync_installed_ingame_panel, daemon=True).start()
         threading.Thread(target=self._auto_preload_simbrief_ofp, daemon=True).start()
@@ -1629,8 +1661,8 @@ class Api:
                         try:
                             shutil.rmtree(dup_dir)
                             migrated_or_updated = True
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("main._auto_sync_installed_ingame_panel", _sx_err)
             for c_path in install_paths:
                 legacy_dir = os.path.join(c_path, "wildbill75-sceneryx")
                 target_dir = os.path.join(c_path, "sceneryx-ingame-panel")
@@ -1638,15 +1670,15 @@ class Api:
                 if had_legacy:
                     try:
                         shutil.rmtree(legacy_dir)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main._auto_sync_installed_ingame_panel", _sx_err)
                 if had_legacy or os.path.exists(os.path.join(target_dir, "manifest.json")) or migrated_or_updated:
-                    shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
+                    package_fs.replace_owned_dir(src_dir, target_dir)
                     migrated_or_updated = True
             if migrated_or_updated:
                 self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("main._auto_sync_installed_ingame_panel", _sx_err)
 
     def update_splash_progress(self, percent, text=""):
         global shared_splash_state
@@ -1719,14 +1751,57 @@ class Api:
         except Exception as e:
             return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
 
+    def get_privacy_consent(self):
+        """Privacy consent state for the first-launch consent screen and Settings > Privacy."""
+        try:
+            return json.dumps({"status": "ok", **privacy_consent.summary(get_settings())}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e), "answered": False}, ensure_ascii=False)
+
+    def save_privacy_consent(self, payload_json="{}"):
+        """Saves the user's explicit answer: leaderboard sharing and automatic crash reports (both opt-in)."""
+        try:
+            payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
+            lb = payload.get("leaderboard_sharing") is True
+            crash = payload.get("auto_send_crash_reports") is True
+            save_settings(privacy_consent.consent_settings_patch(lb, crash), partial=True)
+            try:
+                flight_bug_reporter.add_breadcrumb("SETTINGS", "Privacy consent answered", {
+                    "leaderboard_sharing": lb, "auto_send_crash_reports": crash,
+                })
+            except Exception:
+                pass
+            if lb:
+                try:
+                    import leaderboard_sync
+                    leaderboard_sync.sync_leaderboard_profile_async()
+                except Exception:
+                    pass
+            return json.dumps({"status": "ok", **privacy_consent.summary(get_settings())}, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "message": str(e)}, ensure_ascii=False)
+
+    def delete_leaderboard_data(self):
+        """Right to erasure: turns leaderboard sharing off and deletes this PC's row on the global leaderboard."""
+        try:
+            import leaderboard_sync
+            st = get_settings()
+            save_settings(privacy_consent.consent_settings_patch(
+                False, privacy_consent.crash_reports_allowed(st)), partial=True)
+            res = leaderboard_sync.delete_leaderboard_profile()
+            return json.dumps(res, ensure_ascii=False)
+        except Exception as e:
+            return json.dumps({"status": "error", "deleted": False, "error": str(e)}, ensure_ascii=False)
+
     def save_bug_reporter_privacy(self, payload_json="{}"):
         try:
             payload = json.loads(payload_json) if isinstance(payload_json, str) else (payload_json or {})
-            auto_send = bool(payload.get("auto_send_crash_reports", True))
-            telemetry = bool(payload.get("send_anonymous_telemetry", True))
+            auto_send = payload.get("auto_send_crash_reports") is True
+            telemetry = payload.get("send_anonymous_telemetry") is True
             save_settings({
                 "auto_send_crash_reports": auto_send,
                 "send_anonymous_telemetry": telemetry,
+                "privacy_consent_version": privacy_consent.CONSENT_VERSION,
             }, partial=True)
             try:
                 flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
@@ -1934,8 +2009,8 @@ class Api:
             if post_dir_fp:
                 try:
                     save_settings({"_last_scan_dir_fingerprint": post_dir_fp}, partial=True)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("main.get_airports", _sx_err)
             if os.path.exists(OUTPUT_JSON_PATH):
                 try:
                     with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
@@ -1968,8 +2043,8 @@ class Api:
         if dir_fp:
             try:
                 save_settings({"_last_scan_dir_fingerprint": dir_fp}, partial=True)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("main.get_airports", _sx_err)
         if os.path.exists(OUTPUT_JSON_PATH):
             try:
                 with open(OUTPUT_JSON_PATH, 'r', encoding='utf-8') as f:
@@ -1999,8 +2074,8 @@ class Api:
             if fp:
                 st["_last_scan_dir_fingerprint"] = fp
                 save_settings(st)
-        except Exception:
-            pass
+        except Exception as _sx_err:
+            sx_log.swallowed("main.initial_scan", _sx_err)
         current_snapshot = build_library_snapshot(airports)
         try:
             with open(SNAPSHOT_JSON_PATH, 'w', encoding='utf-8') as f:
@@ -2228,8 +2303,8 @@ class Api:
                 if fp:
                     st["_last_scan_dir_fingerprint"] = fp
                     save_settings(st)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("main.rescan", _sx_err)
             delta = compute_scan_delta(airports, update_snapshot=True)
             self._startup_delta = delta
             try:
@@ -2410,11 +2485,11 @@ class Api:
         known_map = st.get('simbrief_map', {})
 
         if identifier.isdigit():
-            param_str = f"userid={identifier}"
+            param_str = f"userid={urllib.parse.quote(identifier)}"
             user_id = identifier
             username = stored_username if (stored_username and not stored_username.startswith('vamsys-')) else known_map.get(identifier, '')
         else:
-            param_str = f"username={identifier}"
+            param_str = f"username={urllib.parse.quote(identifier)}"
             username = identifier
             user_id = stored_userid or known_map.get(identifier.lower(), '')
 
@@ -2851,7 +2926,8 @@ class Api:
 
             # Also check if there is a duplicate GSX .ini conflict for this ICAO
             try:
-                gsx_dir = get_gsx_profiles_dir()
+                # (was get_gsx_profiles_dir(), which does not exist: this check never ran)
+                gsx_dir = get_settings().get("gsx_profile_path") or get_default_gsx_path()
                 if gsx_dir and os.path.isdir(gsx_dir):
                     matching_inis = []
                     for fname in os.listdir(gsx_dir):
@@ -2867,10 +2943,10 @@ class Api:
                         matching_inis.sort(key=lambda x: x[0], reverse=True)
                         for _, fname, full_p in matching_inis[1:]:
                             try:
-                                os.replace(full_p, full_p + '.disabled')
+                                safe_rename_path(full_p, full_p + '.disabled')
                                 resolved_actions.append(f"GSX_DISABLED:{fname}")
-                            except Exception:
-                                pass
+                            except Exception as _sx_err:
+                                sx_log.swallowed("main.resolve_simbrief_conflict", _sx_err)
             except Exception as gsx_err:
                 print(f"[SimBrief Resolve GSX] {gsx_err}")
 
@@ -3962,8 +4038,8 @@ class Api:
             if isinstance(data, dict) and ("auto_send_crash_reports" in data or "send_anonymous_telemetry" in data):
                 try:
                     flight_bug_reporter.add_breadcrumb("SETTINGS", "Updated crash reporting & privacy preferences", {
-                        "auto_send_crash_reports": bool(updated.get("auto_send_crash_reports", True)),
-                        "send_anonymous_telemetry": bool(updated.get("send_anonymous_telemetry", True)),
+                        "auto_send_crash_reports": bool(updated.get("auto_send_crash_reports", False)),
+                        "send_anonymous_telemetry": bool(updated.get("send_anonymous_telemetry", False)),
                     })
                 except Exception:
                     pass
@@ -4039,8 +4115,8 @@ class Api:
                         try:
                             with open(local_json, 'w', encoding='utf-8') as f:
                                 f.write(compact_p)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("main.set_rating", _sx_err)
 
             Api._invalidate_scenery_caches()
             return json.dumps({"status": "ok", "ratings": ratings})
@@ -4647,10 +4723,10 @@ class Api:
                             try:
                                 with open(local_json, 'w', encoding='utf-8') as f:
                                     f.write(compact_p)
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
+                            except Exception as _sx_err:
+                                sx_log.swallowed("main.apply_scenery_config", _sx_err)
+                except Exception as _sx_err:
+                    sx_log.swallowed("main.apply_scenery_config", _sx_err)
 
             Api._invalidate_scenery_caches()
             return json.dumps({"status": "ok", "updated_airport": target_ap}, ensure_ascii=False)
@@ -6390,11 +6466,8 @@ class Api:
                     fp = os.path.join(gsx_dir, f)
                     new_active_name = f[:-9]
                     new_active_path = os.path.join(gsx_dir, new_active_name)
-                    if os.path.exists(new_active_path):
-                        try: os.remove(new_active_path)
-                        except Exception: pass
                     if os.path.exists(fp):
-                        os.replace(fp, new_active_path)
+                        safe_rename_path(fp, new_active_path)
                     keep_bundle.add(new_active_name)
                     if f == active_filename:
                         active_filename = new_active_name
@@ -6407,10 +6480,7 @@ class Api:
                         dis_path = os.path.join(gsx_dir, f)
                         if os.path.exists(dis_path):
                             target_dis = dis_path + '.disabled'
-                            if os.path.exists(target_dis):
-                                try: os.remove(target_dis)
-                                except Exception: pass
-                            os.replace(dis_path, target_dis)
+                            safe_rename_path(dis_path, target_dis)
             else:
                 # Disable all other active profiles for this ICAO (preserving companion .py files of active_filename)
                 if target_icao and len(target_icao) >= 3:
@@ -6423,11 +6493,8 @@ class Api:
                         f_icao = extract_icao_from_gsx_filename(f, valid_icaos={target_icao}, file_path=fp)
                         if f_icao == target_icao:
                             dest_fp = fp + '.disabled'
-                            if os.path.exists(dest_fp):
-                                try: os.remove(dest_fp)
-                                except Exception: pass
                             try:
-                                os.replace(fp, dest_fp)
+                                safe_rename_path(fp, dest_fp)
                             except Exception as e:
                                 print(f"Error disabling GSX file {f}:", e)
 
@@ -6460,11 +6527,8 @@ class Api:
                     f_icao = extract_icao_from_gsx_filename(f, valid_icaos={target_icao}, file_path=fp)
                     if f_icao == target_icao:
                         dest_fp = fp + '.disabled'
-                        if os.path.exists(dest_fp):
-                            try: os.remove(dest_fp)
-                            except Exception: pass
                         try:
-                            os.replace(fp, dest_fp)
+                            safe_rename_path(fp, dest_fp)
                         except Exception as e:
                             print(f"Error disabling GSX file {f}:", e)
 
@@ -6478,11 +6542,8 @@ class Api:
                     if f.lower().endswith('.disabled'):
                         target_name = f[:-9]
                         target_fp = os.path.join(gsx_dir, target_name)
-                        if os.path.exists(target_fp):
-                            try: os.remove(target_fp)
-                            except Exception: pass
                         if os.path.exists(fp):
-                            try: os.replace(fp, target_fp)
+                            try: safe_rename_path(fp, target_fp)
                             except Exception: pass
                         if target_name.lower().endswith('.ini'):
                             target_ini_name = target_name
@@ -6518,10 +6579,7 @@ class Api:
                     fp = os.path.join(gsx_dir, f)
                     if os.path.exists(fp) and not f.lower().endswith('.disabled'):
                         dest_fp = fp + '.disabled'
-                        if os.path.exists(dest_fp):
-                            try: os.remove(dest_fp)
-                            except Exception: pass
-                        try: os.replace(fp, dest_fp)
+                        try: safe_rename_path(fp, dest_fp)
                         except Exception: pass
 
             # Determine remaining active file for target_icao
@@ -6908,8 +6966,12 @@ class Api:
             return json.dumps([])
 
         cache_key = f"{icao_clean}_{name_clean.lower()}"
-        if cache_key in self._payware_store_cache:
-            return json.dumps(self._payware_store_cache[cache_key])
+        cached = self._payware_store_cache.get(cache_key)
+        if cached and (time.time() - cached[0]) < cached[1]:
+            return json.dumps(cached[2])
+
+        import threading as _thr
+        _fetch_state = _thr.local()  # per store worker: did a network request fail?
 
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
@@ -6928,6 +6990,8 @@ class Api:
                 with urllib.request.urlopen(req, timeout=5) as resp:
                     return resp.read().decode('utf-8', errors='ignore')
             except Exception:
+                # Remember the failure: "store unreachable" must not be shown as "not sold there".
+                _fetch_state.failed = True
                 return ''
 
         BLACKLIST_KEYWORDS = [
@@ -7377,8 +7441,8 @@ class Api:
                     usd_m = re.search(r'\$\s*(\d+[\.,]\d{2})', html)
                     if usd_m:
                         return True, prod_url, float(usd_m.group(1).replace(',', '.')), "USD", dev_name
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("main.check_flightbeam", _sx_err)
             try:
                 json_u = prod_url.split('?')[0] + '.json'
                 req = urllib.request.Request(json_u, headers={'User-Agent': 'Mozilla/5.0'})
@@ -7451,13 +7515,21 @@ class Api:
             ("Contrail Web Shop", check_contrail, "", "market")
         ]
 
+        def _run_store(fn, code):
+            _fetch_state.failed = False
+            try:
+                return fn(code), bool(getattr(_fetch_state, "failed", False))
+            except Exception:
+                return (False, "", None, "", ""), True
+
         results = []
         with ThreadPoolExecutor(max_workers=8) as ex:
-            futures = {ex.submit(fn, icao_clean): (name, desc, st_type) for name, fn, desc, st_type in stores_def}
+            futures = {ex.submit(_run_store, fn, icao_clean): (name, desc, st_type) for name, fn, desc, st_type in stores_def}
             for fut in futures:
                 name, desc, st_type = futures[fut]
+                unreachable = False
                 try:
-                    res = fut.result()
+                    res, unreachable = fut.result()
                     found = res[0]
                     final_url = res[1]
                     price = res[2] if len(res) > 2 else None
@@ -7465,11 +7537,13 @@ class Api:
                     developer = res[4] if len(res) > 4 else ""
                 except Exception:
                     found, final_url, price, curr, developer = False, "", None, "", ""
+                    unreachable = True
                 results.append({
                     "name": name,
                     "url": final_url,
                     "desc": desc,
                     "found": found,
+                    "unreachable": bool(unreachable and not found),
                     "type": st_type,
                     "price": price,
                     "currency": curr,
@@ -7484,7 +7558,9 @@ class Api:
 
         results.sort(key=sort_key)
 
-        self._payware_store_cache[cache_key] = results
+        # Cache for 6 h; only 10 min when a store could not be reached, so it is retried soon.
+        ttl = 600 if any(r.get("unreachable") for r in results) else 6 * 3600
+        self._payware_store_cache[cache_key] = (time.time(), ttl, results)
         return json.dumps(results)
 
     def export_collection_json(self, airports_json_str):
@@ -8282,6 +8358,11 @@ class Api:
             if raw_manifest:
                 try:
                     mdata = json.loads(raw_manifest)
+                    try:
+                        import smart_lod_policy
+                        smart_lod_policy.set_remote_policy(mdata)
+                    except Exception:
+                        pass
                     rem_ver = self._normalize_version_tag(mdata.get("latest_version") or mdata.get("version"))
                     rem_tuple = self._parse_version_tuple(rem_ver)
                     if rem_ver and rem_tuple > cur_tuple:
@@ -8291,7 +8372,13 @@ class Api:
                             release = updater_security.select_release(mdata, self._normalize_version_tag)
                         except updater_security.UpdateManifestError as man_err:
                             print(f"[Updater] Patch {rem_ver} not offered: {man_err}")
-                            return json.dumps({"has_patch": False, "current_version": current_ver}, ensure_ascii=False)
+                            # Surface it in the UI instead of failing silently (an incomplete
+                            # version.json on Updates/patches used to block every update unnoticed).
+                            return json.dumps({
+                                "has_patch": False,
+                                "current_version": current_ver,
+                                "update_check_error": f"Update {rem_ver} was announced but cannot be verified ({man_err}).",
+                            }, ensure_ascii=False)
                         best_ver = release["version"]
                         download_url = release["download_url"]
                         readme_url = release["readme_url"]
@@ -8351,8 +8438,8 @@ class Api:
                 if os.path.exists(stale):
                     try:
                         os.remove(stale)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main.install_available_patch", _sx_err)
 
             sep = "&" if "?" in download_url else "?"
             bust_dl_url = f"{download_url}{sep}t={int(time.time())}"
@@ -8393,8 +8480,8 @@ class Api:
                 settings = get_settings()
                 settings["pending_changelog_version"] = ver_tag
                 save_settings(settings)
-            except Exception:
-                pass
+            except Exception as _sx_err:
+                sx_log.swallowed("main.install_available_patch", _sx_err)
 
             import ctypes
             work_dir = os.path.dirname(os.path.abspath(installer_path))
@@ -8504,8 +8591,8 @@ class Api:
             if os.path.isfile(pending_path):
                 try:
                     os.remove(pending_path)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("main.acknowledge_post_patch_changelog", _sx_err)
 
             try:
                 import winreg
@@ -8737,20 +8824,20 @@ class Api:
                     try:
                         os.remove(html_p)
                         file_deleted = True
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main.delete_flight_benchmark", _sx_err)
                 if os.path.exists(csv_p):
                     try:
                         os.remove(csv_p)
                         file_deleted = True
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main.delete_flight_benchmark", _sx_err)
                 if os.path.exists(json_p):
                     try:
                         os.remove(json_p)
                         file_deleted = True
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main.delete_flight_benchmark", _sx_err)
                 if file_deleted:
                     deleted_count += 1
 
@@ -8788,8 +8875,8 @@ class Api:
             if os.path.exists(old_csv_p):
                 try:
                     os.rename(old_csv_p, new_csv_p)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("main.rename_flight_benchmark", _sx_err)
 
             return json.dumps({"status": "success", "new_filename": clean_new}, ensure_ascii=False)
         except Exception as e:
@@ -9236,8 +9323,8 @@ class Api:
                     if cxml_new != cxml:
                         with open(p, "w", encoding="utf-8") as f:
                             f.write(cxml_new)
-                except Exception:
-                    pass
+                except Exception as _sx_err:
+                    sx_log.swallowed("main._sync_panel_content_xml", _sx_err)
 
     def _get_primary_community_path(self):
         install_paths, _, _, _ = self._partition_community_paths_for_panel()
@@ -9295,8 +9382,8 @@ class Api:
                     if os.path.exists(dup_dir):
                         try:
                             shutil.rmtree(dup_dir)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("main.install_ingame_panel", _sx_err)
 
             targets = ["sceneryx-ingame-panel"]
             src_manifest_path = os.path.join(src_dir, "manifest.json")
@@ -9314,8 +9401,8 @@ class Api:
                 if os.path.exists(old_legacy):
                     try:
                         shutil.rmtree(old_legacy)
-                    except Exception:
-                        pass
+                    except Exception as _sx_err:
+                        sx_log.swallowed("main.install_ingame_panel", _sx_err)
                 for tname in targets:
                     target_dir = os.path.join(c_path, tname)
                     target_manifest_path = os.path.join(target_dir, "manifest.json")
@@ -9327,7 +9414,7 @@ class Api:
                                 continue
                         except Exception:
                             pass
-                    shutil.copytree(src_dir, target_dir, dirs_exist_ok=True)
+                    package_fs.replace_owned_dir(src_dir, target_dir)
 
             # Ensure clean single-VFS Content.xml activation
             self._sync_panel_content_xml(has_fs20=has_fs20, has_fs24_only=has_fs24_only)

@@ -70,6 +70,8 @@ are and shall remain the sole and exclusive intellectual property of **Sidestick
 
 5.3. **Simulation Entertainment Only:** All runway identifiers, geographic coordinates, airway corridors, navigation aids, and telemetry readings are provided solely for recreational flight simulation purposes. THEY MUST NEVER BE USED FOR REAL-WORLD FLIGHT PLANNING, REAL PILOT TRAINING, OR REAL-WORLD AIR NAVIGATION.
 
+5.4. **Smart LOD (Live Memory Adjustment):** When you enable Smart LOD, SceneryX changes the Terrain and Object Level of Detail and cloud quality of the running simulator by writing to its process memory, at locations that are not part of any official Microsoft or Asobo interface. These locations can change with any simulator update: SceneryX checks them before writing and switches Smart LOD to read-only when they cannot be confirmed or when the MSFS version is not supported, but it cannot guarantee compatibility with future simulator versions. Smart LOD is optional and can be turned off at any time.
+
 ---
 
 ### 6. LIMITATION OF LIABILITY

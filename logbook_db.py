@@ -7,6 +7,7 @@ enriches geographic metadata using the canonical 11-region taxonomy, syncs scene
 and provides ultra-fast (<1 ms) history queries for both the Logbook UI and Mini-Batch 4 Surprise Me weights.
 """
 
+import sx_log
 import json
 import math
 import os
@@ -1747,8 +1748,8 @@ def cleanup_false_positive_tail_strikes(
                     if not os.path.exists(cand_bak):
                         try:
                             shutil.copy2(target_db, cand_bak)
-                        except Exception:
-                            pass
+                        except Exception as _sx_err:
+                            sx_log.swallowed("logbook_db.cleanup_false_positive_tail_strikes", _sx_err)
                     backup_path = cand_bak
 
                 det["incidents"] = new_incs
