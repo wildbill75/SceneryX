@@ -213,6 +213,19 @@ BASE_AIRCRAFT_CATALOG = [
         "default_favorite": False,
     },
     {
+        "id": "inibuilds_a380",
+        "name": "iniBuilds A380",
+        "developer": "iniBuilds",
+        "manufacturer": "Airbus",
+        "icao_type": "A388",
+        "family_group": "A380_FAM",
+        "category": "Widebody",
+        "cruise_kts": 490,
+        "min_runway_ft": 9000,
+        "max_range_nm": 8000,
+        "default_favorite": False,
+    },
+    {
         "id": "fbw_a380",
         "name": "FlyByWire A380X",
         "developer": "FlyByWire Simulations",
@@ -1535,6 +1548,10 @@ def _identify_catalog_aircraft_id(
             return "inibuilds_a320neo"
         if "a330" in combined or icao_desig in ("A332", "A333"):
             return "inibuilds_a330"
+        # Each A380 livery comes as its own package (inibuilds-aircraft-a380-800-uae-edf...) holding only
+        # SimObjects/Airplanes/inibuilds-a380/liveries/<name>/livery.cfg: all of them belong to the one aircraft.
+        if "a380" in combined or icao_desig == "A388":
+            return "inibuilds_a380"
 
     # 6. FlyByWire A32NX / A380X
     if "flybywire" in combined or "fbw" in combined:
@@ -1721,6 +1738,9 @@ def _extract_livery_variant_tags(
         engine_variant = "RR"
     elif "GE" in tag_tokens or re.search(r"(?<![A-Z])(GE|GE90|GENX|CF6)(?![A-Z])", combined):
         engine_variant = "GE"
+    elif "EA" in tag_tokens or re.search(r"(?<![A-Z])(EA|GP7200|GP7270)(?![A-Z])", combined):
+        # Engine Alliance (A380), iniBuilds names its liveries "[EA] Emirates A6-EDF"
+        engine_variant = "EA"
 
     wingtip_variant = ""
     if "SL" in tag_tokens or re.search(r"(?<![A-Z])(SL|SHARKLET|SHARKLETS)(?![A-Z])", combined):
@@ -3300,7 +3320,7 @@ _MSFS_NESTED_CONTAINER_NAMES = (
     "Community2024",
 )
 _MSFS_NESTED_CONTAINER_SET_LOW = {n.lower() for n in _MSFS_NESTED_CONTAINER_NAMES}
-HANGAR_CACHE_SCHEMA_VERSION = 3
+HANGAR_CACHE_SCHEMA_VERSION = 4  # 4: iniBuilds A380 liveries grouped under one aircraft
 
 
 def _expand_hangar_scan_roots(custom_scan_paths: list | None = None) -> tuple[list[str], list[tuple[str, bool]]]:
